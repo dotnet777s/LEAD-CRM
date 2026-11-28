@@ -76,7 +76,7 @@ class CarroWorkspaceTests(Logado):
         v = novo_veiculo(fotos=3, observacoes="Revisado e com laudo.")
         l = lead(veiculo=v)
         html = self.client.get(f"/carros/{v.pk}/").content.decode()
-        for trecho in ("Galeria (3)", "Leads deste carro", "Maria Souza", "Revisado e com laudo.", f"/v/{v.pk}-", "Conteúdo (estúdio)", "Link do anúncio"):
+        for trecho in ("Galeria (3)", "Leads deste carro", "Maria Souza", "Revisado e com laudo.", f"/v/{v.pk}-", "Vídeos e conteúdo", "Link do anúncio"):
             self.assertIn(trecho, html)
         self.assertEqual(html.count('alt="Foto '), 3)
         self.assertTrue(l)
