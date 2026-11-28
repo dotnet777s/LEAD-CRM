@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TopCar · Studio</title>
 <link rel="icon" href="/studio/static/studio/favicon.png">
-<script>try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<script>try{var q=new URLSearchParams(location.search).get("embed");if(q)document.documentElement.classList.add("embed","embed-"+q);var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Exo+2:ital,wght@0,600;0,800;0,900;1,800;1,900&family=Saira+Condensed:wght@600;800&family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">

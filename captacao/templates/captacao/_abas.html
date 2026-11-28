@@ -17,6 +17,10 @@
   <a href="{% url 'captacao:painel' %}" class="{% if ativa == 'painel' %}on{% endif %}">Anúncios (Meta)</a>
   <a href="{% url 'captacao:funil_form' %}" class="{% if ativa == 'formulario' %}on{% endif %}">Formulário</a>
   <a href="{% url 'captacao:eventos' %}" class="{% if ativa == 'eventos' %}on{% endif %}">Eventos Meta</a>
+{% elif grupo == "video" %}
+  <a href="{% url 'captacao:video_hoje' %}" class="{% if ativa == 'hoje' %}on{% endif %}">Stories do dia</a>
+  <a href="{% url 'captacao:video_conteudo' %}" class="{% if ativa == 'conteudo' %}on{% endif %}">Conteúdo e agenda</a>
+  <a href="{% url 'captacao:video_editor' %}" class="{% if ativa == 'editor' %}on{% endif %}">Editor</a>
 {% elif grupo == "config" %}
   <a href="{% url 'captacao:configuracoes' %}" class="{% if ativa == 'geral' %}on{% endif %}">Geral</a>
   <a href="{% url 'captacao:wa_conexao' %}" class="{% if ativa == 'whatsapp' %}on{% endif %}">WhatsApp</a>

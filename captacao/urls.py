@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import reverse_lazy
 from django.urls import path
 
-from . import views, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub, views_studio
+from . import views, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub, views_studio, views_video
 
 app_name = "captacao"
 
@@ -103,6 +103,14 @@ urlpatterns = [
     path("painel/formulario/", views_painel.FunilFormView.as_view(), name="funil_form"),
     path("painel/investimento/", views_painel.InvestimentoView.as_view(), name="investimento"),
     path("api/studio-estoque/", views_studio.StudioEstoqueView.as_view(), name="studio_estoque"),
+    path("video/", views_video.VideoHojeView.as_view(), name="video_hoje"),
+    path("video/stories/", views_video.VideoStoriesParcialView.as_view(), name="video_stories"),
+    path("video/gerar/", views_video.VideoGerarView.as_view(), name="video_gerar"),
+    path("video/sugestao/<str:sid>/<str:acao>/", views_video.VideoSugestaoAcaoView.as_view(), name="video_sugestao"),
+    path("video/conteudo/", views_video.VideoConteudoView.as_view(), name="video_conteudo"),
+    path("video/editor/", views_video.VideoEditorView.as_view(), name="video_editor"),
+    path("carros/<int:pk>/videos/", views_video.CarroVideosView.as_view(), name="carro_videos"),
+    path("carros/<int:pk>/videos/<str:acao>/", views_video.CarroVideosAcaoView.as_view(), name="carro_videos_acao"),
     path("ir-studio/", views_studio.IrParaStudioView.as_view(), name="ir_studio"),
     path("carros/", views_painel.CarrosView.as_view(), name="carros"),
     path("carros/<int:pk>/", views_painel.CarroDetalheView.as_view(), name="carro"),

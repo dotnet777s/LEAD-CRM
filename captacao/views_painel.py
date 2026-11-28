@@ -216,6 +216,11 @@ class CarroDetalheView(LoginRequiredMixin, TemplateView):
     """Workspace do carro: dados, galeria, links, leads e (em breve) o conteúdo produzido no estúdio."""
     template_name = "captacao/carro_detalhe.html"
 
+    def dispatch(self, request, *a, **kw):
+        from .views_video import _com_cookie  # o navegador precisa do cookie do Studio para ver capas e vídeos
+        resp = super().dispatch(request, *a, **kw)
+        return _com_cookie(resp) if request.user.is_authenticated else resp
+
     def get_context_data(self, pk, **kw):
         from django.conf import settings
         from django.shortcuts import get_object_or_404

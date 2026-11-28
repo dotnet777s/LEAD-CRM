@@ -1,0 +1,26 @@
+{% comment %}Vídeos na ficha do carro (HTMX): fila de takes, Stories e espaço. Espera v, takes, stories, ocupado, erro.{% endcomment %}
+<div id="vcarro" {% if ocupado %}hx-get="{% url 'captacao:carro_videos' v.pk %}" hx-trigger="every 4s" hx-swap="outerHTML"{% endif %}>
+  {% if erro %}<p class="err" style="margin:0 0 10px">⚠ {{ erro }}</p>{% endif %}
+  {% if pid %}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+    <form hx-post="{% url 'captacao:carro_videos_acao' v.pk 'enviar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-encoding="multipart/form-data" hx-indicator="#vsp">{% csrf_token %}
+      <label class="btn sm" style="cursor:pointer">Enviar takes<input type="file" name="arquivos" accept="video/*" multiple hidden onchange="this.form.requestSubmit()"></label></form>
+    <button class="btn sm" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'story' %}" hx-target="#vcarro" hx-swap="outerHTML" title="Monta um Story com os melhores takes (ou as fotos), sem IA">Gerar Story agora</button>
+    <a class="btn sm sec" href="{% url 'captacao:video_editor' %}?carro={{ v.pk }}">Abrir no editor</a>
+    <span id="vsp" class="htmx-indicator" style="color:var(--mu);align-self:center">enviando…</span>
+  </div>
+  {% if ocupado %}<p style="color:var(--mu);margin:0 0 10px">⏳ Processando em segundo plano (um vídeo por vez).</p>{% endif %}
+  <h3 style="margin:6px 0 8px;font-size:13.5px">Takes ({{ takes|length }})</h3>
+  {% if takes %}
+  <div class="sv-takes">{% for t in takes %}
+    <div class="sv-take">{% if t.thumb_url %}<img src="{{ t.thumb_url }}" alt="" loading="lazy">{% else %}<div class="sv-take-sem">⏳</div>{% endif %}
+      <small>{{ t.dur|default:0|floatformat:1 }}s {% if t.ocupado %}· ⏳ {{ t.etapa|default:t.status }}{% elif t.status == 'erro' %}· <b style="color:var(--danger)">erro</b>{% elif t.analisado %}· ✓{% endif %}</small>
+      <button class="link" style="padding:0;font-size:11.5px" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'apagar-take' %}" hx-vals='{"take":"{{ t.id }}"}' hx-target="#vcarro" hx-swap="outerHTML" hx-confirm="Apagar este take?">apagar</button></div>
+  {% endfor %}</div>
+  {% if mb %}<p style="margin:10px 0 0;color:var(--mu)">Os takes ocupam {{ mb }} MB no servidor.
+    {% if pode_liberar %}<button class="btn sm red" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'liberar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-confirm="Apagar TODOS os takes deste carro? O vídeo final, as fotos e o roteiro ficam. Não dá para desfazer.">Vídeo final pronto: apagar os takes</button>{% else %}Quando houver vídeo final pronto, você poderá apagá-los para liberar espaço.{% endif %}</p>{% endif %}
+  {% else %}<p style="color:var(--mu);margin:0">Nenhum take ainda. Envie os vídeos gravados (vários de uma vez): o Studio estabiliza, corrige a cor e analisa em segundo plano.</p>{% endif %}
+  {% if stories %}<h3 style="margin:16px 0 8px;font-size:13.5px">Stories deste carro</h3>
+  <div class="sv-grid">{% for s in stories %}{% include "captacao/_video_story_card.html" %}{% endfor %}</div>{% endif %}
+  {% endif %}
+</div>

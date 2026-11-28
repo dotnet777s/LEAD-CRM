@@ -363,3 +363,14 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .galeria{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}.galeria img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block;border:1px solid var(--line);background:var(--sf2)}.galeria a:hover img{border-color:var(--brand)}
 @media(max-width:900px){.car-topo{grid-template-columns:1fr}.vitrine{grid-template-columns:1fr 1fr;gap:10px}.car-info{padding:10px 11px 12px}.car-info h3{font-size:15px}.car-preco b{font-size:16px}}
 @media(max-width:480px){.vitrine{grid-template-columns:1fr}}
+
+/* ---------------------------------------------------------------- vídeos (Studio dentro do CRM) */
+.sv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.sv-card{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.sv-media{width:100%;aspect-ratio:9/12;object-fit:cover;background:var(--sf3) center/cover no-repeat;display:block;position:relative}
+.sv-fila{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(0,0,0,.72);color:#fff;padding:7px 10px;border-radius:8px;font-size:12.5px}
+.sv-corpo{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px}
+.sv-takes{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
+.sv-take{display:flex;flex-direction:column;gap:3px}
+.sv-take img,.sv-take-sem{width:100%;aspect-ratio:9/14;object-fit:cover;border-radius:8px;background:var(--sf3);display:grid;place-items:center}
+.htmx-indicator{opacity:0;transition:opacity .2s}.htmx-request .htmx-indicator,.htmx-request.htmx-indicator{opacity:1}

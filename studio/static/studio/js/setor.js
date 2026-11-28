@@ -40,6 +40,7 @@ const IC = { Reels: '🎬', Stories: '📱', 'Anúncio': '📣', 'Gravação': '
 
 /** Abre um conteúdo no estúdio (fecha o setor). */
 export async function abrirNoEstudio(pid, cid) {
+  if (new URLSearchParams(location.search).get('embed') === 'setor') { parent.postMessage({ studio: 'abrir-editor', projeto: pid, conteudo: cid }, '*'); return; }  // dentro do CRM o editor é outra tela
   $('#calendario').hidden = true;
   await window.estudio.abrirConteudo(pid, cid);
 }

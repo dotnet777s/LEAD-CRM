@@ -21,7 +21,7 @@ export function iniciarCalendario({ abrirProjeto, abrirAba }) {
   const hoje = new Date();
   E.ano = hoje.getFullYear(); E.mes = hoje.getMonth();
   $('#btn-central').onclick = () => abrir('central');
-  $('#cal-fechar').onclick = () => ($('#calendario').hidden = true);
+  $('#cal-fechar').onclick = () => (new URLSearchParams(location.search).get('embed') === 'setor' ? parent.postMessage({ studio: 'abrir-editor' }, '*') : ($('#calendario').hidden = true));
 }
 
 export async function abrir(aba, opts = {}) {

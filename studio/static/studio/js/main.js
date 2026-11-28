@@ -11,6 +11,8 @@ import { iniciarTimeline, desenhar as desenharTimeline, atualizarCursor } from '
 import { iniciarPaineis, renderizarTudo, abrirAba, usarMusica } from './paineis.js';
 import { iniciarSimples } from './simples.js';
 
+const modoEmbed = new URLSearchParams(location.search).get('embed');
+
 const $ = (s) => document.querySelector(s);
 const motor = new Motor();
 const player = new PlayerAudio();
@@ -1009,16 +1011,19 @@ async function iniciar() {
   }
   let ultimo = null;
   try { ultimo = localStorage.getItem('ultimoProjeto'); } catch { /* */ }
-  const id = lista.find((p) => p.id === ultimo)?.id || lista[0].id;
+  const qs = new URLSearchParams(location.search);
+  let pedido = qs.get('projeto');
+  if (!pedido && qs.get('carro')) { try { pedido = (await api(`/studio/api/por-crm/${qs.get('carro')}`)).pid; } catch { /* segue */ } }
+  const id = lista.find((p) => p.id === pedido)?.id || lista.find((p) => p.id === ultimo)?.id || lista[0].id;
   $('#sel-projeto').value = id;
   await abrirProjeto(id);
   await atualizarRefs();
   requestAnimationFrame(quadro);
-  // vindo do CRM (?carro=<id do carro no CRM>): abre direto a ficha daquele carro; senão, as ordens do dia
-  const doCrm = new URLSearchParams(location.search).get('carro');
-  let alvo = null;
-  if (doCrm) { try { alvo = (await api('/studio/api/estoque')).find((f) => String(f.topcrm?.id) === doCrm); } catch { /* segue para o painel */ } }
-  if (alvo) abrirCentral('estoque', { carro: alvo.id, fichaAba: 'midias' }); else abrirCentral('central');
+  // dentro do CRM: ?embed=editor abre só o editor (sem o painel do setor); ?embed=setor abre só o painel
+  if (modoEmbed === 'editor') {
+    $('#calendario').hidden = true;
+    if (qs.get('conteudo') && pedido) { try { await window.estudio.abrirConteudo(pedido, qs.get('conteudo')); } catch { /* abre o projeto mesmo assim */ } }
+  } else abrirCentral('central');
   window.estudio = { S, montar, abrirConteudo, gerarConteudo, produzirPendentes, exportar, construirTimeline, buscar, tocar, pausar, abrirProjeto, motor, abrirStory, exportarSerie }; // acesso para depuração
 }
 

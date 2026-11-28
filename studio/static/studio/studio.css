@@ -583,3 +583,10 @@ button.destaque { background: color-mix(in srgb, var(--ac) 14%, transparent); bo
 .topo { background: var(--p1); }
 .card, .tarefa, .take-card { background: var(--p1); border-color: var(--linha); border-radius: var(--r); }
 #btn-tema { padding: 6px 9px; }
+
+/* Dentro do CRM (iframe): sem cabeçalho/menu próprios, o menu é o do CRM */
+.embed-editor .marca, .embed-editor #btn-central, .embed-editor #btn-tema { display: none; }
+.embed-editor #calendario { display: none !important; }
+.embed-setor .topo, .embed-setor .app, .embed-setor .linha-tempo, .embed-setor .setor-rodape { display: none !important; }
+.embed-setor body { display: block; overflow: auto; }
+.embed-setor #calendario { position: static; height: 100vh; }

@@ -45,3 +45,58 @@ class PonteStudioTests(TestCase):
         ts, ass = r.cookies["studio_login"].value.split(".")
         self.assertEqual(ass, hmac.new(b"seg", ts.encode(), hashlib.sha256).hexdigest())
         self.assertLess(abs(time.time() - int(ts)), 10)
+
+
+@override_settings(STUDIO_TOKEN="seg", STUDIO_URL="/studio/")
+class VideoNoCrmTests(TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.u = get_user_model().objects.create_user("ana", password="x")
+        self.client.force_login(self.u)
+        self.v = Veiculo.objects.create(rid="9", marca="CHEVROLET", modelo="TRACKER", ano_modelo=2024, sincronizado_em=timezone.now())
+        self.chamadas = []
+        hoje = timezone.localdate().isoformat()
+        self.story = {"id": "s1", "data": hoje, "status": "sugerido", "titulo": "Vitrine: Tracker", "descricao": "Vitrine", "motivo": "m", "legenda": "L", "thumb": "https://x/t.jpg"}
+
+        def falso(metodo, caminho, **kw):
+            self.chamadas.append((metodo, caminho))
+            if caminho == "/api/sugestoes":
+                return [self.story]
+            if caminho == "/api/saude":
+                return {"alerta_disco": False, "processando": 0, "na_fila": 0}
+            if caminho.startswith("/api/por-crm/"):
+                return {"pid": "p1", "takes": [{"id": "t1", "status": "analisado", "dur": 4.2, "thumb": "takes/t1.jpg", "analisado": True}], "stories": [],
+                        "bytes": 5 * 1048576, "pode_liberar": False, "fotos": 3}
+            return {}
+        self.p = mock.patch("captacao.studio_cliente.chamar", side_effect=falso)
+        self.p.start()
+        self.addCleanup(self.p.stop)
+
+    def test_stories_do_dia(self):
+        r = self.client.get("/video/")
+        self.assertContains(r, "Vitrine: Tracker")
+        self.assertContains(r, "Aprovar e produzir")
+        self.assertIn("studio_login", r.cookies)
+
+    def test_aprovar_chama_o_studio(self):
+        self.client.post("/video/sugestao/s1/aprovar/")
+        self.assertIn(("POST", "/api/sugestoes/s1/aprovar"), self.chamadas)
+
+    def test_ficha_do_carro_lista_takes_e_gera_story(self):
+        r = self.client.get(f"/carros/{self.v.pk}/videos/")
+        self.assertContains(r, "Takes (1)")
+        self.assertContains(r, "5 MB")
+        self.client.post(f"/carros/{self.v.pk}/videos/story/")
+        self.assertIn(("POST", "/api/projetos/p1/story-automatico"), self.chamadas)
+
+    def test_liberar_so_com_confirmacao_do_studio(self):
+        self.client.post(f"/carros/{self.v.pk}/videos/liberar/")
+        self.assertIn(("POST", "/api/projetos/p1/takes/liberar"), self.chamadas)
+
+    def test_painel_e_editor_embutem_o_studio(self):
+        self.assertContains(self.client.get("/video/conteudo/"), "embed=setor")
+        self.assertContains(self.client.get(f"/video/editor/?carro={self.v.pk}"), f"embed=editor&amp;carro={self.v.pk}")
+
+    def test_sem_login_vai_para_entrar(self):
+        self.client.logout()
+        self.assertEqual(self.client.get("/video/").status_code, 302)

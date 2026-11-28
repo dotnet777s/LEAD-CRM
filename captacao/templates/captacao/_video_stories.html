@@ -1,0 +1,12 @@
+{% comment %}Parcial dos Stories do dia (HTMX). Atualiza sozinho enquanto algo está na fila.{% endcomment %}
+<div id="sv" {% if ocupado %}hx-get="{% url 'captacao:video_stories' %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if erro %}<p class="err" style="margin:0 0 10px">⚠ {{ erro }}</p>{% endif %}
+  {% if saude.alerta_disco %}<p class="err">⚠ Pouco espaço em disco ({{ saude.livre_gb }} GB livres). Apague os takes dos carros que já têm vídeo pronto.</p>{% endif %}
+  {% if ocupado %}<p style="color:var(--mu);margin:0 0 10px">⏳ A fila está produzindo — um vídeo por vez, em segundo plano. Pode navegar à vontade.</p>{% endif %}
+  {% if hoje %}
+  <div class="sv-grid">{% for s in hoje %}{% include "captacao/_video_story_card.html" %}{% endfor %}</div>
+  {% elif not erro %}
+  <div class="vazio-g">Nenhuma sugestão para hoje ainda.<br><button class="btn" style="margin-top:12px" hx-post="{% url 'captacao:video_gerar' %}" hx-target="#sv" hx-swap="outerHTML">Gerar as sugestões de hoje</button></div>
+  {% endif %}
+  {% if antigos %}<h2 style="margin:22px 0 10px">Últimos dias</h2><div class="sv-grid">{% for s in antigos %}{% include "captacao/_video_story_card.html" %}{% endfor %}</div>{% endif %}
+</div>

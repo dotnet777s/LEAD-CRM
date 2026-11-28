@@ -2919,6 +2919,9 @@ def exigir_login():
         return None
     if login_valido(request.cookies.get("studio_login")):
         return None
+    tk = request.headers.get("X-Studio-Token", "")  # o CRM fala com o Studio de servidor para servidor
+    if tk and os.environ.get("STUDIO_TOKEN") and hmac.compare_digest(tk, os.environ["STUDIO_TOKEN"]):
+        return None
     if request.path.startswith(("/api/", "/media/", "/renders/", "/previa/", "/refmedia/", "/marca/")):
         return jsonify(erro="Sessão expirada: entre de novo pelo CRM."), 401
     from flask import redirect
@@ -3015,6 +3018,33 @@ def liberar_takes(pid):
         pj["takes_liberados"] = {"quando": time.time(), "takes": qtd, "bytes": antes}
         gravar_json(pasta / "projeto.json", pj)
     return jsonify(ok=True, takes=qtd, bytes=antes)
+
+
+def projeto_do_crm(crm_id):
+    """Id do projeto do Studio que corresponde ao carro do CRM (ou None)."""
+    for p in PROJETOS.iterdir():
+        pj = ler_json(p / "projeto.json", None)
+        if pj and str((pj.get("topcrm") or {}).get("id")) == str(crm_id):
+            return p.name
+    return None
+
+
+@app.get("/api/por-crm/<int:crm_id>")
+def carro_do_crm(crm_id):
+    """Tudo o que o CRM mostra na ficha de um carro: takes (e a fila), Stories produzidos/sugeridos e o espaço ocupado."""
+    pid = projeto_do_crm(crm_id)
+    if not pid:
+        try:
+            sincronizar_topcrm()
+        except Exception as e:  # noqa: BLE001
+            return erro(f"Estoque ainda não sincronizado: {e}", 503)
+        pid = projeto_do_crm(crm_id) or abort(404)
+    pasta = pasta_projeto(pid)
+    takes = [{k: t.get(k) for k in ("id", "nome", "status", "etapa", "dur", "thumb", "tratado", "estabilizado", "erro", "erro_trat")} | {"analisado": bool(t.get("analise"))}
+             for t in midias(pid)["takes"]]
+    sug = [x for x in ler_json(SUGESTOES, []) if x["projeto"] == pid and x["status"] != "descartado"]
+    return jsonify(pid=pid, takes=takes, stories=sug[-8:][::-1], bytes=tamanho_pasta(pasta / "takes"), pode_liberar=videos_prontos(pid),
+                   fotos=len(fotos_de(pid)))
 
 
 @app.get("/api/saude")
