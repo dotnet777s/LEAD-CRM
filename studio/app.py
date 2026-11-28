@@ -2684,12 +2684,14 @@ def cenas_da_sugestao(pid, tipo, marca):
     fim = {"tipo": "foto", "arquivo": fotos[-1] if len(fotos) > 1 else fotos[0], "dur": 3.0, **cta}
     meio_fotos = fotos[1:-1] if len(fotos) > 2 else fotos[1:2]
     if tipo == "movimento" and takes:
+        melhores = sorted(range(len(takes)), key=lambda i: -float((takes[i].get("analise") or {}).get("qualidade_geral") or 0))[:4]
         cenas = [dict(abertura, dur=2.5)]
-        for t in takes[:3]:
-            dur = float(t.get("dur") or 4)
-            cenas.append({"tipo": "take", "arquivo": pasta / t["proxy"], "ini": min(max(0.4, dur * 0.15), max(dur - 3.4, 0)), "dur": min(3.2, max(dur - 0.5, 1.5)),
-                          "titulo": "", "detalhe": c.get("cor") or ""})
-        cenas.append(fim)
+        for i in sorted(melhores):  # os melhores takes, na ordem em que foram gravados
+            tk = takes[i]
+            dur = float(tk.get("dur") or 4)
+            cenas.append({"tipo": "take", "arquivo": pasta / tk["proxy"], "ini": min(max(0.3, dur * 0.1), max(dur - 2.7, 0)), "dur": min(2.6, max(dur - 0.4, 1.0)),
+                          "titulo": "", "detalhe": ""})
+        cenas.append(dict(fim, dur=2.5))
         return cenas
     if tipo == "detalhes":
         difs = _difs(c)[:4] or ([c["cambio"]] if c.get("cambio") else [])
@@ -2776,7 +2778,7 @@ def gerar_sugestoes_dia(n=3, forcar=False):
             if n_fotos < 3 and not f["takes"]["analisados"]:
                 continue
             candidatos.append((usos.get(pid, 0), -f["dias_no_estoque"], pid, f, n_fotos))
-        candidatos.sort(key=lambda x: (x[0], x[1]))
+        candidatos.sort(key=lambda x: (x[0], 0 if x[3]["takes"]["analisados"] >= 2 else 1, x[1]))
         novas, ja = [], {s["projeto"] for s in de_hoje}
         for _, _, pid, f, n_fotos in candidatos:
             if len(de_hoje) + len(novas) >= n:
@@ -2852,6 +2854,27 @@ def sugestao_postada(sid):
                     e["status"] = "postado"
             gravar_json(CALENDARIO, cal)
     return jsonify(ok=True)
+
+
+@app.post("/api/projetos/<pid>/story-automatico")
+def story_automatico(pid):
+    """Story pronto com os takes/fotos do carro, sem IA e sem passar pelo editor: entra direto na fila."""
+    import datetime as _dt
+    pasta_projeto(pid)
+    ficha = next((f for f in fichas_ativas() if f["id"] == pid), None) or abort(404)
+    c = ficha["carro"]
+    marca = ler_json(MARCA, {})
+    tipo = "movimento" if ficha["takes"]["analisados"] else "vitrine"
+    nome = " ".join(x for x in (c.get("marca"), c.get("modelo"), c.get("ano")) if x)
+    nome = nome.title() if nome.isupper() else nome
+    s = {"id": uid("s"), "data": _dt.date.today().isoformat(), "projeto": pid, "carro": nome, "tipo": tipo,
+         "titulo": f"{TIPOS_SUGESTAO[tipo].split(' (')[0]}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": "Pedido por você na aba Vídeos",
+         "legenda": legenda_sugestao(c, marca), "status": "na fila", "etapa": "aguardando a vez na fila", "criado": time.time(), "aprovado": time.time(),
+         "thumb": ficha["thumb"]}
+    with trava:
+        gravar_json(SUGESTOES, ler_json(SUGESTOES, []) + [s])
+    fila.put(lambda: produzir_sugestao(s["id"]))
+    return jsonify(s)
 
 
 @app.get("/previa/<jid>/<arquivo>")

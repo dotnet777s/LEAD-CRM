@@ -1014,7 +1014,11 @@ async function iniciar() {
   await abrirProjeto(id);
   await atualizarRefs();
   requestAnimationFrame(quadro);
-  abrirCentral('central'); // o app abre nas ordens do dia
+  // vindo do CRM (?carro=<id do carro no CRM>): abre direto a ficha daquele carro; senão, as ordens do dia
+  const doCrm = new URLSearchParams(location.search).get('carro');
+  let alvo = null;
+  if (doCrm) { try { alvo = (await api('/studio/api/estoque')).find((f) => String(f.topcrm?.id) === doCrm); } catch { /* segue para o painel */ } }
+  if (alvo) abrirCentral('estoque', { carro: alvo.id, fichaAba: 'midias' }); else abrirCentral('central');
   window.estudio = { S, montar, abrirConteudo, gerarConteudo, produzirPendentes, exportar, construirTimeline, buscar, tocar, pausar, abrirProjeto, motor, abrirStory, exportarSerie }; // acesso para depuração
 }
 

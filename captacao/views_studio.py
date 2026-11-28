@@ -61,7 +61,11 @@ class IrParaStudioView(LoginRequiredMixin, View):
     def get(self, request):
         if not settings.STUDIO_TOKEN:
             return JsonResponse({"erro": "STUDIO_TOKEN não configurado no .env"}, status=503)
-        resp = HttpResponseRedirect(settings.STUDIO_URL)
+        destino = settings.STUDIO_URL
+        carro = request.GET.get("carro", "")
+        if carro.isdigit():  # abre o Studio já na ficha deste carro
+            destino += ("&" if "?" in destino else "?") + f"carro={carro}"
+        resp = HttpResponseRedirect(destino)
         resp.set_cookie("studio_login", cookie_studio(), max_age=VALIDADE_LOGIN, httponly=True, samesite="Lax",
                         secure=not settings.DEBUG)
         return resp

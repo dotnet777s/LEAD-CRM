@@ -80,7 +80,7 @@ def camada_texto(cena, marca, destino):
     if cena.get("titulo"):
         blocos.append((cena["titulo"], fonte(78), (255, 255, 255)))
     if cena.get("destaque"):
-        blocos.append((cena["destaque"], fonte(112), cor))
+        blocos.append((cena["destaque"], fonte(112 if len(cena["destaque"]) <= 12 else 84 if len(cena["destaque"]) <= 24 else 66), cor))
     if cena.get("detalhe"):
         blocos.append((cena["detalhe"], fonte(50, False), (235, 235, 235)))
     linhas = []

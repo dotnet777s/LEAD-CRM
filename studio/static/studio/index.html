@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TopCar Estúdio</title>
+<title>TopCar · Studio</title>
+<link rel="icon" href="/studio/static/studio/favicon.png">
+<script>try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Exo+2:ital,wght@0,600;0,800;0,900;1,800;1,900&family=Saira+Condensed:wght@600;800&family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
@@ -11,7 +13,7 @@
 </head>
 <body>
 <header class="topo">
-  <div class="marca"><span class="top">TOP</span>CAR<small>ESTÚDIO</small></div>
+  <div class="marca"><img src="/studio/static/studio/logo-menu.png" alt="TopCar"><b>Studio</b></div>
   <select id="sel-projeto" title="Projetos"></select>
   <input id="nome-projeto" placeholder="Nome do vídeo">
   <button id="btn-novo" title="Novo projeto">＋ Novo</button>
@@ -19,6 +21,7 @@
   <div class="espaco"></div>
   <button id="btn-central" class="primario" title="Volta ao painel: hoje, estoque, agenda e resultados">← Painel</button>
 
+  <button id="btn-tema" title="Tema claro/escuro">◐</button>
   <button id="btn-modo" title="Alterna entre o estúdio simples e o editor completo">⚙ Modo avançado</button>
   <button id="btn-desfazer" title="Desfazer (Ctrl+Z)">↶</button>
   <button id="btn-refazer" title="Refazer (Ctrl+Y)">↷</button>
@@ -134,5 +137,6 @@
 <div class="toast" id="toast"></div>
 
 <script type="module" src="/studio/static/studio/js/main.js"></script>
+<script>document.getElementById("btn-tema").onclick=function(){var r=document.documentElement,n=r.getAttribute("data-theme")==="light"?"dark":"light";r.setAttribute("data-theme",n);try{localStorage.setItem("tema",n)}catch(e){}}</script>
 </body>
 </html>

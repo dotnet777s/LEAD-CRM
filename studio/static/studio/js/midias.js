@@ -62,6 +62,11 @@ export function ligarFotos(E, ctx) {
   ligarLista(E, ctx);
   const pid = E.midiaCarro;
   if (!pid) return;
+  $('#vd-auto')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    try { await api(`/studio/api/projetos/${pid}/story-automatico`, { json: {} }); toast('Na fila! Acompanhe em "Stories do dia".'); E.sugestoes = await api('/studio/api/sugestoes'); E.aba = 'sugestoes'; ctx.render(); }
+    catch (e) { toast(e.message, true); ev.target.disabled = false; }
+  });
   carregar(E, ctx, `/studio/api/projetos/${pid}/fotos`);
   ligarZona('ft-zona', async (files) => {
     if (!files?.length) return;
@@ -113,7 +118,7 @@ export function renderVideos(E) {
     ${listaCarros(E, 'takes', 'vídeos')}
     <section class="mid-painel">${!f ? '' : `
       <div class="mid-cab"><div><h2>${esc(nomeCarro(f))}</h2><p class="muted">Os vídeos (takes) gravados deste carro. O estúdio usa eles para montar Stories, Reels e anúncios.</p></div>
-        <div class="acoes"><button class="primario" data-ficha="${f.id}">🎬 Criar vídeos com estes takes</button></div></div>
+        <div class="acoes"><button class="primario" id="vd-auto" title="Monta um Story com os melhores takes, sem IA e sem abrir o editor">⚡ Gerar Story agora</button><button data-ficha="${f.id}">🎬 Criar no editor</button></div></div>
       <div id="vd-liberar"></div>
       ${zonaEnvio('vd-zona', 'Enviar vídeos gravados (MP4, MOV)', 'video/*')}
       <p class="muted" style="font-size:12px">Cada vídeo tem a cor corrigida, é estabilizado quando treme e a IA marca os melhores trechos. Grave em 60 fps para câmera lenta suave.</p>

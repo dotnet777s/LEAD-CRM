@@ -15,6 +15,7 @@
         <div class="kpi"><b>{{ galeria|length }}</b><small>fotos</small></div><div class="kpi"><b>{{ leads|length }}</b><small>leads</small></div><div class="kpi"><b>{% if dias is not None %}{{ dias }} d{% else %}—{% endif %}</b><small>no estoque</small></div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
         <a class="btn" href="{{ caminho }}" target="_blank" rel="noopener">Abrir página de captura</a>
+        <a class="btn sec" href="{% url 'captacao:ir_studio' %}?carro={{ v.pk }}">Vídeos no Studio</a>
         <button class="btn sec" data-copiar="{{ url }}">Copiar link</button><button class="btn sec" data-copiar="{{ url }}?{{ utm }}">Link do anúncio (com parâmetros)</button></div>
     </div>
   </div>
