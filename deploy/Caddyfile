@@ -5,9 +5,22 @@
 :80 {
 	encode zstd gzip
 
+	# Studio (videos): servico a parte; uploads de takes e renders longos precisam de tempo
+	handle /studio/* {
+		reverse_proxy 127.0.0.1:5000 {
+			transport http {
+				read_timeout 15m
+				write_timeout 15m
+			}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
 	# o app serve os próprios arquivos estáticos (WhiteNoise)
-	reverse_proxy 127.0.0.1:8000 {
-		header_up X-Forwarded-Proto https
+	handle {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Forwarded-Proto https
+		}
 	}
 
 	header {

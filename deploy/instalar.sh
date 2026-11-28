@@ -61,10 +61,18 @@ sudo -u "$APP_USER" "$APP_DIR/.venv/bin/python" "$APP_DIR/manage.py" migrate --n
 sudo -u "$APP_USER" "$APP_DIR/.venv/bin/python" "$APP_DIR/manage.py" collectstatic --noinput
 sudo -u "$APP_USER" "$APP_DIR/.venv/bin/python" "$APP_DIR/manage.py" check --deploy || true
 
-echo "==> Serviços (site + worker Telegram + worker Meta)"
-cp "$APP_DIR"/deploy/adcrm-web.service "$APP_DIR"/deploy/adcrm-telegram.service "$APP_DIR"/deploy/adcrm-meta.service "$APP_DIR"/deploy/adcrm-portais.service /etc/systemd/system/
+echo "==> Studio: pasta de dados, fonte dos textos nos videos e swap (o FFmpeg usa memoria em picos)"
+install -d -o "$APP_USER" -g "$APP_USER" /var/lib/adcrm-studio
+apt-get install -y -qq fonts-dejavu-core >/dev/null
+if ! swapon --show | grep -q .; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+echo "==> Serviços (site + worker Telegram + worker Meta + portais + Studio)"
+cp "$APP_DIR"/deploy/adcrm-web.service "$APP_DIR"/deploy/adcrm-telegram.service "$APP_DIR"/deploy/adcrm-meta.service "$APP_DIR"/deploy/adcrm-portais.service "$APP_DIR"/deploy/adcrm-studio.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now adcrm-web adcrm-telegram adcrm-meta adcrm-portais
+systemctl enable --now adcrm-web adcrm-telegram adcrm-meta adcrm-portais adcrm-studio
 
 echo "==> Caddy"
 sed "s|__DOMINIO__|${DOMINIO}|g" "$APP_DIR/deploy/Caddyfile" > /etc/caddy/Caddyfile

@@ -1,0 +1,601 @@
+{
+ "titulo": "Plano Piloto 30 dias — a loja no digital",
+ "objetivo": "Transformar o Instagram e os anúncios em uma máquina previsível de conversas no WhatsApp e visitas à loja: estoque visto todos os dias, autoridade que gera confiança e anúncios que convertem com custo controlado.",
+ "funil": [
+  {
+   "etapa": "Topo — alcance",
+   "objetivo": "Ser descoberto por quem vai trocar de carro nos próximos meses",
+   "conteudos": [
+    "Reels de autoridade (dicas, mitos, 'o que ninguém te conta')",
+    "Car edits na batida do carro herói da semana",
+    "Humor/situações reais de loja (com respeito ao cliente)"
+   ],
+   "metrica": "Visualizações, retenção dos 3 primeiros segundos, novos seguidores"
+  },
+  {
+   "etapa": "Meio — consideração",
+   "objetivo": "Fazer a pessoa confiar na loja e desejar um carro específico",
+   "conteudos": [
+    "Tour de 20 segundos com apresentador",
+    "Checklist do vendedor (procedência, revisões, laudo)",
+    "Comparativo de valor (FIPE x preço)",
+    "Bastidores da preparação do carro"
+   ],
+   "metrica": "Compartilhamentos, salvamentos, respostas nos Stories, visitas ao perfil"
+  },
+  {
+   "etapa": "Fundo — conversão",
+   "objetivo": "Gerar a conversa no WhatsApp com intenção de compra",
+   "conteudos": [
+    "Oferta do carro (preço, entrada, parcela)",
+    "Stories com sticker de link para o WhatsApp",
+    "Anúncios de mensagens com o Reels do carro",
+    "Remarketing para quem engajou"
+   ],
+   "metrica": "Conversas iniciadas, custo por conversa, visitas agendadas, vendas"
+  },
+  {
+   "etapa": "Pós-venda — prova social",
+   "objetivo": "Cada venda vira conteúdo que vende o próximo carro",
+   "conteudos": [
+    "Entrega do carro (cliente autoriza)",
+    "Depoimento de 15 segundos",
+    "'Vendido!' nos Stories"
+   ],
+   "metrica": "Indicações, menções, comentários"
+  }
+ ],
+ "pilares": [
+  {
+   "nome": "Vitrine",
+   "peso": "35%",
+   "descricao": "O estoque como protagonista: carro herói, detalhes, preço e condição. Todo carro novo no pátio vira série de Stories + 1 Reels.",
+   "formatos": [
+    "car_edit",
+    "tour_rapido",
+    "unidade_unica",
+    "revelacao"
+   ]
+  },
+  {
+   "nome": "Autoridade",
+   "peso": "20%",
+   "descricao": "O vendedor como especialista: como escolher, mitos do seminovo, o que olhar num usado, FIPE, financiamento.",
+   "formatos": [
+    "mito_verdade",
+    "detalhes",
+    "checklist"
+   ]
+  },
+  {
+   "nome": "Prova social",
+   "peso": "20%",
+   "descricao": "Entregas, depoimentos, 'vendido em X dias'. É o que mais derruba a desconfiança com loja de usados.",
+   "formatos": [
+    "pov",
+    "para_quem"
+   ]
+  },
+  {
+   "nome": "Bastidores",
+   "peso": "10%",
+   "descricao": "Gente de verdade: preparação do carro, chegada no pátio, rotina da equipe. Humaniza e cria hábito de ver os Stories.",
+   "formatos": [
+    "pov",
+    "tour_rapido"
+   ]
+  },
+  {
+   "nome": "Oferta",
+   "peso": "15%",
+   "descricao": "Condições claras e reais: entrada, parcela, troca, financiamento. Sempre com CTA único para o WhatsApp.",
+   "formatos": [
+    "adivinhe_preco",
+    "comparativo",
+    "tres_motivos"
+   ]
+  }
+ ],
+ "cadencia": {
+  "stories": "Todos os dias, uma sequência de 3 a 5 stories (10–15 s cada), sempre com 1 sticker interativo",
+  "reels": "3 por semana: segunda (Autoridade), quarta (Vitrine com apresentador — o vídeo mais elaborado da semana) e sexta (Prova social/entrega ou car edit)",
+  "anuncios": "Toda segunda: subir os criativos novos da semana (Reels do carro herói + 3 variações de gancho) e pausar os que perderam"
+ },
+ "stories_por_dia": [
+  {
+   "dia": "Segunda",
+   "tema": "Chegou no pátio",
+   "ideia": "Teaser dos carros novos da semana, enquete 'qual você quer ver primeiro?'",
+   "sticker": "Enquete"
+  },
+  {
+   "dia": "Terça",
+   "tema": "Detalhe que vende",
+   "ideia": "Opcionais do carro herói em close, quiz sobre o opcional",
+   "sticker": "Quiz"
+  },
+  {
+   "dia": "Quarta",
+   "tema": "Adivinhe o preço",
+   "ideia": "Detalhes premium e o slider 'quanto você acha?', revelação no story seguinte",
+   "sticker": "Emoji slider"
+  },
+  {
+   "dia": "Quinta",
+   "tema": "Bastidor da preparação",
+   "ideia": "Lavagem, revisão, laudo: por que confiar na loja",
+   "sticker": "Caixa de perguntas"
+  },
+  {
+   "dia": "Sexta",
+   "tema": "Entregas da semana",
+   "ideia": "Clientes recebendo a chave (com autorização), 'vendido!'",
+   "sticker": "Reação/menção"
+  },
+  {
+   "dia": "Sábado",
+   "tema": "Oferta do fim de semana",
+   "ideia": "Condição real do sábado + horário da loja",
+   "sticker": "Link do WhatsApp"
+  },
+  {
+   "dia": "Domingo",
+   "tema": "Perguntas e repostagens",
+   "ideia": "Responder dúvidas da semana, repostar o melhor Reels",
+   "sticker": "Caixa de perguntas"
+  }
+ ],
+ "anuncios": {
+  "estrutura": [
+   {
+    "campanha": "Mensagens no WhatsApp (conversão)",
+    "orcamento": "60%",
+    "publico": "Raio de 30–50 km da loja, 25–55 anos, interesse em automóveis/financiamento de veículos",
+    "criativos": "Reels e Stories do carro herói (1 carro por anúncio), 3 ganchos diferentes por carro"
+   },
+   {
+    "campanha": "Remarketing (fundo)",
+    "orcamento": "30%",
+    "publico": "Quem engajou com o Instagram ou assistiu 50% dos vídeos nos últimos 30 dias",
+    "criativos": "Oferta, prova social, 'ainda disponível', condições"
+   },
+   {
+    "campanha": "Alcance local (topo)",
+    "orcamento": "10%",
+    "publico": "Raio da loja, amplo",
+    "criativos": "Reels de autoridade e car edits com melhor retenção orgânica"
+   }
+  ],
+  "regras": [
+   "Cada carro anunciado com 3 variações de gancho (o app gera com 🎲 Outra versão) — o Meta escolhe o vencedor",
+   "Depois de 3 dias ou 2x o custo-alvo por conversa sem resultado: pausar o criativo",
+   "Criativo vencedor (menor custo por conversa): aumentar o orçamento em até 20% a cada 2 dias",
+   "Vendeu o carro: pausar na hora o anúncio dele e trocar pelo próximo herói",
+   "Nunca usar música comercial nos anúncios — use as trilhas do app (sem direitos autorais)",
+   "Preço e condições sempre reais; nunca prometer crédito aprovado garantido"
+  ],
+  "metas_iniciais": "Comece com R$ 30 a 50/dia no total para calibrar; meça custo por conversa e % de conversas que viram visita antes de escalar"
+ },
+ "padroes_de_video": [
+  "Gancho visual + texto nos 2 primeiros segundos; nunca começar com logo",
+  "Reels 20–35 s; Stories 10–15 s; anúncio: a versão de 15–20 s costuma ter melhor custo",
+  "1 corte por segundo em média, cortes na batida, nenhum plano parado",
+  "Texto na tela em todo momento importante (a maioria assiste sem som)",
+  "Um único CTA: WhatsApp da loja",
+  "Fechar com a cartela da marca (logo, @ e WhatsApp)"
+ ],
+ "kpis": [
+  {
+   "nome": "Retenção 3 s (hook rate)",
+   "meta": "acima de 30%",
+   "onde": "Insights do Reels / Gerenciador de Anúncios"
+  },
+  {
+   "nome": "Assistiram até o fim (ThruPlay)",
+   "meta": "acima de 15%",
+   "onde": "Gerenciador de Anúncios"
+  },
+  {
+   "nome": "CTR do anúncio",
+   "meta": "acima de 1%",
+   "onde": "Gerenciador de Anúncios"
+  },
+  {
+   "nome": "Custo por conversa no WhatsApp",
+   "meta": "definir na semana 1 e baixar 20% até a semana 4",
+   "onde": "Gerenciador de Anúncios"
+  },
+  {
+   "nome": "Conversas → visitas → vendas",
+   "meta": "registrar toda semana",
+   "onde": "Equipe de vendas"
+  },
+  {
+   "nome": "Respostas nos Stories (stickers)",
+   "meta": "crescer semana a semana",
+   "onde": "Insights dos Stories"
+  }
+ ],
+ "rotina_semanal": [
+  {
+   "dia": "Segunda",
+   "tarefa": "Escolher os 3–4 carros heróis da semana; gerar pré-roteiros no app; subir anúncios novos"
+  },
+  {
+   "dia": "Terça",
+   "tarefa": "Gravação (1h30–2h): seguir a lista de takes de cada pré-roteiro; apresentador com teleprompter"
+  },
+  {
+   "dia": "Quarta",
+   "tarefa": "Edição no app: Montar os Reels, gerar a série de Stories de cada carro, exportar tudo"
+  },
+  {
+   "dia": "Diário",
+   "tarefa": "Postar os Stories do dia pelo calendário e marcar como postado; responder stickers e directs em até 1 hora"
+  },
+  {
+   "dia": "Sexta",
+   "tarefa": "Lançar no calendário as métricas da semana; clicar em 'Aprender com este post' nos melhores; atualizar o guia de estilo"
+  }
+ ],
+ "piloto_30_dias": [
+  {
+   "semana": "Semana 1 — Base",
+   "acoes": [
+    "Kit da marca completo (logo, WhatsApp)",
+    "Enviar 5–10 vídeos antigos da loja e gerar o guia de estilo",
+    "Gerar o calendário do mês",
+    "Gravar os 4 primeiros carros heróis"
+   ]
+  },
+  {
+   "semana": "Semana 2 — Cadência",
+   "acoes": [
+    "Stories todos os dias",
+    "3 Reels",
+    "Anúncios de mensagens com 3 ganchos por carro",
+    "Medir custo por conversa"
+   ]
+  },
+  {
+   "semana": "Semana 3 — Otimização",
+   "acoes": [
+    "Pausar criativos perdedores, escalar vencedores",
+    "Repetir os formatos com melhor retenção",
+    "Primeiro Reels de prova social (entrega)"
+   ]
+  },
+  {
+   "semana": "Semana 4 — Escala",
+   "acoes": [
+    "Comparar com a semana 2: custo por conversa, conversas, visitas, vendas",
+    "Definir o padrão da loja (formatos vencedores)",
+    "Planejar o mês seguinte com a IA"
+   ]
+  }
+ ],
+ "quadros": [
+  {
+   "nome": "Filé ou Mico?",
+   "tipo": "Reels",
+   "dia": "Quarta 19h",
+   "pilar": "Autoridade",
+   "apresentador": true,
+   "formato": "O especialista da TopCar pega um ponto do carro (motor, lataria, documentação, km) e mostra em 20–30 s como saber se o usado é FILÉ ou MICO. Termina mostrando um carro do estoque que passou no teste.",
+   "gancho_modelo": "Esse detalhe aqui separa um carro filé de um mico…",
+   "por_que": "Autoridade é o pilar com menos concorrência nas lojas de PE; quadro com nome próprio cria audiência recorrente."
+  },
+  {
+   "nome": "Chegou na TopCar",
+   "tipo": "Stories",
+   "dia": "Toda entrada de carro",
+   "pilar": "Vitrine",
+   "apresentador": false,
+   "formato": "Sequência de 3–4 Stories no dia em que o carro entra: take de chegada → 3 destaques → preço com enquete 'Vale ou não vale?' → link do WhatsApp.",
+   "gancho_modelo": "Acabou de chegar e já tem gente perguntando…",
+   "por_que": "Novidade gera urgência; enquete aumenta o alcance dos Stories seguintes."
+  },
+  {
+   "nome": "Bastidores da Negociação",
+   "tipo": "Reels",
+   "dia": "Sexta 19h",
+   "pilar": "Bastidores",
+   "apresentador": true,
+   "formato": "Histórias reais de negociação (sem expor cliente): a proposta mais doida da semana, a troca que surpreendeu, como avaliamos um usado. Humor leve.",
+   "gancho_modelo": "O cliente chegou aqui com uma proposta que eu nunca tinha visto…",
+   "por_que": "Ganchos de história de bastidor foram os campeões de retenção nas referências estudadas."
+  },
+  {
+   "nome": "Quanto custa manter?",
+   "tipo": "Stories",
+   "dia": "Terça 12h",
+   "pilar": "Autoridade",
+   "apresentador": false,
+   "formato": "Cartões com consumo, IPVA, seguro médio e revisão do carro herói da semana, fechando com a parcela. Quebra a objeção do custo.",
+   "gancho_modelo": "Quanto você gasta por mês com um {modelo}?",
+   "por_que": "Quem compra seminovo decide pela parcela + custo mensal; nenhuma loja local mostra isso."
+  },
+  {
+   "nome": "Entrega da Semana",
+   "tipo": "Reels",
+   "dia": "Sábado 11h",
+   "pilar": "Prova social",
+   "apresentador": false,
+   "formato": "Entrega das chaves em câmera lenta + depoimento de 1 frase do cliente (com autorização) + carro saindo do pátio. Música emocional.",
+   "gancho_modelo": "Mais um sonho saindo da TopCar…",
+   "por_que": "Prova social reduz o medo de comprar usado; é o criativo que mais converte em remarketing."
+  },
+  {
+   "nome": "Adivinhe o Preço",
+   "tipo": "Stories",
+   "dia": "Quinta 19h",
+   "pilar": "Vitrine",
+   "apresentador": false,
+   "formato": "Takes do carro sem mostrar o preço + enquete/quiz com 3 opções → no Story seguinte revela o preço com efeito.",
+   "gancho_modelo": "Quanto você acha que custa esse {modelo} {ano}?",
+   "por_que": "Interação no quiz faz o Instagram entregar os próximos Stories para mais gente."
+  },
+  {
+   "nome": "Oferta Relâmpago TopCar",
+   "tipo": "Anúncio",
+   "dia": "Segunda (subir na campanha)",
+   "pilar": "Oferta",
+   "apresentador": true,
+   "formato": "Criativo de 15–20 s: carro herói + preço + condição real (entrada, parcela, bônus 'diga que viu este vídeo') + CTA para o WhatsApp.",
+   "gancho_modelo": "Se você me mandar mensagem até sexta dizendo que viu este vídeo…",
+   "por_que": "CTA com incentivo mede a conversão do anúncio e foi a principal oportunidade apontada pela inteligência de mercado."
+  }
+ ],
+ "social_media": {
+  "posicionamento": "A TopCar é a loja de seminovos que mostra tudo: preço na tela, km real, laudo e a preparação do carro. Enquanto o mercado de Pernambuco grita 'melhor preço da região' sem provar, a TopCar prova — com especialista, bastidor e vídeo de verdade. Promessa: 'Carro filé, sem surpresa, com quem entende.'",
+  "personas": [
+   {
+    "nome": "Primeiro carro (22–30 anos)",
+    "perfil": "Trabalha CLT ou é autônomo, mora na RMR, usa moto ou app hoje e quer sair do aluguel de transporte.",
+    "dor": "Medo de cair num 'mico' e de não ser aprovado no financiamento.",
+    "convence": "Parcela clara na tela, entrada facilitada, carro econômico revisado, linguagem de igual para igual."
+   },
+   {
+    "nome": "Família que vai trocar (30–45)",
+    "perfil": "Tem um hatch ou sedã e precisa de espaço (filho, viagem para o interior no São João).",
+    "dor": "Quanto vale o carro atual na troca e se o SUV cabe no bolso.",
+    "convence": "Avaliação justa do usado, comparativo de custo mensal, SUV/sedã com procedência e garantia."
+   },
+   {
+    "nome": "Quem já sabe o que quer (35–55)",
+    "perfil": "Pesquisou na OLX/Webmotors, compara FIPE e tempo de resposta.",
+    "dor": "Perder tempo com loja que enrola e esconde o preço.",
+    "convence": "Preço vs FIPE no primeiro segundo, laudo, resposta rápida no WhatsApp e vídeo completo do carro."
+   }
+  ],
+  "tom_de_voz": {
+   "resumo": "Especialista pernambucano, direto e bem-humorado. Fala como gente, prova o que diz e nunca enrola.",
+   "sim": [
+    "'Visse? Esse aqui é filé.' — regionalismo leve, sem caricatura",
+    "Números concretos: ano, km, preço, parcela, FIPE",
+    "Perguntas que o cliente faria ('E o consumo? E o IPVA?') respondidas no vídeo",
+    "Humor de situação real de loja, com respeito ao cliente"
+   ],
+   "nao": [
+    "'Venha conferir', 'oportunidade imperdível', 'melhor preço da região' sem prova",
+    "Esconder o preço ou dizer 'chama no direct pra saber'",
+    "Vinheta e logo nos primeiros segundos",
+    "Prometer o que a loja não cumpre (aprovação garantida, sem consulta)"
+   ]
+  },
+  "perfil": {
+   "bio": "🚗 Seminovos com procedência em [bairro], Recife\n✅ Laudo cautelar • Garantia • Financiamento\n📲 Carro novo no pátio todo dia ⬇\n[link do WhatsApp]",
+   "destaques": [
+    "🚗 Estoque (atualizado toda segunda)",
+    "✅ Entregas (prova social)",
+    "🔧 Preparação (oficina e laudo)",
+    "💰 Financiamento (como funciona)",
+    "⭐ Avaliações",
+    "📍 Como chegar"
+   ],
+   "feed": [
+    "Capa de Reels padronizada: carro + modelo/ano grande + preço na faixa verde",
+    "1 a cada 3 posts é autoridade (Filé ou Mico?) — mostra que a página ensina",
+    "Fixar no topo: o Reels de maior alcance, o de prova social e o 'como comprar na TopCar'"
+   ]
+  },
+  "semana": [
+   {
+    "dia": "Segunda",
+    "stories": "Chegadas da semana (1 story por carro novo) + enquete 'qual você quer ver em detalhe?'",
+    "reels": "Reels de vitrine do carro herói (o mais antigo no pátio)",
+    "gestao": "Subir/renovar criativos de anúncio; pausar vendidos; reunião de 15 min com a pauta da semana"
+   },
+   {
+    "dia": "Terça",
+    "stories": "Quanto custa manter? (cards de consumo, IPVA, seguro e parcela)",
+    "reels": "—",
+    "gestao": "Dia de GRAVAÇÃO: takes dos carros da coluna 'Gravar' (manhã, luz boa)"
+   },
+   {
+    "dia": "Quarta",
+    "stories": "Bastidor da oficina/preparação + caixa de perguntas",
+    "reels": "Filé ou Mico? (especialista, 20–30 s)",
+    "gestao": "Responder perguntas da caixa em Stories na quinta"
+   },
+   {
+    "dia": "Quinta",
+    "stories": "Adivinhe o preço (quiz) → revelação no story seguinte",
+    "reels": "—",
+    "gestao": "Lançar resultados da semana; checar custo por conversa dos anúncios"
+   },
+   {
+    "dia": "Sexta",
+    "stories": "Oferta da semana com contagem regressiva + link do WhatsApp",
+    "reels": "Bastidores da Negociação (história real, humor leve)",
+    "gestao": "Revisar leads da semana: quem não respondeu recebe a retomada"
+   },
+   {
+    "dia": "Sábado",
+    "stories": "Loja ao vivo (movimento, cafezinho, cliente chegando) + entregas do dia",
+    "reels": "Entrega da Semana (prova social)",
+    "gestao": "Pedir depoimento e avaliação no Google a cada entrega"
+   },
+   {
+    "dia": "Domingo",
+    "stories": "1 story leve: resumo da semana / pergunta para a próxima ('qual carro você quer ver segunda?')",
+    "reels": "—",
+    "gestao": "Rotina automática prepara a semana; nada manual"
+   }
+  ],
+  "rotina_diaria": [
+   {
+    "hora": "06:00",
+    "tarefa": "Automático: a rotina do app completa a agenda, escreve e narra os vídeos de hoje e amanhã e repõe as pautas."
+   },
+   {
+    "hora": "08:30",
+    "tarefa": "Abrir a tela Hoje. Revisar as falas dos vídeos montados e aprovar (10–15 min)."
+   },
+   {
+    "hora": "09:00",
+    "tarefa": "Responder DMs, comentários e WhatsApp da noite anterior (meta: tudo respondido até 9h30)."
+   },
+   {
+    "hora": "10:00",
+    "tarefa": "Gravação dos carros pendentes (terça é o dia fixo; nos outros dias, só carros que acabaram de chegar)."
+   },
+   {
+    "hora": "12:00",
+    "tarefa": "Postar o Stories do meio-dia (sequência do dia + sticker)."
+   },
+   {
+    "hora": "14:00",
+    "tarefa": "Enviar os takes gravados para a ficha do carro — o app trata, analisa e já cria os conteúdos."
+   },
+   {
+    "hora": "18:00–19:00",
+    "tarefa": "Postar o Reels do dia (seg/qua/sex/sáb) e o Stories da noite. Ficar 30 min respondendo os primeiros comentários."
+   },
+   {
+    "hora": "19:30",
+    "tarefa": "Registrar os leads do dia no Atendimento com a origem (código do link)."
+   },
+   {
+    "hora": "Dia seguinte",
+    "tarefa": "Lançar views/mensagens dos posts de ontem (o app usa isso para aprender o que vende)."
+   }
+  ],
+  "formatos": [
+   {
+    "formato": "Stories (diário)",
+    "regras": [
+     "12–18 s, narração curta + texto grande",
+     "Sempre 1 sticker (enquete, quiz, caixa, contagem ou link)",
+     "Topo 15% e base 22% livres para os stickers",
+     "Sequência de 3–5 por dia, um objetivo por story"
+    ]
+   },
+   {
+    "formato": "Reels (4x por semana)",
+    "regras": [
+     "Gancho em 1,5 s com padrão campeão do mercado",
+     "Ano/modelo/preço na tela no carro de vitrine",
+     "20–35 s, legenda em todas as falas",
+     "CTA único para o WhatsApp com motivo ('diga que viu este vídeo')"
+    ]
+   },
+   {
+    "formato": "Anúncio (Meta Ads)",
+    "regras": [
+     "15–22 s, prova + preço/condição + CTA com incentivo",
+     "Objetivo: mensagens no WhatsApp",
+     "3 criativos por carro herói, troca a cada 10–14 dias",
+     "Pausa no mesmo dia em que o carro vende"
+    ]
+   }
+  ],
+  "comunidade": [
+   "DM e comentário respondidos em até 15 min no horário comercial (meta: 5 min)",
+   "Responder comentário com pergunta, nunca só com 'chama no direct'",
+   "Comentário negativo: responder em público com calma e levar para o privado; nunca apagar",
+   "Repostar todo story em que a loja ou cliente marcar a TopCar",
+   "Toda entrega: foto/vídeo + pedido de avaliação no Google + marcação no Instagram"
+  ],
+  "datas": [
+   {
+    "quando": "Black Friday",
+    "data": "27/11/2026",
+    "acao": "Semana de ofertas reais (IPVA pago, tanque cheio, transferência grátis) com contagem regressiva nos Stories desde 23/11."
+   },
+   {
+    "quando": "13º salário",
+    "data": "01–20/12/2026",
+    "acao": "Campanha 'Seu 13º vira entrada': simulações com entrada de 3 a 8 mil."
+   },
+   {
+    "quando": "Natal / Réveillon",
+    "data": "15–31/12/2026",
+    "acao": "'Viaje de carro próprio nas festas' — foco em SUV e sedã para viagem ao interior."
+   },
+   {
+    "quando": "IPVA 2027",
+    "data": "Jan–Mar/2027",
+    "acao": "Conteúdo de autoridade sobre IPVA em PE + oferta 'IPVA 2027 por nossa conta' em carros selecionados."
+   },
+   {
+    "quando": "Carnaval",
+    "data": "Fev/2027",
+    "acao": "Humor regional (Galo da Madrugada, Olinda) + carros econômicos para quem trabalha no Carnaval."
+   },
+   {
+    "quando": "São João",
+    "data": "Jun/2027",
+    "acao": "Maior data do interior de PE: 'Vá pro São João de carro novo' — Caruaru e Agreste no foco dos anúncios."
+   }
+  ],
+  "metas": [
+   {
+    "indicador": "Conversas no WhatsApp vindas do Instagram",
+    "meta": "+30% ao mês nos 3 primeiros meses",
+    "como": "Código do link em todo story/anúncio + leads registrados no Atendimento"
+   },
+   {
+    "indicador": "Custo por conversa (anúncios)",
+    "meta": "R$ 6 a R$ 12",
+    "como": "Painel de Anúncios; criativo acima de R$ 15 é trocado"
+   },
+   {
+    "indicador": "Retenção 3 s dos Reels",
+    "meta": "acima de 55%",
+    "como": "Insights do Instagram; gancho que não retém vira 'evitar' no aprendizado"
+   },
+   {
+    "indicador": "Vendas atribuídas ao digital",
+    "meta": "registrar 100% das vendas com a origem",
+    "como": "Lead marcado como vendido no Atendimento"
+   },
+   {
+    "indicador": "Constância",
+    "meta": "Stories todo dia, 4 Reels por semana, 0 dias sem post",
+    "como": "Anel da semana na tela Hoje"
+   }
+  ],
+  "hashtags": [
+   "#seminovosrecife",
+   "#carrosrecife",
+   "#seminovospe",
+   "#recife",
+   "#pernambuco",
+   "#carrosusados",
+   "#topcarveiculos"
+  ],
+  "regra_hashtags": "3 a 5 por post (as locais primeiro) + localização da loja marcada em todo post e story. Hashtag não salva post fraco; gancho salva.",
+  "crise": [
+   "Reclamação pública: responder em até 1 h, reconhecer, oferecer solução no privado e voltar no público quando resolver",
+   "Carro com problema pós-venda: o gerente liga no mesmo dia; nunca discutir em comentário",
+   "Fake/hater: responder uma vez com fatos; ofensa → ocultar (não apagar)",
+   "Toda promessa de anúncio precisa estar escrita e valer na loja"
+  ],
+  "aprovacao": [
+   "IA cria (roteiro, narração, edição) → social media revisa as falas no Estúdio simples → aprova e gera o MP4",
+   "Anúncio pago: gerente aprova preço e condição antes de subir",
+   "Nada sobe com preço, km ou ano diferente da ficha do carro"
+  ]
+ }
+}

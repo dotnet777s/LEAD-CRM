@@ -1,0 +1,25 @@
+[Unit]
+Description=ADCRM - Studio (videos e conteudo): fila de takes, editor, copywriter e producao de Stories
+After=network-online.target adcrm-web.service
+Wants=network-online.target
+
+[Service]
+User=adcrm
+Group=adcrm
+WorkingDirectory=/opt/adcrm/studio
+Environment=STUDIO_DADOS=/var/lib/adcrm-studio
+Environment=HOST=127.0.0.1
+Environment=PORTA=5000
+Environment=ESTOQUE_DATABASE_URL=
+ExecStart=/opt/adcrm/.venv/bin/python app.py
+Restart=always
+RestartSec=10
+# o FFmpeg processa um video por vez; estes limites protegem o CRM (que divide o servidor com o Studio)
+Nice=10
+MemoryHigh=2200M
+MemoryMax=2800M
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

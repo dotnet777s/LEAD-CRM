@@ -1,0 +1,193 @@
+"""Produção automática de vídeos curtos (Stories / Reels) a partir das fotos e dos takes do carro, sem abrir o editor.
+
+Cada cena vira um trecho 1080x1920 (foto com movimento suave, ou trecho de take) com a faixa de texto da marca por cima;
+os trechos são unidos e, se houver música, ela entra com entrada e saída suaves. Roda no FFmpeg, uma cena por vez
+(1 processo, pouca memória), dentro da fila única do Studio.
+
+Plano de cenas (lista):
+  {"tipo": "foto", "arquivo": Path, "dur": 3.0, "titulo": "...", "destaque": "...", "detalhe": "..."}
+  {"tipo": "take", "arquivo": Path, "ini": 1.0, "dur": 3.0, "titulo": "...", "destaque": "...", "detalhe": "..."}
+"""
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import imageio_ffmpeg
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+W, H, FPS = 1080, 1920, 30
+ZONA_TOPO, ZONA_BASE = 250, 360          # o Instagram cobre o topo (perfil) e a base (responder) dos Stories
+FONTES_NEGRITO = ("C:/Windows/Fonts/bahnschrift.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                  "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf")
+FONTES_NORMAL = ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                 "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
+
+
+class ErroProducao(Exception):
+    pass
+
+
+def fonte(tamanho, negrito=True):
+    for caminho in (FONTES_NEGRITO if negrito else FONTES_NORMAL):
+        if Path(caminho).exists():
+            try:
+                return ImageFont.truetype(caminho, tamanho)
+            except OSError:
+                continue
+    return ImageFont.load_default(tamanho)  # Pillow ≥ 10.1 traz uma fonte própria
+
+
+def cor_hex(valor, padrao=(125, 194, 66)):
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", str(valor or "").strip())
+    return tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) if m else padrao
+
+
+def quebrar(draw, texto, f, largura):
+    """Quebra o texto em linhas que cabem na largura."""
+    linhas, atual = [], ""
+    for palavra in str(texto or "").split():
+        teste = f"{atual} {palavra}".strip()
+        if draw.textlength(teste, font=f) <= largura or not atual:
+            atual = teste
+        else:
+            linhas.append(atual)
+            atual = palavra
+    if atual:
+        linhas.append(atual)
+    return linhas
+
+
+def camada_texto(cena, marca, destino):
+    """PNG transparente 1080x1920: degradê na base, marca no topo, título/destaque/detalhe no terço inferior."""
+    cor = cor_hex((marca.get("cores") or {}).get("primaria"))
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for y in range(H - 900, H):  # degradê preto na base para o texto ler sobre qualquer foto
+        a = int(215 * ((y - (H - 900)) / 900) ** 1.4)
+        d.line([(0, y), (W, y)], fill=(0, 0, 0, a))
+    for y in range(0, 330):  # e leve no topo para a marca
+        d.line([(0, y), (W, y)], fill=(0, 0, 0, int(120 * (1 - y / 330) ** 1.6)))
+    logo = marca.get("logoTexto") or {"a": "TOP", "b": "CAR"}
+    fa, fb = fonte(64), fonte(64)
+    x = 60
+    d.text((x, ZONA_TOPO - 120), str(logo.get("a", "")), font=fa, fill=cor + (255,))
+    d.text((x + d.textlength(str(logo.get("a", "")), font=fa), ZONA_TOPO - 120), str(logo.get("b", "")), font=fb, fill=(255, 255, 255, 255))
+    blocos = []
+    if cena.get("titulo"):
+        blocos.append((cena["titulo"], fonte(78), (255, 255, 255)))
+    if cena.get("destaque"):
+        blocos.append((cena["destaque"], fonte(112), cor))
+    if cena.get("detalhe"):
+        blocos.append((cena["detalhe"], fonte(50, False), (235, 235, 235)))
+    linhas = []
+    for texto, f, c in blocos:
+        for ln in quebrar(d, texto, f, W - 140):
+            linhas.append((ln, f, c))
+    altura = sum(f.size * 1.18 for _, f, _ in linhas)
+    y = H - ZONA_BASE - altura - 20
+    if linhas:
+        d.rectangle([60, y - 34, 60 + 150, y - 24], fill=cor + (255,))
+    for ln, f, c in linhas:
+        d.text((62, y + 2), ln, font=f, fill=(0, 0, 0, 160))  # sombra
+        d.text((60, y), ln, font=f, fill=c + (255,))
+        y += f.size * 1.18
+    img.save(destino)
+
+
+def aparar_bordas(im):
+    """O AutoCerto entrega fotos de celular dentro de uma tela 4:3 com margens brancas (ou pretas): corta a margem."""
+    canto = im.getpixel((2, 2))
+    if not (all(c >= 235 for c in canto) or all(c <= 20 for c in canto)):
+        return im
+    diff = ImageChops.difference(im, Image.new("RGB", im.size, canto)).convert("L").point(lambda p: 255 if p > 28 else 0)
+    box = diff.getbbox()
+    if not box:
+        return im
+    larg, alt = box[2] - box[0], box[3] - box[1]
+    if (larg < im.width * 0.92 or alt < im.height * 0.92) and larg * alt > im.width * im.height * 0.25:
+        return im.crop(box)
+    return im
+
+
+def fundo_foto(foto, destino):
+    """Foto no formato do Story: fundo desfocado preenchendo a tela e a foto inteira (sem cortar) no meio."""
+    im = aparar_bordas(ImageOps.exif_transpose(Image.open(foto)).convert("RGB"))
+    fundo = ImageOps.fit(im, (W // 3, H // 3), Image.BILINEAR).filter(ImageFilter.GaussianBlur(14)).resize((W, H), Image.BILINEAR)
+    fundo = Image.blend(fundo, Image.new("RGB", (W, H), (0, 0, 0)), 0.35)
+    if im.width / im.height >= 0.9:  # paisagem ou quadrada: cabe pela largura
+        frente = ImageOps.contain(im, (W, H), Image.LANCZOS)
+    else:                             # retrato: preenche a tela
+        frente = ImageOps.fit(im, (W, H), Image.LANCZOS)
+    fundo.paste(frente, ((W - frente.width) // 2, (H - frente.height) // 2))
+    fundo = fundo.resize((W * 2, H * 2), Image.LANCZOS)  # folga para o movimento (zoom) sem tremer
+    fundo.save(destino, quality=92)
+
+
+def rodar(args, timeout=900):
+    r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *args], capture_output=True, timeout=timeout)
+    if r.returncode:
+        raise ErroProducao(r.stderr.decode("utf-8", "replace")[-400:])
+
+
+def cena_foto(cena, camada, destino, sentido=1):
+    dur = float(cena.get("dur") or 3)
+    quadros = int(dur * FPS)
+    fundo = destino.with_suffix(".fundo.jpg")
+    fundo_foto(cena["arquivo"], fundo)
+    zoom = f"min(1+0.0012*on,1.18)" if sentido > 0 else f"max(1.18-0.0012*on,1.0)"
+    filtro = (f"[0:v]zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={quadros}:s={W}x{H}:fps={FPS}[v];"
+              f"[v][1:v]overlay=0:0,fade=t=in:d=0.2,fade=t=out:st={max(dur - 0.2, 0):.2f}:d=0.2,format=yuv420p[o]")
+    rodar(["-i", str(fundo), "-i", str(camada), "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS),
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-an", str(destino)])
+    fundo.unlink(missing_ok=True)
+
+
+def cena_take(cena, camada, destino):
+    dur = float(cena.get("dur") or 3)
+    filtro = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
+              f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS}[v];"
+              f"[v][1:v]overlay=0:0,fade=t=in:d=0.2,fade=t=out:st={max(dur - 0.2, 0):.2f}:d=0.2,format=yuv420p[o]")
+    rodar(["-ss", f"{float(cena.get('ini') or 0):.2f}", "-t", f"{dur:.2f}", "-i", str(cena["arquivo"]), "-i", str(camada),
+           "-filter_complex", filtro, "-map", "[o]", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-an", str(destino)])
+
+
+def produzir(cenas, destino, marca=None, musica=None, progresso=None):
+    """Renderiza o plano de cenas em `destino` (.mp4). Devolve a duração total. `progresso(texto)` é opcional."""
+    marca = marca or {}
+    destino = Path(destino)
+    if not cenas:
+        raise ErroProducao("Sem cenas para produzir.")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="prod_") as tmp:
+        tmp = Path(tmp)
+        trechos = []
+        for i, cena in enumerate(cenas, 1):
+            if progresso:
+                progresso(f"cena {i} de {len(cenas)}")
+            camada = tmp / f"t{i}.png"
+            camada_texto(cena, marca, camada)
+            trecho = tmp / f"c{i}.mp4"
+            if cena["tipo"] == "take":
+                cena_take(cena, camada, trecho)
+            else:
+                cena_foto(cena, camada, trecho, sentido=1 if i % 2 else -1)
+            trechos.append(trecho)
+        lista = tmp / "lista.txt"
+        lista.write_text("".join(f"file '{t.as_posix()}'\n" for t in trechos), encoding="utf-8")
+        total = sum(float(c.get("dur") or 3) for c in cenas)
+        if progresso:
+            progresso("juntando e finalizando")
+        saida = tmp / "final.mp4"
+        if musica and Path(musica).exists():
+            rodar(["-f", "concat", "-safe", "0", "-i", str(lista), "-stream_loop", "-1", "-i", str(musica), "-t", f"{total:.2f}",
+                   "-filter_complex", f"[1:a]afade=t=in:d=0.6,afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2,volume=0.55[a]",
+                   "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(saida)])
+        else:
+            rodar(["-f", "concat", "-safe", "0", "-i", str(lista), "-c:v", "copy", "-movflags", "+faststart", str(saida)])
+        shutil.move(str(saida), str(destino))
+    rodar(["-ss", "1", "-i", str(destino), "-frames:v", "1", "-vf", "scale=360:-2", str(destino.with_suffix(".jpg"))])
+    return total

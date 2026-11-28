@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import reverse_lazy
 from django.urls import path
 
-from . import views, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub
+from . import views, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub, views_studio
 
 app_name = "captacao"
 
@@ -102,6 +102,8 @@ urlpatterns = [
     path("painel/", views_painel.PainelView.as_view(), name="painel"),
     path("painel/formulario/", views_painel.FunilFormView.as_view(), name="funil_form"),
     path("painel/investimento/", views_painel.InvestimentoView.as_view(), name="investimento"),
+    path("api/studio-estoque/", views_studio.StudioEstoqueView.as_view(), name="studio_estoque"),
+    path("ir-studio/", views_studio.IrParaStudioView.as_view(), name="ir_studio"),
     path("carros/", views_painel.CarrosView.as_view(), name="carros"),
     path("carros/<int:pk>/", views_painel.CarroDetalheView.as_view(), name="carro"),
     path("carros/sincronizar/", views_painel.SincronizarEstoqueView.as_view(), name="estoque_sincronizar"),

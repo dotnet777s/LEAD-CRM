@@ -200,3 +200,7 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
+
+# Studio (vídeos e conteúdo): serviço à parte, em /studio. O token assina o acesso e protege a leitura do estoque.
+STUDIO_TOKEN = env("STUDIO_TOKEN")
+STUDIO_URL = env("STUDIO_URL", "/studio/") or "/studio/"
