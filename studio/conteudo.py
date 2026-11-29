@@ -225,11 +225,48 @@ CATALOGO_STORIES = [
 ]
 
 
-def abertura_falada(carro):
-    """Primeira fala de um Story: o carro e os dados reais (modelo, ano, câmbio, km)."""
+# Ritmos de apresentação (o jeito de contar muda de vídeo para vídeo, como nos perfis de loja que performam):
+#  relâmpago = cortes de ~1s e fala acelerada, staccato; vinheta = locutor de loja, cortes médios; consultor = conversa calma de vendedor de confiança;
+#  premium = planos longos e voz elegante. `corte`: duração (min, máx) de cada plano dentro de uma fala; `tempo`: velocidade da voz.
+RITMOS = {
+    "relampago": {"nome": "Relâmpago", "corte": (0.9, 1.4), "tempo": 1.18, "voz": "animado", "variantes": (1, 3)},
+    "vinheta": {"nome": "Vinheta de loja", "corte": (1.2, 1.8), "tempo": 1.10, "voz": "vinheta", "variantes": (0, 3)},
+    "consultor": {"nome": "Consultor", "corte": (1.8, 2.6), "tempo": 1.04, "voz": "amigavel", "variantes": (2, 4)},
+    "premium": {"nome": "Premium", "corte": (2.2, 3.2), "tempo": 1.0, "voz": "premium", "variantes": (4, 0)},
+}
+TIPO_RITMOS = {"oferta": ("vinheta", "relampago"), "vitrine": ("consultor", "premium"), "detalhes": ("consultor", "vinheta"), "movimento": ("premium", "relampago"),
+               "motivos": ("relampago", "vinheta"), "ficha": ("consultor", "relampago"), "curiosidade": ("consultor", "premium"), "dinamica": ("relampago", "vinheta")}
+
+
+def ritmo_para(tipo, seed=""):
+    """(chave, ritmo, variante_da_abertura): varia sozinho por tipo e por peça, sem repetir sempre o mesmo jeito de falar."""
+    h = sum(ord(c) for c in f"{tipo}{seed}")
+    opcoes = TIPO_RITMOS.get(tipo, ("vinheta", "relampago"))
+    chave = opcoes[h % len(opcoes)]
+    r = RITMOS[chave]
+    return chave, r, r["variantes"][(h // 2) % 2]
+
+
+def _km_falado(carro):
+    k = km_txt(carro)
+    return k.replace(" km", " quilômetros") if k else ""
+
+
+def abertura_falada(carro, variante=0):
+    """Primeira fala de um Story: o carro e os dados reais (modelo, ano, câmbio, km). Curta, e com 5 jeitos diferentes de abrir."""
     mod = bonito(carro.get("modelo"))
-    km = km_txt(carro)
-    return (f"Olha esse {mod} {carro.get('ano') or ''}".strip() + (f", {bonito(carro.get('cambio')).lower()}" if carro.get("cambio") else "") + (f", só {km} rodados" if km else "") + ".")
+    ano = str(carro.get("ano") or "")
+    cam = bonito(carro.get("cambio")).lower() if carro.get("cambio") else ""
+    km = _km_falado(carro)
+    if variante == 1:  # staccato
+        return " ".join(x for x in (f"{mod}.", f"{ano}." if ano else "", f"{cam.capitalize()}." if cam else "", f"{km}." if km else "") if x)
+    if variante == 2:  # pergunta do cliente
+        return f"Procurando um {mod}{' ' + cam if cam else ''}? Chegou na TopCar."
+    if variante == 3:  # novidade
+        return f"Acabou de chegar: {mod} {ano}".strip() + (f", com {km}" if km else "") + "."
+    if variante == 4:  # convite calmo
+        return f"Quer ver esse {mod} {ano} de perto?".replace("  ", " ")
+    return f"Olha esse {mod} {ano}".strip() + (f", {cam}" if cam else "") + (f", {km}" if km else "") + "."
 
 
 def frases_de_fato(carro):
@@ -244,7 +281,7 @@ def frases_de_fato(carro):
     return out
 
 
-def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
+def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variante=0):
     """Lista de cenas para o produtor. Stories usam SÓ os takes (sem foto parada) e cada cena já traz a fala da narração (`fala`).
     `takes`: dicts com 'arquivo' (caminho), 'dur', 'analise'. `fotos` só entra se não houver nenhum take (não é o fluxo normal).
     Regra da loja: o preço só aparece depois de apresentar o carro (nunca na 1ª cena)."""
@@ -287,7 +324,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
         ini, d = melhor_trecho(t, dur)
         return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, **txt}
 
-    abre = abertura_falada(carro)
+    abre = abertura_falada(carro, variante)
     cenas = []
     if tipo == "movimento" and takes:
         cenas.append(vis(2.4, titulo=nome, detalhe=ft, fala=abre))
@@ -362,14 +399,14 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
         cur = curiosidades_do_carro(carro, extras)[:3]
         cenas.append(vis(2.6, titulo="Você sabia?", destaque=mod, fala=f"Você sabia? O {mod} tem coisas que você precisa conhecer."))
         for titulo, texto, _item in cur:
-            cenas.append(vis(3.2, titulo=f"{mod} tem", destaque=titulo, detalhe=texto, fala=f"{titulo}: {texto}"))
+            cenas.append(vis(3.2, titulo=f"{mod} tem", destaque=titulo, detalhe=texto, fala=f"{titulo}. {str(texto).split(chr(46))[0][:90]}."))
         if not cur:
             cenas.append(vis(3.0, titulo="Confira", detalhe=ft, fala=abre))
         cenas.append(fecho())
         return cenas
     if tipo == "detalhes":
         itens = difs(carro)[:4] or ([bonito(carro["cambio"])] if carro.get("cambio") else [])
-        cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:", fala=abre + " Olha o que você leva."))
+        cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:", fala=abre))
         for d in itens:
             cenas.append(vis(2.5, destaque=d, fala=f"{d}."))
         cenas.append(fecho())
@@ -377,10 +414,10 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
     if tipo == "oferta":  # apresenta, mostra o que tem, só então o preço e as condições
         d = difs(carro)
         cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
-        cenas.append(vis(3.0, titulo="Equipado", detalhe=" · ".join(d[:3]) or bonito(carro.get("cor")), fala=("Vem equipado: " + ", ".join(x.lower() for x in d[:3]) + ".") if d else fato()))
+        cenas.append(vis(3.0, titulo="Equipado", detalhe=" · ".join(d[:3]) or bonito(carro.get("cor")), fala=("Vem com " + ", ".join(x.lower() for x in d[:2]) + ".") if d else fato()))
         if preco_txt(carro):
             cond = condicao(marca)
-            cenas.append(vis(3.4, titulo="Oportunidade", destaque=preco_txt(carro), detalhe=cond, fala=f"Esse {bonito(carro.get('modelo'))} sai por {valor_extenso(preco_txt(carro))}." + (f" {cond}." if cond else "")))
+            cenas.append(vis(3.4, titulo="Oportunidade", destaque=preco_txt(carro), detalhe=cond, fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
         cenas.append(fecho())
         return cenas
     # vitrine (padrão): sem preço, só apresentação

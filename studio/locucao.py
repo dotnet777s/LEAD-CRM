@@ -46,9 +46,11 @@ def direcao(estilo_chave, papel, extra=""):
     return v["voz"], " ".join(x for x in (v["estilo"], PAPEIS.get(papel, ""), extra) if x)
 
 
-def tratar(wav_bytes, aparar=True):
+def tratar(wav_bytes, aparar=True, tempo=1.0):
     """Tratamento de rádio: remove silêncio das pontas, corta graves, dá presença, comprime e padroniza o volume."""
     cadeia = []
+    if abs(tempo - 1.0) > 0.01:  # ritmo da fala: acelera/desacelera sem mudar o tom
+        cadeia.append(f"atempo={min(max(tempo, 0.8), 1.5):.3f}")
     if aparar:
         cadeia.append("silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04")
         cadeia.append("areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.12,areverse")

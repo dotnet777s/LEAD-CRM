@@ -150,9 +150,11 @@ def cena_foto(cena, camada, destino, sentido=1):
 def cena_take(cena, camada, destino):
     """Trecho do take no formato do Story. Se o take acabar antes da duração pedida, segura o último quadro (o áudio e as falas não desencontram)."""
     dur = float(cena.get("dur") or 3)
+    fades = ((",fade=t=in:d=0.12" if cena.get("fade_ini", True) else "") + (f",fade=t=out:st={max(dur - 0.12, 0):.2f}:d=0.12" if cena.get("fade_fim", True) else ""))
+    zoom = f",scale={int(W * 1.14)}:{int(H * 1.14)},crop={W}:{H}" if cena.get("zoom") else ""  # zoom de impacto nos cortes alternados
     filtro = (f"[0:v]tpad=stop_mode=clone:stop_duration=8,split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
-              f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS}[v];"
-              f"[v][1:v]overlay=0:0,fade=t=in:d=0.2,fade=t=out:st={max(dur - 0.2, 0):.2f}:d=0.2,format=yuv420p[o]")
+              f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{zoom},fps={FPS}[v];"
+              f"[v][1:v]overlay=0:0{fades},format=yuv420p[o]")
     rodar(["-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"]), "-i", str(camada),
            "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)])
 

@@ -90,7 +90,7 @@ def ajustar_duracoes(cenas, vozes):
         c = dict(c)
         v = vozes.get(c["id"])
         if v:
-            c["dur"] = round(max(float(c["dur"]), v + 0.3), 2)
+            c["dur"] = round(max(v + 0.3, 1.4), 2)  # a cena dura o que a fala dura (sem esticar o vídeo além da voz)
         out.append(c)
     return out
 
@@ -110,7 +110,7 @@ def plano_de_efeitos(cenas, escolher):
     efs = []
     transicoes = escolher(("Transição",), max(len(cenas), 1))
     for k, c in enumerate(cenas):
-        if c.get("efeito") == "nenhum":
+        if c.get("efeito") == "nenhum" or c.get("corte"):  # cortes internos de uma fala não levam efeito: o ritmo vem da imagem
             continue
         if c.get("efeito"):
             efs.append({"id": c["efeito"], "t": max(ini[k] - 0.05, 0), "vol": 0.6})
@@ -124,3 +124,31 @@ def plano_de_efeitos(cenas, escolher):
             alvo = escolher(("Impacto", "Subida"), 1)
             efs.append({"id": alvo[0]["id"], "t": 0.0, "vol": 0.45}) if alvo else None
     return efs
+
+
+def dinamizar(cenas, pool, corte=(1.2, 1.8)):
+    """Quebra cenas longas em planos curtos (como os Stories de loja que performam): a fala continua uma só, mas a imagem corta a cada ~1-2 s,
+    alternando takes e trechos, com zoom de impacto em cortes alternados. `pool`: takes do carro [{'arquivo','dur'}] (caminhos relativos ao projeto).
+    Só mexe em cenas de take com duração maior que o corte; a soma dos planos fecha com a duração da fala."""
+    media = (corte[0] + corte[1]) / 2
+    out, rodizio = [], 0
+    for c in cenas:
+        if c.get("tipo") != "take" or float(c["dur"]) < corte[1] * 1.45 or not pool:
+            out.append(c)
+            continue
+        n = max(2, round(float(c["dur"]) / media))
+        d = round(float(c["dur"]) / n, 2)
+        for j in range(n):
+            sub = dict(c)
+            sub["dur"] = d
+            if j:
+                t = pool[(rodizio + j) % len(pool)]
+                total = float(t.get("dur") or 0) or 4.0
+                sub.update(id=f"{c['id']}_{j}", arquivo=t["arquivo"], fala="", efeito="nenhum", corte=True,
+                           ini=round(min((j * 1.1) % max(total - d, 0.1), max(total - d, 0)), 2))
+            sub["zoom"] = j % 2 == 1
+            sub["fade_ini"] = j == 0
+            sub["fade_fim"] = j == n - 1
+            out.append(sub)
+        rodizio += n
+    return out

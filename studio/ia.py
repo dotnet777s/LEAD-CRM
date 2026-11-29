@@ -15,7 +15,6 @@ MODELOS = [
     if m.strip()
 ]
 MODELOS_TTS = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]
-TTS_LE_ESTILO = {"gemini-2.5-flash-preview-tts"}  # só este segue a direção sem lê-la em voz alta; os outros recebem só o texto
 TENTATIVAS_POR_MODELO = 3
 
 _client = None
@@ -151,6 +150,13 @@ def _wav(dados):
     return buf.getvalue()
 
 
+def _dur_wav(wav):
+    import io
+    import wave
+    with wave.open(io.BytesIO(wav)) as w:
+        return w.getnframes() / float(w.getframerate())
+
+
 def narrar(texto, voz="Puck", estilo=""):
     """Texto -> WAV (24 kHz, mono, 16 bits). Usa a API REST direta, com limite de tempo real por chamada:
     o SDK novo (interactions) ficava tentando de novo sem fim quando a cota de um modelo acabava e travava a fila de vídeo."""
@@ -160,8 +166,9 @@ def narrar(texto, voz="Puck", estilo=""):
     if not chave:
         raise ErroIA("Chave do Gemini não configurada. Confira o GEMINI_API_KEY no .env.", 401)
     def pedido(modelo):
-        fala = f"Diga {estilo.rstrip('. ')}: {texto}" if estilo and modelo in TTS_LE_ESTILO else texto
-        return json.dumps({"contents": [{"parts": [{"text": fala}]}],
+        # NUNCA manda a direção de estilo junto do texto: os modelos de voz leem o comando em voz alta.
+        # O jeito de falar vem da voz escolhida e do ritmo aplicado depois (velocidade por fala).
+        return json.dumps({"contents": [{"parts": [{"text": texto}]}],
                            "generationConfig": {"responseModalities": ["AUDIO"],
                                                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voz}}}}}).encode()
     ultimo = "A voz da IA não respondeu. Tente de novo em alguns minutos."
@@ -172,8 +179,14 @@ def narrar(texto, voz="Puck", estilo=""):
             try:
                 r = json.load(urllib.request.urlopen(req, timeout=LIMITE_NARRACAO))
                 dados = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
-                print(f"[{modelo}] narração gerada ({len(dados)} bytes)")
-                return _wav(dados)
+                wav = _wav(dados)
+                dur = len(dados) / 48000 if dados[:4] != b"RIFF" else _dur_wav(wav)
+                if dur > len(texto) / 13 * 2 + 1.5:  # áudio longo demais para a frase: a voz inventou/leu algo que não era o texto
+                    print(f"[{modelo}] áudio de {dur:.1f}s para {len(texto)} letras: descartado")
+                    ultimo = "A voz da IA devolveu um áudio fora do normal. Tente de novo."
+                    break
+                print(f"[{modelo}] narração gerada ({dur:.1f}s)")
+                return wav
             except urllib.error.HTTPError as e:
                 print(f"[{modelo}] tentativa {n + 1}: erro {e.code}")
                 if e.code == 429:

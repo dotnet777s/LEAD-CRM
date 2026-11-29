@@ -918,9 +918,9 @@ def gerar_roteiro(pid, corpo):
 
 # ================================================================ narração
 
-def salvar_wav(pid, wav):
+def salvar_wav(pid, wav, tempo=1.0):
     import locucao
-    wav = locucao.tratar(wav)  # tratamento de rádio: presença, compressão e volume padrão
+    wav = locucao.tratar(wav, tempo=tempo)  # tratamento de rádio: presença, compressão e volume padrão
     nome = f"narracao/{uid('n')}.wav"
     (pasta_projeto(pid) / nome).write_bytes(wav)
     return {"url": nome, "dur": round(midia.duracao_wav(wav), 3)}
@@ -3506,12 +3506,13 @@ def nova_edicao(pid, tipo, sub="", peca=None):
     pasta = pasta_projeto(pid)
     carro, _fotos, takes, extras = dados_do_carro(pid)
     marca = ler_json(MARCA, {})
-    cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub)
+    ritmo_k, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}")
+    cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub, variante)
     musica, _, _ = usar_audio(tipo)
     e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": peca, "criado": time.time(), "status": "rascunho", "etapa": "",
          "titulo": f"{cont.TITULO_TIPO.get(tipo, tipo)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
-         "voz": {"ligada": tipo != "reels", "estilo": "vinheta", "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
-         "efeitos_auto": True}
+         "voz": {"ligada": tipo != "reels", "estilo": ritmo["voz"], "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
+         "efeitos_auto": True, "ritmo": ritmo_k}
     gravar_edicao(e)
     return e
 
@@ -3597,8 +3598,15 @@ def narrar_edicao_job(eid, ids):
         grupos[(papel[c["id"]], c["id"])] = [c]
     estado = {"feitas": 0, "erro": ""}
 
+    ritmo = cont.RITMOS.get(e.get("ritmo")) or cont.RITMOS["vinheta"]
+
+    def tempo_da(c):
+        """Cada fala tem a sua velocidade: abertura mais viva, preço mais firme e devagar, final calmo, com pequena variação para não soar em esteira."""
+        k = falantes.index(c)
+        return ritmo["tempo"] + {"gancho": 0.04, "preco": -0.08, "cta": -0.03}.get(papel[c["id"]], 0) + (0, 0.025, -0.02)[k % 3]
+
     def guardar(c, wav):
-        r = salvar_wav(e["projeto"], wav)
+        r = salvar_wav(e["projeto"], wav, tempo_da(c))
         with trava:
             atual = ler_edicao(eid)
             atual["voz"]["arquivos"][c["id"]] = {**r, "texto": c["fala"]}
@@ -3657,6 +3665,9 @@ def renderizar_edicao(eid):
         pid, pasta, marca = e["projeto"], pasta_projeto(e["projeto"]), ler_json(MARCA, {})
         vozes = {cid: v["dur"] for cid, v in (e["voz"]["arquivos"] if e["voz"]["ligada"] else {}).items() if any(c["id"] == cid and c.get("fala", "").strip() for c in e["cenas"])}
         cenas = ed.ajustar_duracoes(e["cenas"], vozes)
+        if e.get("tipo") != "reels":  # Story: a imagem corta no ritmo do vídeo (nada de plano parado durante a fala toda)
+            pool = [{"arquivo": t["arquivo"], "dur": t.get("dur")} for t in midias_da_edicao(pid)[0]]
+            cenas = ed.dinamizar(cenas, pool, cont.RITMOS.get(e.get("ritmo"), cont.RITMOS["vinheta"])["corte"])
         reais = [{**c, "arquivo": pasta / c["arquivo"]} for c in cenas]
         inicios_s, total = ed.inicios(cenas)
         saida = RENDERS / e["id"]

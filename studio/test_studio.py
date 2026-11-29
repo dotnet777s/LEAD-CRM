@@ -116,7 +116,7 @@ class Sugestoes(unittest.TestCase):
         edicao = next(json.loads(f.read_text(encoding="utf-8")) for f in studio.EDICOES.glob("*.json") if json.loads(f.read_text(encoding="utf-8")).get("peca") == s["id"])
         self.assertTrue(all(x["tipo"] == "take" for x in edicao["cenas"]))     # nenhuma foto parada
         self.assertTrue(edicao["saida"]["voz"])                                  # a narração entrou no vídeo
-        self.assertIn("sai por", " ".join(x["fala"] for x in edicao["cenas"]))  # o preço é falado por extenso
+        self.assertIn("sai por", " ".join(x["fala"] for x in edicao["cenas"]).lower())  # o preço é falado por extenso
         self.assertNotIn("R$", edicao["cenas"][0]["fala"])
 
     def test_story_exige_takes(self):
@@ -417,7 +417,7 @@ class EditorFacil(unittest.TestCase):
         c = cliente()
         e = c.post("/api/edicoes", json={"pid": pid, "tipo": "oferta"}).get_json()
         self.assertGreaterEqual(len(e["cenas"]), 3)
-        self.assertTrue(any("sai por" in x["fala"] for x in e["cenas"]))          # fala do preço por extenso
+        self.assertTrue(any("sai por" in x["fala"].lower() for x in e["cenas"]))          # fala do preço por extenso
         self.assertNotIn("R$", e["cenas"][0]["destaque"] + e["cenas"][0]["titulo"])  # preço nunca na 1ª cena
         # fala gravada "de mentira" (WAV de 1,2 s) na cena 1: o vídeo precisa durar ao menos isso + respiro
         import wave
@@ -529,6 +529,72 @@ class EditorFacil(unittest.TestCase):
         estados = {x["id"]: x["status"] for x in studio.ler_json(studio.SUGESTOES, [])}
         self.assertEqual(estados[a["id"]], "descartado")
         self.assertEqual(estados[b["id"]], "pronto")
+
+
+class RitmoDosVideos(unittest.TestCase):
+    """Vídeos curtos, com cortes e jeitos diferentes de apresentar (sem o comando de entonação na voz)."""
+
+    CARRO = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMATICO", "km": "74000", "cor": "BRANCO", "preco": "R$ 91.990"}
+
+    def test_aberturas_variam_e_sao_curtas(self):
+        import conteudo as c
+        falas = {c.abertura_falada(self.CARRO, v) for v in range(5)}
+        self.assertEqual(len(falas), 5)
+        for f in falas:
+            self.assertLess(len(f), 80)
+            self.assertIn("Tracker", f)
+
+    def test_ritmo_varia_por_tipo_e_por_peca(self):
+        import conteudo as c
+        usados = {c.ritmo_para(t, s)[0] for t in c.TIPO_RITMOS for s in ("a", "b", "c", "d")}
+        self.assertGreaterEqual(len(usados), 3)
+        self.assertEqual(c.ritmo_para("oferta", "x"), c.ritmo_para("oferta", "x"))  # estável para a mesma peça
+
+    def test_dinamizar_corta_fala_longa_sem_perder_a_fala(self):
+        import edicao
+        cenas = [{"id": "c1", "tipo": "take", "arquivo": "takes/a.mp4", "ini": 0, "dur": 5.0, "fala": "Olha esse Tracker.", "titulo": "T"},
+                 {"id": "c2", "tipo": "take", "arquivo": "takes/b.mp4", "ini": 0, "dur": 1.5, "fala": "Chama!"}]
+        pool = [{"arquivo": "takes/a.mp4", "dur": 6}, {"arquivo": "takes/b.mp4", "dur": 4}, {"arquivo": "takes/c.mp4", "dur": 5}]
+        out = edicao.dinamizar(cenas, pool, (1.0, 1.6))
+        self.assertGreaterEqual(len(out), 4)
+        self.assertAlmostEqual(sum(x["dur"] for x in out), 6.5, delta=0.3)  # a soma fecha com a fala
+        self.assertEqual([x["fala"] for x in out if x["fala"]], ["Olha esse Tracker.", "Chama!"])  # a fala fica só no 1º plano
+        self.assertTrue(all(x["dur"] <= 1.8 for x in out if x["id"].startswith("c1")))
+        self.assertEqual(len({x["arquivo"] for x in out}), 3)  # alterna takes
+        self.assertTrue(all(x.get("efeito") == "nenhum" for x in out if x.get("corte")))
+
+    def test_cena_dura_o_que_a_fala_dura(self):
+        import edicao
+        out = edicao.ajustar_duracoes([{"id": "c1", "dur": 3.4}], {"c1": 2.0})
+        self.assertAlmostEqual(out[0]["dur"], 2.3, places=2)
+
+    def test_voz_nunca_leva_o_comando_de_estilo_no_texto(self):
+        import json as _j
+        import ia
+        enviados = []
+
+        class Resp:
+            def read(self):
+                import base64
+                return _j.dumps({"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(b"\x00\x01" * 24000).decode()}}]}}]}).encode()
+
+        def falso(req, timeout=0):
+            enviados.append(_j.loads(req.data))
+            return Resp()
+
+        import urllib.request
+        original, ia_chave = urllib.request.urlopen, os.environ.get("GEMINI_API_KEY")
+        urllib.request.urlopen, os.environ["GEMINI_API_KEY"] = falso, "x"
+        try:
+            ia.narrar("Olha esse Tracker.", "Puck", "Locutor de vinheta: voz grave e energia alta")
+        finally:
+            urllib.request.urlopen = original
+            os.environ["GEMINI_API_KEY"] = ia_chave or ""
+        self.assertEqual(enviados[0]["contents"][0]["parts"][0]["text"], "Olha esse Tracker.")
+
+    def test_audio_longo_demais_para_a_frase_e_descartado(self):
+        import ia
+        self.assertGreater(ia._dur_wav(ia._wav(b"\x00\x01" * 24000 * 20)), 15)  # 20 s de áudio: para "Oi." seria descartado pela trava
 
 
 if __name__ == "__main__":
