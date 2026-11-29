@@ -2636,7 +2636,9 @@ TIPOS_SUGESTAO = {
     "vitrine": "Vitrine (apresentação do carro)",
     "detalhes": "O que você leva (um equipamento por cena)",
     "movimento": "Em movimento (takes + fotos)",
-    "dinamica": "Dinâmica (enquete, quiz ou caixinha sobre o carro)",
+    "dinamica": "Dinâmica (enquete, quiz, nota ou caixinha sobre o carro)",
+    "motivos": "3 motivos para levar (itens reais do carro)",
+    "ficha": "Ficha rápida (ano, km, câmbio e cor)",
     "reels": "Reels · tour guiado (editado dos seus takes)",
 }
 LOGO_PADRAO = BASE / "static" / "studio" / "logo.png"
@@ -2701,7 +2703,11 @@ def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, modo="auto", sub=
     din = {}
     if tipo == "dinamica":
         subs = list(cont.DINAMICAS)
-        din = cont.dinamica(carro, marca, sub or subs[(dt_ordinal() + len(pid)) % len(subs)])
+        try:
+            tks = dados_do_carro(pid, baixar_fotos=False)[2]
+        except Exception:  # noqa: BLE001
+            tks = []
+        din = cont.dinamica(carro, marca, sub if sub in cont.DINAMICAS else subs[(dt_ordinal() + len(pid)) % len(subs)], tks)
         sub = din["sub"]
     return {"id": uid("s"), "data": data, "hora": hora, "formato": "reels" if tipo == "reels" else "story", "tipo": tipo, "projeto": pid, "carro": nome,
             "crm_id": (pj.get("topcrm") or {}).get("id"), "modo": modo, "sub": sub, "sticker": din.get("sticker"), "pergunta": din.get("pergunta"),
@@ -2739,6 +2745,8 @@ def produzir_sugestao(sid):
         pasta = RENDERS / sid
         pasta.mkdir(parents=True, exist_ok=True)
         musica_item, escolher, rec = usar_audio(s["tipo"])
+        if musica_item and musica_item.get("credito") and musica_item["credito"] not in (s.get("legenda") or ""):
+            alterar_sugestao(sid, legenda=((s.get("legenda") or "").rstrip() + NL * 2 + musica_item["credito"]).strip())
         mudo = pasta / f"mudo_{uid()}.mp4"
         dur = produtor.produzir(cenas, mudo, marca, progresso=lambda t: alterar_sugestao(sid, etapa=t), logo=logo_da_marca())
         alterar_sugestao(sid, etapa="misturando o áudio")
@@ -3027,6 +3035,12 @@ def sugestao_postada(sid):
     return jsonify(ok=True)
 
 
+@app.get("/api/stories/catalogo")
+def catalogo_stories():
+    """Os formatos de Story que o Studio sabe montar com os takes do carro (para a tela Criar story)."""
+    return jsonify([{"tipo": t, "sub": s, "icone": i, "nome": n, "desc": d, "adesivo": a} for t, s, i, n, d, a in cont.CATALOGO_STORIES])
+
+
 @app.post("/api/projetos/<pid>/peca")
 def criar_peca_do_carro(pid):
     """Conteúdo para hoje a partir de um carro (tela Carros e takes). tipo: reels (roteiro), dinamica, oferta, curiosidade, vitrine, detalhes, movimento.
@@ -3308,7 +3322,7 @@ BIB = bib.Biblioteca(DADOS / "biblioteca")
 EDICOES = DADOS / "edicoes"
 EDICOES.mkdir(exist_ok=True)
 AUDIO_REC = DADOS / "audio_recentes.json"
-TIPOS_EDICAO = ("reels", "oferta", "curiosidade", "vitrine", "detalhes", "movimento", "dinamica")
+TIPOS_EDICAO = ("reels", "oferta", "curiosidade", "vitrine", "detalhes", "movimento", "dinamica", "motivos", "ficha")
 
 
 def preparar_biblioteca():
@@ -3343,6 +3357,57 @@ def enviar_biblioteca(tipo):
         return jsonify(BIB.adicionar(tipo, f.read(), f.filename or "audio.mp3", request.form.get("nome", ""), request.form.get("categoria", "")))
     except Exception as e:  # noqa: BLE001
         return erro(f"Não consegui ler esse áudio: {str(e)[-120:]}")
+
+
+ESTADO_TRILHAS = {"ocupado": False, "ultima": None, "novas": 0, "erros": []}
+
+
+def renovar_trilhas():
+    """Busca músicas novas (API aberta) em segundo plano; uma de cada vez."""
+    import trilhas
+    with trava:
+        if ESTADO_TRILHAS["ocupado"]:
+            return False
+        ESTADO_TRILHAS["ocupado"] = True
+
+    def rodar():
+        try:
+            r = trilhas.renovar(BIB)
+            ESTADO_TRILHAS.update(novas=r["novas"], erros=r["erros"], ultima=time.time())
+        except Exception as e:  # noqa: BLE001
+            ESTADO_TRILHAS.update(novas=0, erros=[str(e)[:120]], ultima=time.time())
+        finally:
+            ESTADO_TRILHAS["ocupado"] = False
+    threading.Thread(target=rodar, daemon=True).start()
+    return True
+
+
+@app.get("/api/biblioteca/trilhas")
+def estado_trilhas():
+    import trilhas
+    return jsonify(configurado=trilhas.configurado(), remotas=sum(1 for i in BIB.itens() if i.get("origem") == "jamendo"), **ESTADO_TRILHAS)
+
+
+@app.post("/api/biblioteca/trilhas/renovar")
+def pedir_trilhas():
+    import trilhas
+    if not trilhas.configurado():
+        return erro("Para buscar músicas abertas, cadastre a chave gratuita do Jamendo (JAMENDO_CLIENT_ID) no servidor.")
+    renovar_trilhas()
+    return jsonify(ok=True)
+
+
+def ciclo_trilhas():
+    """A cada 24 h renova as trilhas abertas (se houver chave): a biblioteca sempre muda."""
+    import trilhas
+    time.sleep(60)
+    while True:
+        try:
+            if trilhas.configurado():
+                renovar_trilhas()
+        except Exception as e:  # noqa: BLE001
+            print("[trilhas]", e)
+        time.sleep(24 * 3600)
 
 
 @app.delete("/api/biblioteca/<ident>")
@@ -3566,6 +3631,11 @@ def renderizar_edicao(eid):
         if e.get("peca"):
             try:
                 anexar_video(e["peca"], e["saida"]["arquivo"])
+                mi = musica_item if not m else next((i for i in BIB.itens() if i["id"] == m["id"]), None)
+                if mi and mi.get("credito"):
+                    leg = (_peca(e["peca"]).get("legenda") or "")
+                    if mi["credito"] not in leg:
+                        alterar_sugestao(e["peca"], legenda=(leg.rstrip() + NL * 2 + mi["credito"]).strip())
             except Exception as ex:  # noqa: BLE001
                 print("[edicao] peça:", ex)
     except Exception as ex:  # noqa: BLE001
@@ -3618,6 +3688,7 @@ if __name__ == "__main__":
         if r.get("status") in ("na fila", "analisando"):
             fila_ia.put(lambda i=r["id"]: analisar_referencia(i))
     threading.Thread(target=preparar_biblioteca, daemon=True).start()
+    threading.Thread(target=ciclo_trilhas, daemon=True).start()
     garantir_logo()
     try:
         avancar_pecas()

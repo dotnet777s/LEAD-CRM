@@ -14,6 +14,12 @@ O editor de vídeo (canvas) abre dentro do CRM em `?embed=editor`; a UI antiga d
 - **Migrar os dados do ROUTE**: no ROUTE `python dados.py backup`; no servidor, com `STUDIO_DADOS`, `python dados.py restaurar arquivo.zip`.
 - **Testes** (dentro de `studio/`): `../.venv/Scripts/python -m unittest test_studio`. Local: `python app.py` (porta 5000).
 
+## Reorganização do Studio (2026-11-29)
+- **Carros e takes** é onde se cria: sem takes → *Adicionar takes* e *Gerar roteiro* (Reels); com takes → *Criar story* (15 formatos: 8 dinâmicas com adesivo — você ficaria?, que parte é essa?, por fora ou por dentro?, qual item?, tem ou não tem?, quanto custa?, nota, caixinha — mais 3 motivos, ficha rápida, você sabia?, oferta, vitrine, detalhes, em movimento). Catálogo em `conteudo.CATALOGO_STORIES`, exposto em `/api/stories/catalogo`.
+- **Roteiros**: um cartão por Reels gerado, com o que filmar e as falas de cada plano (imprimir, copiar as falas, enviar takes, montar no editor).
+- **Editor** = montagem e validação: lista as peças com takes (Reels com takes prontos e Stories) e as edições em andamento; o passo final valida as regras da loja (preço fora da 1ª cena, WhatsApp, sem promessa de crédito, duração). Montagem livre por carro fica recolhida.
+- **Trilhas abertas** (`trilhas.py`): com `JAMENDO_CLIENT_ID` (chave gratuita), o Studio baixa músicas do Jamendo só com licença CC BY/CC0 (uso comercial), a cada 24 h ou pelo botão "Buscar músicas novas"; guarda no máx. 36, o crédito do autor entra na legenda da peça.
+
 ## Editor fácil, biblioteca de áudio e voz (2026-11-29)
 - **Editor** (CRM > Studio > Editor): escolher tipo e carro → cenas → fala → música → efeitos → vídeo. Rascunho automático (`edicao.py`); render em `produtor.py` com falas nos tempos certos,
   música com ducking e efeitos variados. O editor completo antigo ficou em "Editor avançado" (`/estudio/avancado/`).

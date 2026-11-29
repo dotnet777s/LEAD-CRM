@@ -160,15 +160,29 @@ DINAMICAS = {
     "item": "Qual item você mais gosta? (enquete)",
     "preco": "Quanto você acha que custa? (quiz)",
     "caixinha": "Pergunte o que quiser (caixinha)",
+    "adivinhe": "Que parte do carro é essa? (quiz)",
+    "lado": "Por fora ou por dentro? (enquete)",
+    "nota": "Que nota você dá? (controle de emoji)",
+    "tem": "Tem ou não tem? (quiz)",
 }
+PARTES = {"frente": "Frente", "lateral": "Lateral", "traseira": "Traseira", "roda": "Roda", "bancos": "Bancos", "painel": "Painel", "interior": "Interior",
+          "porta_malas": "Porta-malas", "motor": "Motor"}
+FORA, DENTRO = ("frente", "lateral", "traseira", "roda"), ("bancos", "painel", "interior")
 
 
-def dinamica(carro, marca, sub="voce_ficaria"):
-    """Dinâmica de Story: a pergunta que aparece no vídeo e o adesivo (enquete, quiz, caixinha) que a equipe coloca ao postar."""
+def _take_da(takes, cats):
+    """Melhor take (pela nota da IA) cuja parte do carro está em `cats`; None se não houver."""
+    c = [t for t in takes if categoria_take(t) in cats]
+    return max(c, key=lambda t: float((t.get("analise") or {}).get("qualidade_geral") or 0)) if c else None
+
+
+def dinamica(carro, marca, sub="voce_ficaria", takes=()):
+    """Dinâmica de Story: a pergunta que aparece no vídeo e o adesivo (enquete, quiz, caixinha, nota) que a equipe coloca ao postar.
+    Só usa dados reais do carro; sem dado suficiente para a dinâmica pedida, cai na enquete simples."""
     mod = modelo_ano(carro)
     d = difs(carro)
     if sub == "item" and len(d) >= 2:
-        return {"sub": sub, "pergunta": f"Qual você mais gosta no {bonito(carro.get('modelo'))}?", "sticker": {"tipo": "Enquete", "opcoes": [d[0], d[1]]}}
+        return {"sub": sub, "pergunta": f"Qual você mais gosta no {bonito(carro.get('modelo'))}?", "sticker": {"tipo": "Enquete", "opcoes": [d[0], d[1]]}, "itens": [d[0], d[1]]}
     if sub == "preco" and preco_txt(carro):
         n = int(re.sub(r"\D", "", str(carro.get("preco"))) or 0)
         opcoes = sorted({f"R$ {n:,}".replace(",", "."), f"R$ {round(n * 0.92 / 1000) * 1000:,}".replace(",", "."), f"R$ {round(n * 1.08 / 1000) * 1000:,}".replace(",", ".")})
@@ -176,7 +190,42 @@ def dinamica(carro, marca, sub="voce_ficaria"):
                 "resposta": f"A resposta certa é {preco_txt(carro)}: conte no próximo Story."}
     if sub == "caixinha":
         return {"sub": sub, "pergunta": f"Dúvida sobre o {mod}? Pergunta aqui", "sticker": {"tipo": "Caixinha de perguntas", "opcoes": []}}
+    if sub == "adivinhe" and takes:
+        alvo = _take_da(takes, tuple(PARTES))
+        cat = categoria_take(alvo) if alvo else ""
+        if cat in PARTES:
+            outras = [PARTES[k] for k in ("painel", "roda", "bancos", "porta_malas", "traseira", "motor") if k != cat][:2]
+            opcoes = [PARTES[cat]] + outras
+            random_ordem = sorted(opcoes, key=lambda x: sem_acento(x))
+            return {"sub": sub, "pergunta": "Que parte do carro é essa?", "sticker": {"tipo": "Quiz", "opcoes": random_ordem}, "resposta": f"É o(a) {PARTES[cat].lower()} do {mod}.", "parte": cat}
+    if sub == "lado" and takes and _take_da(takes, FORA) and _take_da(takes, DENTRO):
+        return {"sub": sub, "pergunta": f"No {bonito(carro.get('modelo'))}, o que mais te chama atenção?", "sticker": {"tipo": "Enquete", "opcoes": ["Por fora", "Por dentro"]}}
+    if sub == "nota":
+        return {"sub": sub, "pergunta": f"Que nota você dá pra esse {mod}?", "sticker": {"tipo": "Controle de emoji (nota)", "opcoes": []}}
+    if sub == "tem" and d:
+        item = d[(len(mod) + len(d)) % len(d)]
+        return {"sub": sub, "pergunta": f"Será que o {bonito(carro.get('modelo'))} tem {item}?", "sticker": {"tipo": "Quiz", "opcoes": ["Tem sim", "Não tem"]}, "resposta": f"Tem sim: {item}.", "item": item}
     return {"sub": "voce_ficaria", "pergunta": f"Você ficaria com esse {mod}?", "sticker": {"tipo": "Enquete", "opcoes": ["Sim!", "Com certeza!"]}}
+
+
+# Catálogo de Stories para a tela "Criar story": (tipo, sub, ícone, nome, o que é, adesivo para colocar ao postar)
+CATALOGO_STORIES = [
+    ("dinamica", "voce_ficaria", "🗳", "Você ficaria com ele?", "Apresenta o carro em takes e termina numa enquete.", "Enquete"),
+    ("dinamica", "adivinhe", "🔎", "Que parte do carro é essa?", "Close de um take misterioso: o público adivinha a parte.", "Quiz"),
+    ("dinamica", "lado", "↔", "Por fora ou por dentro?", "Duelo: um take de fora contra um de dentro.", "Enquete"),
+    ("dinamica", "item", "⚔", "Qual item você mais gosta?", "Dois equipamentos reais do carro, um contra o outro.", "Enquete"),
+    ("dinamica", "tem", "❓", "Tem ou não tem?", "Pergunta sobre um equipamento da ficha; a resposta aparece no vídeo.", "Quiz"),
+    ("dinamica", "preco", "💬", "Quanto você acha que custa?", "Palpite de preço, sem revelar antes da hora.", "Quiz"),
+    ("dinamica", "nota", "⭐", "Que nota você dá?", "Cortes rápidos e o público dá nota ao carro.", "Controle de emoji"),
+    ("dinamica", "caixinha", "📩", "Pergunte o que quiser", "Convite para tirar dúvidas direto no WhatsApp.", "Caixinha de perguntas"),
+    ("motivos", "", "3️⃣", "3 motivos para levar", "Três motivos reais (itens do carro), um por cena.", ""),
+    ("ficha", "", "📋", "Ficha rápida", "Ano, quilometragem, câmbio e cor, cada um em uma cena.", ""),
+    ("curiosidade", "", "💡", "Você sabia?", "O que cada equipamento do carro faz, em linguagem simples.", ""),
+    ("oferta", "", "💰", "Oferta rápida", "Apresenta, mostra o que tem e só então o preço.", ""),
+    ("vitrine", "", "🚘", "Vitrine", "Apresentação do carro sem preço.", ""),
+    ("detalhes", "", "✨", "O que você leva", "Um equipamento por cena.", ""),
+    ("movimento", "", "🎞", "Em movimento", "Os melhores takes em sequência.", ""),
+]
 
 
 def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
@@ -220,12 +269,70 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
             cenas.append(vis(2.6, destaque=preco_txt(carro), detalhe=condicao(marca)))
         cenas.append(fecho())
         return cenas
+    def take_de(cats, dur, **txt):
+        """Cena com o melhor take das partes pedidas (cai em qualquer take/foto se não houver)."""
+        t = _take_da(takes, cats)
+        if not t:
+            return vis(dur, **txt)
+        ini, d = melhor_trecho(t, dur)
+        return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, **txt}
+
     if tipo == "dinamica":
-        din = dinamica(carro, marca, sub)
-        cenas.append(vis(2.6, titulo=nome, detalhe=ft))
-        for _ in range(2):
+        din = dinamica(carro, marca, sub, takes)
+        sub = din["sub"]
+        pergunta = din["pergunta"]
+        if sub == "adivinhe":  # close misterioso → pergunta; depois o carro inteiro
+            cenas.append(take_de((din["parte"],), 3.4, titulo="Adivinhe", destaque=pergunta))
+            cenas.append(vis(2.6, titulo=nome, detalhe=ft))
             cenas.append(vis(2.4))
-        cenas.append(vis(3.4, titulo="Agora é com você", destaque=din["pergunta"]))
+        elif sub == "lado":  # duelo fora × dentro
+            cenas.append(take_de(FORA, 2.6, titulo="Por fora"))
+            cenas.append(take_de(DENTRO, 2.6, titulo="Por dentro"))
+            cenas.append(vis(3.4, titulo=nome, destaque=pergunta))
+        elif sub == "item":  # dois equipamentos reais, um contra o outro
+            cenas.append(vis(2.4, titulo=nome, detalhe=ft))
+            cenas.append(vis(2.6, titulo="Opção 1", destaque=din["itens"][0]))
+            cenas.append(vis(2.6, titulo="Opção 2", destaque=din["itens"][1]))
+            cenas.append(vis(3.4, titulo="Escolha o seu", destaque=pergunta))
+        elif sub == "tem":  # pergunta → resposta com o dado real da ficha
+            cenas.append(vis(2.4, titulo=nome, detalhe=ft))
+            cenas.append(vis(3.4, titulo="Será?", destaque=pergunta))
+            cenas.append(vis(3.0, titulo="Tem sim!", destaque=din["item"]))
+        elif sub == "nota":  # cortes rápidos
+            cenas.append(vis(2.0, titulo=nome, detalhe=ft))
+            for _ in range(3):
+                cenas.append(vis(1.7))
+            cenas.append(vis(3.2, titulo="Agora é com você", destaque=pergunta))
+        elif sub == "preco":  # sem revelar o valor: só depois do palpite
+            cenas.append(vis(2.6, titulo=nome, detalhe=ft))
+            cenas.append(vis(2.6, titulo="Repare nos detalhes"))
+            cenas.append(vis(2.4))
+            cenas.append(vis(3.4, titulo="Dê o seu palpite", destaque=pergunta))
+        elif sub == "caixinha":
+            cenas.append(vis(2.6, titulo=nome, detalhe=ft))
+            cenas.append(vis(2.4))
+            cenas.append(vis(3.4, titulo="Fala comigo", destaque=pergunta))
+        else:  # voce_ficaria
+            cenas.append(vis(2.6, titulo=nome, detalhe=ft))
+            for _ in range(2):
+                cenas.append(vis(2.4))
+            cenas.append(vis(3.4, titulo="Agora é com você", destaque=pergunta))
+        return cenas
+    if tipo == "motivos":  # 3 motivos reais (itens da ficha), um por cena
+        motivos = (difs(carro) + [bonito(carro["cambio"])] if carro.get("cambio") else difs(carro))[:3]
+        if len(motivos) < 2:
+            motivos = [x for x in (km_txt(carro), bonito(carro.get("cor")), bonito(carro.get("cambio"))) if x][:3]
+        cenas.append(vis(2.6, titulo=nome, detalhe=f"{len(motivos)} motivos para levar"))
+        for i, m in enumerate(motivos, 1):
+            cenas.append(vis(2.8, titulo=f"Motivo {i} de {len(motivos)}", destaque=m))
+        cenas.append(fecho())
+        return cenas
+    if tipo == "ficha":  # dados reais do cadastro, um por cena
+        dados = [("Ano", str(carro.get("ano") or "")), ("Quilometragem", km_txt(carro)), ("Câmbio", bonito(carro.get("cambio"))), ("Cor", bonito(carro.get("cor")))]
+        cenas.append(vis(2.4, titulo=nome))
+        for rot, val in [x for x in dados if x[1]][:4]:
+            cenas.append(vis(2.2, titulo=rot, destaque=val))
+        cenas.append(fecho())
         return cenas
     if tipo == "curiosidade":
         cur = curiosidades_do_carro(carro, extras)[:3]
@@ -309,6 +416,8 @@ def legenda(tipo, carro, marca, extras=(), sub=""):
         linhas = [f"Tour completo: {nome}", ft, "", f"Preço e condições no vídeo. {condicao(marca)}".strip()]
     elif tipo == "dinamica":
         linhas = [dinamica(carro, marca, sub)["pergunta"], "", nome + (f" · {ft}" if ft else "")]
+    elif tipo == "motivos":
+        linhas = [f"{nome}: motivos para levar", ft, ""] + [f"✅ {x}" for x in difs(carro)[:3]]
     else:
         linhas = [nome, ft, "", " · ".join(difs(carro)[:4])]
     linhas += ["", zap, "", HASHTAGS]
@@ -380,11 +489,11 @@ def roteiro_gravacao(carro, marca, takes=()):
 
 # ---------------------------------------------------------------- cronograma semanal
 # (dia da semana 0=segunda) → tipos de Story do dia
-ROTINA_STORIES = {0: ["oferta", "curiosidade"], 1: ["vitrine", "dinamica"], 2: ["oferta", "curiosidade"], 3: ["dinamica", "movimento"],
-                  4: ["oferta", "vitrine"], 5: ["oferta", "dinamica"], 6: ["curiosidade"]}
+ROTINA_STORIES = {0: ["oferta", "curiosidade"], 1: ["vitrine", "dinamica"], 2: ["motivos", "curiosidade"], 3: ["dinamica", "movimento"],
+                  4: ["oferta", "ficha"], 5: ["oferta", "dinamica"], 6: ["curiosidade"]}
 DIAS_REELS = (0, 2, 4)  # segunda, quarta e sexta
 HORA = {"story1": "10:00", "story2": "18:00", "reels": "12:00"}
-TITULO_TIPO = {"oferta": "Oferta rápida", "curiosidade": "Você sabia?", "vitrine": "Vitrine", "detalhes": "O que você leva", "movimento": "Em movimento", "dinamica": "Dinâmica", "reels": "Reels · tour guiado"}
+TITULO_TIPO = {"oferta": "Oferta rápida", "curiosidade": "Você sabia?", "vitrine": "Vitrine", "detalhes": "O que você leva", "movimento": "Em movimento", "dinamica": "Dinâmica", "motivos": "3 motivos", "ficha": "Ficha rápida", "reels": "Reels · tour guiado"}
 
 
 def inicio_da_semana(d):
@@ -414,7 +523,7 @@ def planejar_semana(inicio, carros, pecas_existentes=(), marca=None, evitar=()):
                     continue
             elif c["takes"] < (2 if tipo == "movimento" else 1):  # Stories só para carros que já têm takes
                 continue
-            if tipo == "curiosidade" and len(c.get("itens", [])) < 2:
+            if tipo in ("curiosidade", "motivos") and len(c.get("itens", [])) < 2:
                 continue
             cand.append(c)
         if not cand:

@@ -70,6 +70,8 @@ class EstudioNoCrmTests(TestCase):
                 return [self.story, self.reels]
             if caminho == "/api/saude":
                 return {"alerta_disco": False, "processando": 0, "na_fila": 0}
+            if caminho == "/api/edicoes":
+                return []
             if caminho == "/api/estoque":
                 return [{"id": "p1", "etapa": "gravar", "estoque": {"status": "disponivel"}, "topcrm": {"id": self.v.pk}, "carro": {"marca": "CHEVROLET", "modelo": "TRACKER", "ano": "2024", "preco": "91.990"},
                          "takes": {"total": 2, "trabalhando": 0, "analisados": 2}, "fotos": 8, "dias_no_estoque": 30, "thumb": "https://x/t.jpg", "videos": 0}]
@@ -81,6 +83,7 @@ class EstudioNoCrmTests(TestCase):
                 return {"pid": "p1", "takes": [{"id": "t1", "status": "analisado", "dur": 4.2, "thumb": "takes/t1.jpg", "analisado": True}], "stories": [self.story],
                         "bytes": 5 * 1048576, "pode_liberar": False, "fotos": 3}
             return {}
+        self.falso_original = falso
         self.p = mock.patch("captacao.studio_cliente.chamar", side_effect=falso)
         self.p.start()
         self.addCleanup(self.p.stop)
@@ -104,6 +107,32 @@ class EstudioNoCrmTests(TestCase):
         r = self.client.get("/estudio/carros/")
         self.assertContains(r, "Chevrolet Tracker 2024")
         self.assertContains(r, "2 takes")
+        self.assertContains(r, "Criar story")           # com takes: story
+        self.assertNotContains(r, "Adicionar takes")
+
+    def test_carro_sem_takes_oferece_takes_e_roteiro(self):
+        import copy
+        base = self.falso_original
+        def sem_takes(metodo, caminho, **kw):
+            d = base(metodo, caminho, **kw)
+            if caminho == "/api/estoque":
+                d = copy.deepcopy(d)
+                d[0]["takes"] = {"total": 0, "trabalhando": 0, "analisados": 0}
+            return d
+        self.p.stop()
+        from unittest import mock
+        with mock.patch("captacao.studio_cliente.chamar", side_effect=sem_takes):
+            r = self.client.get("/estudio/carros/")
+        self.p.start()
+        self.assertContains(r, "Adicionar takes")
+        self.assertContains(r, "Gerar roteiro")
+        self.assertNotContains(r, "Criar story")
+
+    def test_roteiros_mostram_as_falas_de_cada_reels(self):
+        r = self.client.get("/estudio/roteiros/")
+        self.assertContains(r, "Procurando um Tracker?")
+        self.assertContains(r, "“chama”")
+        self.assertContains(r, "Copiar as falas")
 
     def test_pagina_do_carro_tem_roteiro_e_takes(self):
         r = self.client.get(f"/estudio/carro/{self.v.pk}/")
@@ -138,10 +167,13 @@ class EstudioNoCrmTests(TestCase):
     def test_editor_avancado_embute_o_studio(self):
         self.assertContains(self.client.get(f"/estudio/avancado/?carro={self.v.pk}"), f"embed=editor&amp;carro={self.v.pk}")
 
-    def test_editor_comeca_pela_escolha_do_carro_e_do_tipo(self):
+    def test_editor_lista_as_pecas_para_montar_e_nao_pede_tipo(self):
+        self.story["status"] = "takes_prontos"
         r = self.client.get("/estudio/editor/")
-        self.assertContains(r, "Que vídeo você quer fazer?")
-        self.assertContains(r, "Chevrolet Tracker 2024")
+        self.assertContains(r, "Peças para montar")
+        self.assertContains(r, "Oferta rápida: Tracker")
+        self.assertContains(r, f"/estudio/editor/?carro={self.v.pk}&amp;peca=s1")
+        self.assertNotContains(r, "Que vídeo você quer fazer?")
         self.assertNotContains(r, "iframe")
 
     def test_sem_login_vai_para_entrar(self):
@@ -190,6 +222,9 @@ class EsteiraNoCrmTests(TestCase):
                 return self.pecas
             if caminho.startswith("/api/por-crm/"):
                 return {"pid": "p1", "takes": self.takes, "stories": [], "bytes": 0, "pode_liberar": False, "fotos": 3}
+            if caminho == "/api/stories/catalogo":
+                return [{"tipo": "dinamica", "sub": "adivinhe", "icone": "🔎", "nome": "Que parte do carro é essa?", "desc": "Close misterioso", "adesivo": "Quiz"},
+                        {"tipo": "curiosidade", "sub": "", "icone": "💡", "nome": "Você sabia?", "desc": "", "adesivo": ""}]
             return {}
         p = mock.patch("captacao.studio_cliente.chamar", side_effect=falso)
         p.start()
@@ -209,17 +244,22 @@ class EsteiraNoCrmTests(TestCase):
     def test_story_bloqueado_sem_takes_e_reels_liberado(self):
         self.takes = []
         self.assertContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/story/"), "ainda não tem")
-        self.assertContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/dinamica/"), "ainda não tem")
+        self.assertEqual(self.client.get(f"/estudio/carro/{self.v.pk}/novo/dinamica/").status_code, 404)  # dinâmicas agora fazem parte do Story
         self.assertNotContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/reels/"), "ainda não tem")
 
     def test_criar_conteudo_envia_tipo_e_modo_e_vai_para_a_esteira(self):
         r = self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "curiosidade", "modo": "editor"})
         self.assertEqual(r["HX-Redirect"], "/estudio/esteira/")
         self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "curiosidade", "modo": "editor", "sub": ""}), self.chamadas)
-        self.client.post(f"/estudio/carro/{self.v.pk}/novo/dinamica/", {"sub": "preco", "modo": "auto"})
+        self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "dinamica|preco", "modo": "auto"})
         self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "dinamica", "modo": "auto", "sub": "preco"}), self.chamadas)
         self.client.post(f"/estudio/carro/{self.v.pk}/novo/reels/", {"modo": "auto"})
         self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "reels", "modo": "auto", "sub": ""}), self.chamadas)
+
+    def test_dialogo_do_story_lista_as_dinamicas_do_catalogo(self):
+        r = self.client.get(f"/estudio/carro/{self.v.pk}/novo/story/")
+        self.assertContains(r, "Que parte do carro é essa?")
+        self.assertContains(r, 'value="dinamica|adivinhe"')
 
     def test_acoes_da_esteira(self):
         self.client.post("/pecas/b/editar/")

@@ -100,12 +100,13 @@ class Sugestoes(unittest.TestCase):
         pid = novo_carro()
         com_takes(pid, 3)
         c = cliente()
-        for tipo in ("curiosidade", "vitrine", "detalhes", "movimento", "dinamica"):
-            s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": tipo, "aprovar": False}).get_json()
+        for tipo, sub in (("curiosidade", ""), ("vitrine", ""), ("detalhes", ""), ("movimento", ""), ("motivos", ""), ("ficha", ""), ("dinamica", "adivinhe"), ("dinamica", "lado"),
+                          ("dinamica", "tem"), ("dinamica", "nota"), ("dinamica", "item")):
+            s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": tipo, "sub": sub, "aprovar": False}).get_json()
             c.post(f"/api/sugestoes/{s['id']}/aprovar")
             studio.produzir_sugestao(s["id"])
             feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
-            self.assertEqual(feito["status"], "pronto", (tipo, feito.get("erro")))
+            self.assertEqual(feito["status"], "pronto", (tipo, sub, feito.get("erro")))
 
     def test_dinamica_traz_o_adesivo_para_postar(self):
         pid = novo_carro()
@@ -191,6 +192,47 @@ class MotorDeConteudo(unittest.TestCase):
             self.assertIn("WhatsApp", cenas[-1]["destaque"], tipo)
         oferta = studio.cont.construir_cenas("oferta", self.CARRO, self.MARCA, fotos, [])
         self.assertTrue(any("R$ 69.900" in str(c.get("destaque", "")) for c in oferta[1:]))
+
+    def takes_falsos(self):
+        from pathlib import Path as P
+        def tk(i, plano):
+            return {"arquivo": P(f"t{i}.mp4"), "dur": 3.0, "analise": {"qualidade_geral": 8, "resumo": plano, "segmentos": [{"plano": plano, "descricao": plano, "nota": 8, "inicio": 0.2, "fim": 2.8}]}}
+        return [tk(0, "Frente do carro"), tk(1, "Painel e volante"), tk(2, "Traseira do carro"), tk(3, "Bancos de couro")]
+
+    def test_dinamicas_variam_a_montagem_e_usam_so_dados_reais(self):
+        from pathlib import Path as P
+        fotos, takes = [P("f0.jpg")], self.takes_falsos()
+        c = studio.cont
+        formas = {}
+        for sub in c.DINAMICAS:
+            din = c.dinamica(self.CARRO, self.MARCA, sub, takes)
+            cenas = c.construir_cenas("dinamica", self.CARRO, self.MARCA, fotos, takes, (), sub)
+            formas[sub] = [x.get("titulo") for x in cenas]
+            self.assertIn(din["pergunta"], " ".join(str(x.get("destaque", "")) for x in cenas), sub)
+            self.assertNotIn("R$", " ".join(str(v) for v in cenas[0].values() if isinstance(v, str)), sub)   # preço nunca na 1ª cena
+        self.assertEqual(len({tuple(v) for v in formas.values()}), len(formas))   # cada dinâmica monta de um jeito
+        self.assertEqual(c.dinamica(self.CARRO, self.MARCA, "tem", takes)["item"] in c.difs(self.CARRO), True)
+        adivinhe = c.dinamica(self.CARRO, self.MARCA, "adivinhe", takes)
+        self.assertEqual(adivinhe["sticker"]["tipo"], "Quiz")
+        self.assertIn(c.PARTES[adivinhe["parte"]], adivinhe["sticker"]["opcoes"])
+        # sem takes de fora E de dentro, o duelo cai na enquete simples
+        self.assertEqual(c.dinamica(self.CARRO, self.MARCA, "lado", takes[:1])["sub"], "voce_ficaria")
+
+    def test_motivos_e_ficha_com_dados_do_cadastro(self):
+        from pathlib import Path as P
+        c = studio.cont
+        m = c.construir_cenas("motivos", self.CARRO, self.MARCA, [P("f.jpg")], self.takes_falsos())
+        self.assertEqual([x["titulo"] for x in m[1:4]], ["Motivo 1 de 3", "Motivo 2 de 3", "Motivo 3 de 3"])
+        self.assertEqual(m[1]["destaque"], "Câmera de ré")
+        f = c.construir_cenas("ficha", self.CARRO, self.MARCA, [P("f.jpg")], self.takes_falsos())
+        self.assertIn("45.000 km", [x.get("destaque") for x in f])
+        self.assertIn("WhatsApp", f[-1]["destaque"])
+
+    def test_catalogo_de_stories_tem_variedade(self):
+        r = cliente().get("/api/stories/catalogo").get_json()
+        self.assertGreaterEqual(len(r), 14)
+        self.assertTrue(all(x["nome"] and x["desc"] for x in r))
+        self.assertEqual(len({(x["tipo"], x["sub"]) for x in r}), len(r))
 
     def test_curiosidades_so_do_que_o_carro_tem(self):
         titulos = [t for t, _, _ in studio.cont.curiosidades_do_carro(self.CARRO)]
@@ -388,6 +430,35 @@ class EditorFacil(unittest.TestCase):
         self.assertTrue(studio.BIB.caminho(novo["id"]).exists())
         self.assertEqual(c.delete(f"/api/biblioteca/{novo['id']}").status_code, 200)
         self.assertEqual(c.delete("/api/biblioteca/m_house").status_code, 404)       # o pacote não se apaga
+
+    def test_trilhas_abertas_so_com_licenca_comercial_e_com_credito(self):
+        import trilhas
+        self.assertEqual(trilhas.licenca_comercial("https://creativecommons.org/licenses/by/3.0/"), "CC BY 3.0")
+        self.assertIsNone(trilhas.licenca_comercial("https://creativecommons.org/licenses/by-nc-sa/3.0/"))   # uso não comercial: fora
+        self.assertIsNone(trilhas.licenca_comercial("https://creativecommons.org/licenses/by-nd/4.0/"))
+        self.assertTrue(trilhas.licenca_comercial("https://creativecommons.org/publicdomain/zero/1.0/"))
+        bib_dir = Path(tempfile.mkdtemp())
+        b = studio.bib.Biblioteca(bib_dir)
+        feitas = []
+
+        def falso_baixar(c, humor):
+            feitas.append(c["jid"])
+            item = {"id": "j_" + c["jid"], "tipo": "musica", "nome": c["nome"], "categoria": humor, "arquivo": "musicas/x.mp3", "origem": "jamendo", "jid": c["jid"],
+                    "baixado": len(feitas), "credito": "Música: x"}
+            b.salvar(b.itens() + [item])
+        b.adicionar_remota = falso_baixar
+        n = {"i": 0}
+
+        def busca(humor, qtd, pagina):
+            n["i"] += 1
+            return [{"jid": f"{humor}{k}", "nome": "n", "artista": "a", "dur": 100, "url": "u", "licenca": "CC BY 3.0", "pagina": ""} for k in range(qtd)]
+        r = trilhas.renovar(b, por_humor=2, buscar_fn=busca)
+        self.assertEqual(r["novas"], 2 * len(trilhas.BUSCA_POR_HUMOR))
+        trilhas.renovar(b, por_humor=2, buscar_fn=busca)
+        trilhas.renovar(b, por_humor=2, buscar_fn=busca)
+        jids = [x["jid"] for x in b.itens() if x.get("origem") == "jamendo"]
+        self.assertEqual(len(jids), len(set(jids)))            # nenhuma faixa entra duas vezes
+        self.assertLessEqual(len(jids), trilhas.LIMITE_REMOTAS)  # o excedente mais antigo é apagado
 
     def test_esteira_limpar_remove_em_andamento_e_mantem_prontos(self):
         pid = novo_carro()

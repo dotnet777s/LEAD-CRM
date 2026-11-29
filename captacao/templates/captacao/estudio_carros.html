@@ -4,7 +4,7 @@
 {% block content %}
 <div class="pg">
   {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
-  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Escolha o carro e o tipo de conteúdo: roteiro para Reels, Story ou dinâmica (estes dois só para carros com takes). Segue para a Esteira.</small></div></div>
+  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Sem takes: adicione takes ou gere o roteiro de gravação do Reels. Com takes: crie Stories dinâmicos (enquetes, quizzes, duelos…). Tudo segue para a Esteira.</small></div></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
   <form class="filtros-l" method="get">
     <input type="search" name="q" value="{{ q }}" placeholder="Marca, modelo, ano ou placa">
@@ -23,10 +23,14 @@
           <span class="badge">{{ c.fotos }} fotos</span>{% if c.videos %}<span class="badge enviado">{{ c.videos }} vídeo{{ c.videos|pluralize }}</span>{% endif %}
           {% if c.takes.trabalhando %}<span class="badge pendente">processando…</span>{% endif %}</div>
         <div class="car-acoes">
-          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">🎬 Roteiro p/ Reels</button>
-          <button class="btn sm sec" {% if c.pode_story %}hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box"{% else %}disabled title="Stories usam os takes do carro: grave e envie takes primeiro"{% endif %}>📱 Story</button>
-          <button class="btn sm sec" {% if c.pode_story %}hx-get="{% url 'captacao:estudio_novo' c.crm_id 'dinamica' %}" hx-target="#dlg-box"{% else %}disabled title="Dinâmicas usam os takes do carro: grave e envie takes primeiro"{% endif %}>🗳 Dinâmica</button>
-          <a class="btn sm sec" href="{% url 'captacao:estudio_editor' %}?carro={{ c.crm_id }}">✂ Editor</a>
+          {% if c.takes.total %}
+          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box">📱 Criar story</button>
+          <a class="btn sm sec" href="{% url 'captacao:estudio_carro' c.crm_id %}#takes">＋ Takes</a>
+          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box" title="Roteiro de gravação para Reels">📝 Roteiro</button>
+          {% else %}
+          <a class="btn sm" href="{% url 'captacao:estudio_carro' c.crm_id %}#takes">📥 Adicionar takes</a>
+          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">📝 Gerar roteiro</button>
+          {% endif %}
         </div>
       </div>
     </div>

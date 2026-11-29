@@ -4,34 +4,46 @@
 {% block content %}
 <div class="pg">
   {% include "captacao/_abas.html" with grupo="estudio" ativa="editor" %}
-  <div class="titulo-pg"><div><h1>Editor de vídeo</h1><small>Três passos: escolha o tipo de vídeo, escolha o carro e ajuste. O Studio monta o rascunho com os takes do carro; você corrige cenas, falas, música e efeitos.</small></div>
+  <div class="titulo-pg"><div><h1>Editor · montagem e validação</h1>
+    <small>Aqui você monta e confere o vídeo de uma peça que já tem takes: ajusta cenas e falas, escolhe música e efeitos, valida com as regras da loja e finaliza. O que criar (Reels, Stories e dinâmicas) fica em Carros e takes.</small></div>
     <a class="btn sec sm" href="{% url 'captacao:estudio_avancado' %}">Editor avançado (linha do tempo)</a></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
-  <form method="get" action="{% url 'captacao:estudio_editor' %}">
-    <h2 style="margin:6px 0 8px">1 · Que vídeo você quer fazer?</h2>
-    <div class="ed-tipos">{% for k, nome in tipos %}<label class="ed-tipo"><input type="radio" name="tipo" value="{{ k }}" {% if k == tipo %}checked{% endif %}><span>{{ nome }}</span></label>{% endfor %}</div>
-    <h2 style="margin:20px 0 8px">2 · De qual carro?</h2>
-    <p style="color:var(--mu);margin:0 0 10px">Carros com mais takes aparecem primeiro. Reels precisa de ao menos 3 takes; Stories usam os takes do carro (e as fotos, se faltar).</p>
-    <div class="sv-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
-      {% for c in carros %}
-      <button class="box sv-card ed-carro" name="carro" value="{{ c.crm_id }}" style="text-align:left;cursor:pointer;padding:0">
-        <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div>
-        <div class="sv-corpo"><b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b>
-          <span class="badge {% if c.takes.total %}enviado{% else %}pendente{% endif %}" style="align-self:flex-start">{{ c.takes.total }} take{{ c.takes.total|pluralize }}</span></div>
-      </button>
-      {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum carro no estoque.</div>{% endif %}{% endfor %}
-    </div>
-  </form>
+
+  <h2 class="ed-h">Peças para montar</h2>
+  <div class="ed-pecas">
+    {% for p in montar %}
+    <a class="box ed-peca" href="{{ p.editor_url }}">
+      <span class="ed-ic">{{ p.icone }}</span>
+      <span class="ed-tx"><b>{{ p.titulo }}</b><small>{{ p.dia }} · {% if p.reels %}Reels{% else %}Story{% endif %}{% if p.sub %} · {{ p.pergunta|default:p.sub }}{% endif %}</small></span>
+      <span class="badge {% if p.status == 'editando' %}enviado{% else %}pendente{% endif %}">{% if p.status == 'editando' %}Em edição{% elif p.status == 'takes_prontos' %}Takes prontos{% else %}Sugerida{% endif %}</span>
+      <span class="btn sm">Montar →</span>
+    </a>
+    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhuma peça esperando montagem. Em <a href="{% url 'captacao:estudio_carros' %}">Carros e takes</a>, gere o roteiro de um Reels ou crie um Story com os takes do carro.</div>{% endif %}{% endfor %}
+  </div>
+
   {% if rascunhos %}
-  <h2 style="margin:24px 0 8px">Continuar uma edição</h2>
-  <div class="ed-lista">{% for r in rascunhos %}<a class="box" href="{% url 'captacao:editor_edicao' r.id %}" style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;gap:10px">
-    <span><b>{{ r.titulo }}</b></span><span class="badge {% if r.status == 'pronto' %}enviado{% else %}pendente{% endif %}">{% if r.status == 'pronto' %}Vídeo pronto{% else %}Rascunho{% endif %}</span></a>{% endfor %}</div>
+  <h2 class="ed-h">Edições em andamento</h2>
+  <div class="ed-pecas">{% for r in rascunhos %}<a class="box ed-peca" href="{% url 'captacao:editor_edicao' r.id %}">
+    <span class="ed-ic">✂</span><span class="ed-tx"><b>{{ r.titulo }}</b></span>
+    <span class="badge {% if r.status == 'pronto' %}enviado{% else %}pendente{% endif %}">{% if r.status == 'pronto' %}Vídeo pronto{% else %}Rascunho{% endif %}</span><span class="btn sm sec">Abrir</span></a>{% endfor %}</div>
+  {% endif %}
+
+  {% if carros %}
+  <details class="ed-livre"><summary>Montagem livre: começar do zero com os takes de um carro</summary>
+    <p style="color:var(--mu);margin:8px 0">O Studio monta um rascunho de tour com os melhores takes do carro, e você edita do seu jeito.</p>
+    <form method="get" action="{% url 'captacao:estudio_editor' %}"><input type="hidden" name="tipo" value="movimento">
+      <div class="sv-grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
+        {% for c in carros %}<button class="box sv-card" name="carro" value="{{ c.crm_id }}" style="text-align:left;cursor:pointer;padding:0">
+          <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div>
+          <div class="sv-corpo"><b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b><span class="badge enviado" style="align-self:flex-start">{{ c.takes.total }} take{{ c.takes.total|pluralize }}</span></div></button>{% endfor %}
+      </div></form>
+  </details>
   {% endif %}
 </div>
 <style>
-  .ed-tipos{display:flex;gap:8px;flex-wrap:wrap}.ed-tipo input{position:absolute;opacity:0}
-  .ed-tipo span{display:inline-block;padding:9px 14px;border:1px solid var(--line2);border-radius:999px;background:var(--sf2);cursor:pointer;font-weight:600}
-  .ed-tipo input:checked+span{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
-  .ed-lista{display:grid;gap:8px;max-width:640px}
+  .ed-h{margin:18px 0 8px}.ed-pecas{display:grid;gap:8px;max-width:820px}
+  .ed-peca{display:flex;gap:12px;align-items:center;padding:11px 14px;text-decoration:none;color:inherit}.ed-peca:hover{border-color:var(--brand)}
+  .ed-ic{font-size:22px}.ed-tx{display:flex;flex-direction:column;flex:1;min-width:0}.ed-tx small{color:var(--mu)}
+  .ed-livre{margin-top:22px}.ed-livre summary{cursor:pointer;font-weight:600;color:var(--tx2)}
 </style>
 {% endblock %}

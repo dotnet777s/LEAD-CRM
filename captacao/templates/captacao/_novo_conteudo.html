@@ -1,6 +1,6 @@
 {% comment %}Diálogo "Novo conteúdo" (Carros e takes). Espera v, tipo (reels|story|dinamica), prontos, bloqueado, erro.{% endcomment %}
-<form hx-post="{% url 'captacao:estudio_novo' v.pk tipo %}" hx-target="#dlg-box" class="cfg" style="min-width:min(92vw,440px)">{% csrf_token %}
-  <h2 style="margin:0 0 4px">{% if tipo == 'reels' %}Roteiro para Reels{% elif tipo == 'dinamica' %}Dinâmica de Story{% else %}Story{% endif %}</h2>
+<form hx-post="{% url 'captacao:estudio_novo' v.pk tipo %}" hx-target="#dlg-box" class="cfg" style="min-width:min(92vw,{% if tipo == 'story' %}640px{% else %}440px{% endif %})">{% csrf_token %}
+  <h2 style="margin:0 0 4px">{% if tipo == 'reels' %}Roteiro de gravação para Reels{% else %}Criar Story com os takes{% endif %}</h2>
   <p style="margin:0 0 12px;color:var(--mu)">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }} · {{ prontos }} take{{ prontos|pluralize }} pronto{{ prontos|pluralize }}</p>
   {% if erro %}<p class="err">⚠ {{ erro }}</p>{% endif %}
   {% if bloqueado %}
@@ -8,8 +8,9 @@
     <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Fechar</button>
       <a class="btn" href="{% url 'captacao:estudio_carro' v.pk %}">Ir para o carro</a></div>
   {% else %}
-    {% if tipo == 'story' %}<label class="l">Qual Story?</label><select name="story">{% for k, nome in tipos_story %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select>{% endif %}
-    {% if tipo == 'dinamica' %}<label class="l">Qual dinâmica?</label><select name="sub">{% for k, nome in subs %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select>{% endif %}
+    {% if tipo == 'story' %}<label class="l">Qual Story? <small style="color:var(--mu)">Cada um monta as cenas de um jeito, só com os takes e dados reais do carro.</small></label>
+    <div class="nv-lista">{% for c in catalogo %}<label class="nv-op"><input type="radio" name="story" value="{{ c.tipo }}|{{ c.sub }}" {% if forloop.first %}checked{% endif %}>
+      <span class="nv-ic">{{ c.icone }}</span><span class="nv-tx"><b>{{ c.nome }}</b><small>{{ c.desc }}</small>{% if c.adesivo %}<em>Adesivo: {{ c.adesivo }}</em>{% endif %}</span></label>{% endfor %}</div>{% endif %}
     {% if tipo == 'reels' %}<p style="margin:0 0 8px;color:var(--tx2)">O Studio monta o roteiro de gravação (gancho, planos e falas). Depois você grava e envia os takes: o Reels espera na esteira.</p>{% endif %}
     <label class="l">Quem edita o vídeo?</label>
     <label class="chk"><input type="radio" name="modo" value="auto" checked> <span><b>O Studio edita</b> {% if tipo == 'reels' %}— assim que os takes chegarem{% else %}— já entra na fila{% endif %}</span></label>
@@ -17,3 +18,10 @@
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Cancelar</button><button class="btn">Criar na esteira</button></div>
   {% endif %}
 </form>
+<style>
+  .nv-lista{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:44vh;overflow:auto;margin:6px 0 12px}
+  .nv-op{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--line2);border-radius:var(--r-sm);padding:9px;background:var(--sf2);cursor:pointer}
+  .nv-op:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}.nv-op input{position:absolute;opacity:0}
+  .nv-ic{font-size:20px;line-height:1.2}.nv-tx{display:flex;flex-direction:column;min-width:0;gap:1px}.nv-tx small{color:var(--mu);font-size:12px}.nv-tx em{font-style:normal;color:var(--brand);font-size:11px;font-weight:700}
+  @media(max-width:560px){.nv-lista{grid-template-columns:1fr}}
+</style>

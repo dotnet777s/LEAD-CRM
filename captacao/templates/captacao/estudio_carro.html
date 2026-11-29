@@ -26,6 +26,7 @@
     <div id="ideias">{% if roteiro.ideias %}{% include "captacao/_ideias_ia.html" with ideias=roteiro.ideias %}{% else %}<p style="color:var(--mu);margin:8px 0 0">Ganchos de abertura, curiosidades, ideias de Reels e de Stories feitas pela IA com os dados deste carro e as regras da loja.</p>{% endif %}</div></div>
 
   <div class="box" id="videos"><h2 style="margin-top:0">2 · Takes e conteúdo</h2>
+    <span id="takes"></span>
     <div id="vcarro" hx-get="{% url 'captacao:carro_videos' v.pk %}" hx-trigger="load" hx-swap="outerHTML"><p style="color:var(--mu)">Carregando…</p></div></div>
 </div>
 {% endblock %}

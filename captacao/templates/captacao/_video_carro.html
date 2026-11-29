@@ -23,8 +23,7 @@
   <h3 style="margin:20px 0 8px;font-size:13.5px">Criar conteúdo com este carro</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' v.pk 'reels' %}" hx-target="#dlg-box">🎬 Roteiro p/ Reels</button>
-    <button class="btn sm sec" {% if takes %}hx-get="{% url 'captacao:estudio_novo' v.pk 'story' %}" hx-target="#dlg-box"{% else %}disabled title="Envie takes primeiro"{% endif %}>📱 Story</button>
-    <button class="btn sm sec" {% if takes %}hx-get="{% url 'captacao:estudio_novo' v.pk 'dinamica' %}" hx-target="#dlg-box"{% else %}disabled title="Envie takes primeiro"{% endif %}>🗳 Dinâmica</button>
+    <button class="btn sm sec" {% if takes %}hx-get="{% url 'captacao:estudio_novo' v.pk 'story' %}" hx-target="#dlg-box"{% else %}disabled title="Envie takes primeiro"{% endif %}>📱 Criar story (dinâmicas, ficha, motivos…)</button>
     <a class="btn sm sec" href="{% url 'captacao:estudio_esteira' %}">Ver a esteira</a>
   </div>
   {% if stories %}<h3 style="margin:18px 0 8px;font-size:13.5px">Peças deste carro</h3>

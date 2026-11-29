@@ -564,9 +564,28 @@ class Biblioteca:
         self.salvar(self.itens() + [item])
         return item
 
+    def adicionar_remota(self, c, humor):
+        """Baixa uma trilha aberta (Jamendo), normaliza o volume e guarda com autor e licença (crédito)."""
+        import requests
+        ident = "j_" + uuid.uuid4().hex[:10]
+        bruto = self.pasta / "musicas" / f"{ident}_orig.mp3"
+        r = requests.get(c["url"], timeout=60, headers={"User-Agent": "TopCarStudio/1.0"})
+        r.raise_for_status()
+        bruto.write_bytes(r.content)
+        destino = self.pasta / "musicas" / f"{ident}.mp3"
+        try:
+            codificar(bruto, destino, "atrim=0:90,afade=t=out:st=84:d=6,loudnorm=I=-16:TP=-1.5:LRA=11", mp3=True)
+        finally:
+            bruto.unlink(missing_ok=True)
+        item = {"id": ident, "tipo": "musica", "nome": c["nome"], "categoria": humor, "bpm": None, "dur": round(duracao(destino), 2), "arquivo": f"musicas/{destino.name}",
+                "origem": "jamendo", "jid": c["jid"], "artista": c["artista"], "licenca": c["licenca"], "pagina": c["pagina"], "baixado": time.time(),
+                "credito": f"Música: {c['nome']} — {c['artista']} ({c['licenca']}, Jamendo)"}
+        self.salvar(self.itens() + [item])
+        return item
+
     def remover(self, ident):
         itens = self.itens()
-        alvo = next((i for i in itens if i["id"] == ident and i.get("origem") == "enviada"), None)
+        alvo = next((i for i in itens if i["id"] == ident and i.get("origem") in ("enviada", "jamendo")), None)
         if not alvo:
             return False
         (self.pasta / alvo["arquivo"]).unlink(missing_ok=True)
@@ -587,7 +606,7 @@ def duracao(caminho):
 
 # ---------------------------------------------------------------- escolha com revezamento
 HUMOR_POR_TIPO = {"oferta": ["energia", "alegre", "confianca"], "curiosidade": ["alegre", "confianca", "calmo"], "vitrine": ["premium", "confianca", "nostalgia"],
-                  "detalhes": ["confianca", "calmo", "premium"], "movimento": ["agressivo", "energia", "premium"], "dinamica": ["alegre", "energia"],
+                  "detalhes": ["confianca", "calmo", "premium"], "movimento": ["agressivo", "energia", "premium"], "dinamica": ["alegre", "energia"], "motivos": ["confianca", "energia", "alegre"], "ficha": ["calmo", "confianca", "premium"],
                   "reels": ["energia", "premium", "agressivo", "alegre"]}
 
 

@@ -180,11 +180,13 @@
       '<h2>3 · Música de fundo</h2><p class="ed-dica">O Studio já sugeriu uma trilha para este tipo de vídeo. Ouça e troque à vontade. A música abaixa sozinha quando o locutor fala. Para usar músicas de verdade (licenciadas), adicione os seus arquivos MP3/WAV.</p>' +
       '<div class="ed-musicas"><button class="ed-musica ' + (!atual ? 'on' : '') + '" data-id="">🔇<b>Sem música</b></button>' + musicas.map(function (m) {
         return '<div class="ed-musica ' + (m.id === atual ? 'on' : '') + '" data-id="' + esc(m.id) + '"><button class="ed-play" data-ouvir="' + esc(m.arquivo) + '" title="Ouvir">▶</button>' +
-          '<div class="ed-musica-t"><b>' + esc(m.nome) + '</b><small>' + esc(m.categoria) + (m.bpm ? ' · ' + m.bpm + ' BPM' : '') + (m.origem === 'enviada' ? ' · minha' : '') + '</small></div></div>';
+          '<div class="ed-musica-t"><b>' + esc(m.nome) + '</b><small>' + esc(m.categoria) + (m.bpm ? ' · ' + m.bpm + ' BPM' : '') + (m.origem === 'enviada' ? ' · minha' : '') + (m.origem === 'jamendo' ? ' · ' + esc(m.artista || '') + ' · ' + esc(m.licenca || '') : '') + '</small></div></div>';
       }).join('') + '</div>' +
       '<div class="ed-linha2" style="margin-top:14px"><label>Volume da música <span id="ed-vol-n">' + Math.round((ED.musica ? ED.musica.volume : 0.4) * 100) + '%</span><input type="range" id="ed-vol" min="0" max="100" value="' + Math.round((ED.musica ? ED.musica.volume : 0.4) * 100) + '"></label>' +
       '<label class="chk"><input type="checkbox" id="ed-duck" ' + (!ED.musica || ED.musica.duck ? 'checked' : '') + '> Abaixar quando alguém fala</label></div>' +
-      '<div class="ed-acoes"><label class="btn sm sec" style="cursor:pointer">+ Adicionar minha música<input type="file" id="ed-up-m" accept="audio/*" hidden></label><span id="ed-up-s" style="color:var(--mu)"></span></div>';
+      '<div class="ed-acoes"><label class="btn sm sec" style="cursor:pointer">+ Adicionar minha música<input type="file" id="ed-up-m" accept="audio/*" hidden></label><span id="ed-up-s" style="color:var(--mu)"></span></div>' +
+      '<div class="ed-acoes" id="ed-trilhas" style="margin-top:8px;color:var(--mu)"></div>';
+    trilhasEstado();
     $('#ed-painel').querySelectorAll('.ed-musica').forEach(function (el) {
       el.onclick = function (ev) {
         if (ev.target.classList.contains('ed-play')) { tocar(ORIGEM + '/studio/biblioteca/' + ev.target.dataset.ouvir); return; }
@@ -196,6 +198,26 @@
     $('#ed-vol').oninput = function () { $('#ed-vol-n').textContent = this.value + '%'; if (ED.musica) { ED.musica.volume = this.value / 100; agendarSalvar(); } };
     $('#ed-duck').onchange = function () { if (ED.musica) { ED.musica.duck = this.checked; agendarSalvar(); } };
     $('#ed-up-m').onchange = function () { enviarAudio(this, 'enviar-musica', 'musica'); };
+  }
+  // trilhas abertas (API Jamendo): músicas novas, livres para uso comercial, com crédito
+  function trilhasEstado() {
+    var el = $('#ed-trilhas'); if (!el) return;
+    chamar('trilhas', 'GET').then(function (s) {
+      el = $('#ed-trilhas'); if (!el) return;
+      if (!s.configurado) { el.innerHTML = 'Quer músicas novas toda semana? Cadastre a chave gratuita do Jamendo no servidor (JAMENDO_CLIENT_ID) e o Studio busca trilhas abertas sozinho.'; return; }
+      if (s.ocupado) { el.innerHTML = 'Buscando músicas novas…'; setTimeout(trilhasEstado, 3000); return; }
+      el.innerHTML = '<button class="btn sm sec" id="ed-trilhas-b">🔄 Buscar músicas novas</button><span>' + s.remotas + ' trilhas abertas na biblioteca' + (s.novas ? ' · ' + s.novas + ' novas agora' : '') + (s.erros && s.erros.length ? ' · ⚠ ' + esc(s.erros[0]) : '') + '. O crédito do autor vai na legenda.</span>';
+      $('#ed-trilhas-b').onclick = function () {
+        this.disabled = true;
+        chamar('trilhas', 'POST', {}).then(function () { return esperarTrilhas(); }).then(function () { return chamar('biblioteca', 'GET'); })
+          .then(function (b) { BIB = b; if (passo === 3) p3(); })['catch'](function (e) { aviso = e.message; mostrarAviso(); trilhasEstado(); });
+      };
+    })['catch'](function () {});
+  }
+  function esperarTrilhas() {
+    return new Promise(function (ok, no) {
+      (function volta() { chamar('trilhas', 'GET').then(function (s) { if (s.ocupado) setTimeout(volta, 3000); else ok(s); })['catch'](no); })();
+    });
   }
   function enviarAudio(inp, acao, tipo) {
     var f = inp.files[0]; if (!f) return;
@@ -235,13 +257,28 @@
   }
 
   // ---------------------------------------------------------------- passo 5: vídeo
+  // validação: as regras da loja aplicadas ao vídeo montado
+  function validar() {
+    var txt = function (c) { return [c.titulo, c.destaque, c.detalhe, c.fala].join(' '); };
+    var r = [], primeira = ED.cenas[0], ultima = ED.cenas[ED.cenas.length - 1], tudo = ED.cenas.map(txt).join(' ');
+    var preco = /R\$|\breais\b/i;
+    r.push([!(primeira && preco.test(txt(primeira))), 'Preço fora da primeira cena (a abertura apresenta o carro)', 'A primeira cena fala de preço: apresente o carro antes.']);
+    r.push([/whats/i.test(txt(ultima || {})) || /whats/i.test(tudo), 'Chamada para o WhatsApp no vídeo', 'Falta a chamada para o WhatsApp (cena final).']);
+    r.push([!/aprova(ç|c)(ã|a)o|cr[eé]dito (garantido|liberado)|sem consulta|sem an[aá]lise|nome sujo/i.test(tudo), 'Sem promessa de crédito aprovado', 'Há texto que promete aprovação de crédito: remova.']);
+    var limite = ED.tipo === 'reels' ? 90 : 60;
+    r.push([total() <= limite, 'Duração dentro do limite (' + limite + ' s)', 'O vídeo tem ' + Math.round(total()) + ' s: o limite é ' + limite + ' s.']);
+    r.push([ED.cenas.length >= 3, 'Ao menos 3 cenas', 'Poucas cenas: inclua mais takes.']);
+    return r.map(function (x) { return { ok: x[0], texto: x[0] ? x[1] : x[2] }; });
+  }
   function p5() {
+    var checks = validar();
     var m = ED.musica ? item(ED.musica.id) : null;
     var nVoz = ED.voz.ligada ? ED.cenas.filter(function (c) { return c.fala.trim() && vozAtual(c); }).length : 0;
     var semGravar = ED.voz.ligada ? ED.cenas.filter(function (c) { return c.fala.trim() && !vozAtual(c); }).length : 0;
     var pronto = ED.status === 'pronto' && ED.saida;
     $('#ed-painel').innerHTML =
-      '<h2>5 · Revisar e gerar o vídeo</h2>' +
+      '<h2>5 · Validar e gerar o vídeo</h2>' +
+      '<h3 style="margin:0 0 6px;font-size:14px">Validação</h3><ul class="ed-resumo">' + checks.map(function (c) { return '<li>' + (c.ok ? '✅ ' : '⚠️ <b>') + esc(c.texto) + (c.ok ? '' : '</b>') + '</li>'; }).join('') + '</ul>' +
       '<ul class="ed-resumo"><li>🎞 <b>' + ED.cenas.length + ' cenas</b> · ' + fmt(total()) + '</li><li>🎙 ' + (nVoz ? '<b>' + nVoz + ' falas</b> do locutor' : 'Sem locução') + (semGravar ? ' <span class="badge pendente">' + semGravar + ' ainda sem voz: volte ao passo 2</span>' : '') + '</li>' +
       '<li>🎵 ' + (m ? '<b>' + esc(m.nome) + '</b> (' + Math.round(ED.musica.volume * 100) + '%)' : 'Sem música') + '</li><li>💥 ' + (ED.efeitos_auto ? 'Efeitos automáticos e variados' : 'Efeitos escolhidos por cena') + '</li></ul>' +
       '<div class="ed-acoes"><button class="btn" id="ed-gerar" ' + (ED.status === 'na fila' || ED.status === 'renderizando' ? 'disabled' : '') + '>🎬 ' + (pronto ? 'Gerar de novo' : 'Gerar o vídeo') + '</button><span id="ed-est" style="color:var(--mu)"></span></div>' +

@@ -4,10 +4,42 @@
 {% block content %}
 <div class="pg">
   {% include "captacao/_abas.html" with grupo="estudio" ativa="roteiros" %}
-  <div class="titulo-pg"><div><h1>Roteiros de gravação</h1><small>Reels planejados para os próximos dias. Imprima, grave na loja e envie os takes no carro.</small></div>
-    <a class="btn sm" href="{% url 'captacao:estudio_roteiros_imprimir' %}" target="_blank">Imprimir todos da semana</a></div>
+  <div class="titulo-pg"><div><h1>Roteiros de gravação</h1><small>Um roteiro por Reels gerado: o que filmar e o que falar em cada plano. Imprima, grave na loja e envie os takes no carro.</small></div>
+    <a class="btn sm" href="{% url 'captacao:estudio_roteiros_imprimir' %}" target="_blank">Imprimir todos</a></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
-  <div class="sv-grid">{% for s in reels %}{% include "captacao/_peca_card.html" %}
-    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum Reels planejado. <a href="{% url 'captacao:conteudo_semana' %}">Planejar a semana</a>.</div>{% endif %}{% endfor %}</div>
+  <div class="rt-lista">
+  {% for it in itens %}{% with s=it.peca r=it.r %}
+  <article class="box rt-card">
+    <header class="rt-cab">
+      <div><h2>{{ r.carro.nome }}</h2><small>{{ r.formato }} · cerca de {{ r.duracao }} s · gravar para {{ s.dia }}</small></div>
+      <div class="rt-badges"><span class="badge {% if s.status == 'pronto' %}enviado{% else %}pendente{% endif %}">{{ s.rotulo }}</span><span class="badge {% if r.takes %}enviado{% endif %}">{{ r.takes }} take{{ r.takes|pluralize }}</span></div>
+    </header>
+    <p class="rt-gancho"><small>ABERTURA (sem falar de preço)</small>“{{ r.gancho }}”</p>
+    <ol class="rt-planos">
+      {% for p in r.planos %}<li class="{% if p.coberto %}ok{% endif %}"><b>{{ p.titulo }}</b>{% if p.coberto %} <span class="badge enviado">já gravado</span>{% endif %}<span class="rt-tempo">{{ p.dur }} s</span>
+        <div class="rt-filmar">{{ p.filmar }}</div>{% if p.fala %}<div class="rt-fala">🎙 “{{ p.fala }}”</div>{% else %}<div class="rt-mudo">sem fala, só imagem</div>{% endif %}</li>{% endfor %}
+      {% for p in r.fechamento %}<li><b>{{ p.titulo }}</b><span class="rt-tempo">{{ p.dur }} s</span><div class="rt-filmar">{{ p.filmar }}</div><div class="rt-fala">🎙 “{{ p.fala }}”</div></li>{% endfor %}
+    </ol>
+    <footer class="rt-rod">
+      <a class="btn sm" href="{% url 'captacao:estudio_roteiro' r.crm_id %}" target="_blank">🖨 Imprimir</a>
+      <button class="btn sm sec" type="button" data-copiar="{{ r.texto_falas }}">📋 Copiar as falas</button>
+      <a class="btn sm sec" href="{% url 'captacao:estudio_carro' r.crm_id %}#takes">📥 Enviar takes</a>
+      {% if s.status == 'takes_prontos' or s.status == 'editando' %}<a class="btn sm" href="{{ s.editor_url }}">✂ Montar no editor</a>{% endif %}
+      {% if s.status == 'pronto' %}<a class="btn sm" href="{% url 'captacao:estudio_esteira' %}">🎬 Ver vídeo pronto</a>{% endif %}
+    </footer>
+  </article>{% endwith %}
+  {% empty %}{% if not erro %}<div class="vazio-g">Nenhum Reels gerado ainda. Em <a href="{% url 'captacao:estudio_carros' %}">Carros e takes</a>, use <b>Gerar roteiro</b> no carro.</div>{% endif %}{% endfor %}
+  </div>
 </div>
+<style>
+  .rt-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px}
+  .rt-card{padding:14px;display:flex;flex-direction:column;gap:10px}.rt-cab{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.rt-cab h2{margin:0;font-size:16px}.rt-cab small{color:var(--mu)}
+  .rt-badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .rt-gancho{margin:0;background:var(--brand-soft);border-left:3px solid var(--brand);border-radius:6px;padding:8px 10px;font-size:15px}.rt-gancho small{display:block;font-size:10.5px;letter-spacing:.06em;color:var(--mu)}
+  .rt-planos{margin:0;padding-left:22px;display:grid;gap:9px}.rt-planos li.ok{opacity:.65}.rt-tempo{float:right;color:var(--mu);font-size:12px}
+  .rt-filmar{color:var(--tx2);font-size:13px;margin-top:2px}.rt-fala{margin-top:3px;font-style:italic}.rt-mudo{margin-top:3px;color:var(--mu);font-size:12px}
+  .rt-rod{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+  @media(max-width:520px){.rt-lista{grid-template-columns:1fr}}
+</style>
+<script>document.addEventListener('click',function(e){var b=e.target.closest('[data-copiar]');if(!b)return;var t=b.getAttribute('data-copiar');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent='✔ Copiado'},function(){b.textContent='Não consegui copiar'})});</script>
 {% endblock %}
