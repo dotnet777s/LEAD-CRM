@@ -19,6 +19,7 @@
   <a href="{% url 'captacao:eventos' %}" class="{% if ativa == 'eventos' %}on{% endif %}">Eventos Meta</a>
 {% elif grupo == "estudio" %}
   <a href="{% url 'captacao:estudio_hoje' %}" class="{% if ativa == 'hoje' %}on{% endif %}">Hoje</a>
+  <a href="{% url 'captacao:estudio_esteira' %}" class="{% if ativa == 'esteira' %}on{% endif %}">Esteira</a>
   <a href="{% url 'captacao:estudio_carros' %}" class="{% if ativa == 'carros' %}on{% endif %}">Carros e takes</a>
   <a href="{% url 'captacao:estudio_roteiros' %}" class="{% if ativa == 'roteiros' %}on{% endif %}">Roteiros</a>
   <a href="{% url 'captacao:estudio_editor' %}" class="{% if ativa == 'editor' %}on{% endif %}">Editor</a>

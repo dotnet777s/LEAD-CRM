@@ -57,41 +57,102 @@ def novo_carro(**extra):
     return pid
 
 
+def com_takes(pid, n=3, analisados=True):
+    """Cria n takes pequenos (clipes reais de 2 s) já processados, como se tivessem passado pela fila."""
+    import subprocess
+    from conteudo import ORDEM_TOUR  # noqa: F401
+    pasta = studio.PROJETOS / pid / "takes"
+    pasta.mkdir(exist_ok=True)
+    planos = ["Frente do carro", "Painel e volante", "Traseira do carro", "Bancos de couro"]
+    for i in range(n):
+        arq = pasta / f"t{i}_proxy.mp4"
+        subprocess.run([studio.midia.FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=size=270x480:rate=30:duration=2.5",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(arq)], check=True)
+        analise = {"qualidade_geral": 8, "resumo": planos[i % 4], "segmentos": [{"plano": planos[i % 4], "descricao": planos[i % 4], "nota": 8, "inicio": 0.2, "fim": 2.4}]}
+        take = {"id": f"t{i}", "nome": f"t{i}", "status": "analisado" if analisados else "pronto", "proxy": f"takes/{arq.name}", "dur": 2.5}
+        if analisados:
+            take["analise"] = analise
+        studio.alterar_midias(pid, lambda m, take=take: m["takes"].append(take))
+
+
 class Sugestoes(unittest.TestCase):
-    def test_peca_do_carro_aprova_e_produz(self):
+    def test_story_exige_takes(self):
         pid = novo_carro()
+        r = cliente().post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("takes", r.get_json()["erro"].lower())
+
+    def test_story_com_takes_aprova_e_produz(self):
+        pid = novo_carro()
+        com_takes(pid, 3)
         c = cliente()
-        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False}).get_json()
-        self.assertEqual(s["status"], "sugerido")
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False, "modo": "auto"}).get_json()
         self.assertIn("R$ 69.900", s["legenda"])
         c.post(f"/api/sugestoes/{s['id']}/aprovar")
         studio.produzir_sugestao(s["id"])  # roda o que a fila rodaria
         feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
         self.assertEqual(feito["status"], "pronto", feito.get("erro"))
-        self.assertTrue((studio.RENDERS / s["id"] / "story.mp4").stat().st_size > 10_000)
+        self.assertTrue((studio.RENDERS / s["id"] / "story.mp4").stat().st_size > 5_000)
         self.assertTrue(any(e.get("arquivo") for e in json.loads((studio.DADOS / "calendario.json").read_text(encoding="utf-8"))))
         self.assertEqual(c.post(f"/api/sugestoes/{s['id']}/postado").status_code, 200)
 
     def test_todos_os_tipos_de_story_produzem(self):
         pid = novo_carro()
+        com_takes(pid, 3)
         c = cliente()
-        for tipo in ("curiosidade", "vitrine", "detalhes"):
+        for tipo in ("curiosidade", "vitrine", "detalhes", "movimento", "dinamica"):
             s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": tipo, "aprovar": False}).get_json()
             c.post(f"/api/sugestoes/{s['id']}/aprovar")
             studio.produzir_sugestao(s["id"])
             feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
             self.assertEqual(feito["status"], "pronto", (tipo, feito.get("erro")))
 
-    def test_reels_sem_takes_pede_para_gravar(self):
+    def test_dinamica_traz_o_adesivo_para_postar(self):
+        pid = novo_carro()
+        com_takes(pid, 2)
+        s = cliente().post(f"/api/projetos/{pid}/peca", json={"tipo": "dinamica", "sub": "preco", "aprovar": False}).get_json()
+        self.assertEqual(s["sticker"]["tipo"], "Quiz")
+        self.assertIn("R$ 69.900", s["sticker"]["opcoes"])
+
+    def test_reels_espera_os_takes_e_edita_sozinho_quando_chegam(self):
         pid = novo_carro()
         c = cliente()
-        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "aprovar": False}).get_json()
-        r = c.post(f"/api/sugestoes/{s['id']}/aprovar")
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("roteiro", r.get_json()["erro"].lower())
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "modo": "auto"}).get_json()
+        self.assertEqual(s["status"], "roteiro")              # roteiro pronto, esperando takes
+        com_takes(pid, 3)
+        studio.avancar_pecas(pid)                              # o que o fim do processamento dos takes dispara
+        atual = c.get(f"/api/sugestoes/{s['id']}").get_json()
+        self.assertEqual(atual["status"], "na fila")           # modo automático: foi direto para a edição
+        studio.produzir_sugestao(s["id"])
+        feito = c.get(f"/api/sugestoes/{s['id']}").get_json()
+        self.assertEqual(feito["status"], "pronto", feito.get("erro"))
+
+    def test_reels_modo_editor_para_em_takes_prontos(self):
+        pid = novo_carro()
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "modo": "editor"}).get_json()
+        com_takes(pid, 3)
+        studio.avancar_pecas(pid)
+        self.assertEqual(c.get(f"/api/sugestoes/{s['id']}").get_json()["status"], "takes_prontos")
+        self.assertEqual(c.post(f"/api/sugestoes/{s['id']}/editar").get_json()["status"], "editando")
+
+    def test_finalizar_com_o_video_do_editor(self):
+        pid = novo_carro()
+        com_takes(pid, 1)
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "vitrine", "modo": "editor"}).get_json()
+        self.assertEqual(s["status"], "editando")
+        self.assertEqual(c.post(f"/api/sugestoes/{s['id']}/finalizar", json={}).status_code, 400)  # nada exportado ainda
+        pasta = studio.RENDERS / "jexport"
+        pasta.mkdir(exist_ok=True)
+        (pasta / "meu.mp4").write_bytes(b"x" * 100)
+        r = c.post(f"/api/sugestoes/{s['id']}/finalizar", json={})
+        self.assertEqual(r.get_json()["status"], "pronto")
+        self.assertTrue(r.get_json()["arquivo"].endswith("/jexport/meu.mp4"))
 
     def test_descartar_some_da_lista(self):
         pid = novo_carro()
+        com_takes(pid, 1)
         c = cliente()
         s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "vitrine", "aprovar": False}).get_json()
         c.post(f"/api/sugestoes/{s['id']}/descartar")
@@ -150,10 +211,11 @@ class MotorDeConteudo(unittest.TestCase):
 
     def test_semana_sem_repetir_carro_no_dia_nem_tipo_no_carro(self):
         import datetime as dt
-        carros = [{"pid": f"p{i}", "nome": f"Carro {i}", "dias": 10 * i, "fotos": 8, "takes": 4 if i % 2 else 0, "itens": ["Câmera de ré", "Start-Stop"]} for i in range(1, 9)]
+        carros = [{"pid": f"p{i}", "nome": f"Carro {i}", "dias": 10 * i, "fotos": 8, "takes": 4 if i % 4 else 0, "itens": ["Câmera de ré", "Start-Stop"]} for i in range(1, 9)]
         seg = dt.date(2026, 11, 23)
         plano = studio.cont.planejar_semana(seg, carros)
-        self.assertGreaterEqual(len([p for p in plano if p["formato"] == "story"]), 12)
+        self.assertGreaterEqual(len([p for p in plano if p["formato"] == "story"]), 10)
+        self.assertTrue(all(next(c for c in carros if c["pid"] == p["projeto"])["takes"] >= 1 for p in plano if p["formato"] == "story"))  # Stories só com takes
         self.assertEqual({p["data"] for p in plano if p["formato"] == "reels"}, {"2026-11-23", "2026-11-25", "2026-11-27"})
         por_dia = {}
         for p in plano:

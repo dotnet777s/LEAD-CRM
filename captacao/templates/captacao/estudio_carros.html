@@ -4,7 +4,7 @@
 {% block content %}
 <div class="pg">
   {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
-  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Cada carro do estoque: roteiro de gravação, takes enviados e o que o Studio já produziu.</small></div></div>
+  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Escolha o carro e o tipo de conteúdo: roteiro para Reels, Story ou dinâmica (estes dois só para carros com takes). Segue para a Esteira.</small></div></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
   <form class="filtros-l" method="get">
     <input type="search" name="q" value="{{ q }}" placeholder="Marca, modelo, ano ou placa">
@@ -13,16 +13,23 @@
   </form>
   <div class="sv-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">
     {% for c in carros %}
-    <a class="box sv-card" href="{% url 'captacao:estudio_carro' c.crm_id %}" style="text-decoration:none;color:inherit">
-      <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div>
+    <div class="box sv-card">
+      <a href="{% url 'captacao:estudio_carro' c.crm_id %}" style="text-decoration:none;color:inherit">
+        <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div></a>
       <div class="sv-corpo">
-        <b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b>
+        <a href="{% url 'captacao:estudio_carro' c.crm_id %}" style="text-decoration:none;color:inherit"><b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b></a>
         <small style="color:var(--mu)">{{ c.dias_no_estoque }} dias no pátio{% if c.carro.preco %} · R$ {{ c.carro.preco }}{% endif %}</small>
         <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge {% if c.takes.total %}enviado{% else %}pendente{% endif %}">{{ c.takes.total }} take{{ c.takes.total|pluralize }}</span>
           <span class="badge">{{ c.fotos }} fotos</span>{% if c.videos %}<span class="badge enviado">{{ c.videos }} vídeo{{ c.videos|pluralize }}</span>{% endif %}
           {% if c.takes.trabalhando %}<span class="badge pendente">processando…</span>{% endif %}</div>
+        <div class="car-acoes">
+          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">🎬 Roteiro p/ Reels</button>
+          <button class="btn sm sec" {% if c.pode_story %}hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box"{% else %}disabled title="Stories usam os takes do carro: grave e envie takes primeiro"{% endif %}>📱 Story</button>
+          <button class="btn sm sec" {% if c.pode_story %}hx-get="{% url 'captacao:estudio_novo' c.crm_id 'dinamica' %}" hx-target="#dlg-box"{% else %}disabled title="Dinâmicas usam os takes do carro: grave e envie takes primeiro"{% endif %}>🗳 Dinâmica</button>
+          <a class="btn sm sec" href="{% url 'captacao:estudio_editor' %}?carro={{ c.crm_id }}">✂ Editor</a>
+        </div>
       </div>
-    </a>
+    </div>
     {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum carro encontrado.</div>{% endif %}{% endfor %}
   </div>
 </div>

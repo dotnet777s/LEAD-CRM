@@ -89,7 +89,7 @@ class EstudioNoCrmTests(TestCase):
         r = self.client.get("/estudio/")
         self.assertContains(r, "Oferta rápida: Tracker")
         self.assertContains(r, "Reels do dia")
-        self.assertContains(r, "Roteiro para imprimir")
+        self.assertContains(r, "Preparar roteiro")
         self.assertIn("studio_login", r.cookies)
 
     def test_acoes_da_peca_chamam_o_studio(self):
@@ -111,7 +111,7 @@ class EstudioNoCrmTests(TestCase):
         self.assertContains(r, "Procurando um Tracker?")
         parcial = self.client.get(f"/carros/{self.v.pk}/videos/")
         self.assertContains(parcial, "Takes (1)")
-        self.assertContains(parcial, "Reels com meus takes")
+        self.assertContains(parcial, "Roteiro p/ Reels")
         self.assertContains(parcial, "5 MB")
 
     def test_criar_peca_e_reels_a_partir_do_carro(self):
@@ -160,3 +160,69 @@ class IdeiasIaTests(TestCase):
             r = self.client.post(f"/estudio/carro/{v.pk}/ideias/")
         self.assertContains(r, "Procurando um Argo?")
         self.assertContains(r, "Enquete")
+
+
+@override_settings(STUDIO_TOKEN="seg", STUDIO_URL="/studio/")
+class EsteiraNoCrmTests(TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.client.force_login(get_user_model().objects.create_user("caio", password="x"))
+        self.v = Veiculo.objects.create(rid="7", marca="CHEVROLET", modelo="TRACKER", ano_modelo=2024, sincronizado_em=timezone.now())
+        self.chamadas, self.takes = [], [{"id": "t1", "status": "analisado", "dur": 3, "analisado": True}]
+        hoje = timezone.localdate().isoformat()
+        base = {"data": hoje, "hora": "", "projeto": "p1", "crm_id": self.v.pk, "descricao": "d", "motivo": "", "legenda": "L", "thumb": "", "carro": "Chevrolet Tracker 2024", "modo": "auto"}
+        self.pecas = [dict(base, id="a", formato="reels", tipo="reels", status="roteiro", titulo="Reels A"),
+                      dict(base, id="b", formato="reels", tipo="reels", status="takes_prontos", titulo="Reels B"),
+                      dict(base, id="c", formato="story", tipo="dinamica", status="editando", titulo="Dinâmica C", sticker={"tipo": "Enquete", "opcoes": ["Sim!", "Com certeza!"]}, pergunta="Você ficaria?"),
+                      dict(base, id="d", formato="story", tipo="oferta", status="pronto", titulo="Oferta D", arquivo="/studio/renders/x/story.mp4", video="/studio/previa/x/story.mp4")]
+
+        def falso(metodo, caminho, **kw):
+            self.chamadas.append((metodo, caminho, kw.get("json")))
+            if caminho.startswith("/api/sugestoes/") and metodo == "GET":
+                return next(p for p in self.pecas if caminho.endswith("/" + p["id"]))
+            if caminho.startswith("/api/sugestoes"):
+                return self.pecas
+            if caminho.startswith("/api/por-crm/"):
+                return {"pid": "p1", "takes": self.takes, "stories": [], "bytes": 0, "pode_liberar": False, "fotos": 3}
+            return {}
+        p = mock.patch("captacao.studio_cliente.chamar", side_effect=falso)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_esteira_organiza_por_etapa(self):
+        r = self.client.get("/estudio/esteira/")
+        html = r.content.decode()
+        for titulo in ("Reels A", "Reels B", "Dinâmica C", "Oferta D"):
+            self.assertIn(titulo, html)
+        self.assertIn("Aguardando takes", html.replace("aguardando takes", "Aguardando takes"))
+        self.assertContains(r, "Adesivo ao postar")
+        self.assertContains(r, "Editar automático")        # takes prontos: escolhe quem edita
+        self.assertContains(r, "Finalizar vídeo")          # em edição manual
+        self.assertContains(r, f"/estudio/editor/?carro={self.v.pk}&amp;peca=c")
+
+    def test_story_bloqueado_sem_takes_e_reels_liberado(self):
+        self.takes = []
+        self.assertContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/story/"), "ainda não tem")
+        self.assertContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/dinamica/"), "ainda não tem")
+        self.assertNotContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/reels/"), "ainda não tem")
+
+    def test_criar_conteudo_envia_tipo_e_modo_e_vai_para_a_esteira(self):
+        r = self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "curiosidade", "modo": "editor"})
+        self.assertEqual(r["HX-Redirect"], "/estudio/esteira/")
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "curiosidade", "modo": "editor", "sub": ""}), self.chamadas)
+        self.client.post(f"/estudio/carro/{self.v.pk}/novo/dinamica/", {"sub": "preco", "modo": "auto"})
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "dinamica", "modo": "auto", "sub": "preco"}), self.chamadas)
+        self.client.post(f"/estudio/carro/{self.v.pk}/novo/reels/", {"modo": "auto"})
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "reels", "modo": "auto", "sub": ""}), self.chamadas)
+
+    def test_acoes_da_esteira(self):
+        self.client.post("/pecas/b/editar/")
+        self.client.post("/pecas/c/finalizar/")
+        self.client.post("/pecas/a/modo/", {"modo": "editor"})
+        chamadas = [(m, c) for m, c, _ in self.chamadas]
+        for esperado in (("POST", "/api/sugestoes/b/editar"), ("POST", "/api/sugestoes/c/finalizar"), ("POST", "/api/sugestoes/a/modo")):
+            self.assertIn(esperado, chamadas)
+
+    def test_carros_com_botoes_de_conteudo(self):
+        r = self.client.get("/estudio/carros/")
+        self.assertEqual(r.status_code, 200)

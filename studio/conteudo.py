@@ -155,60 +155,109 @@ def cena_foto(foto, dur=3.0, **txt):
     return {"tipo": "foto", "arquivo": foto, "dur": dur, **txt}
 
 
-def construir_cenas(tipo, carro, marca, fotos, takes, extras=()):
+DINAMICAS = {
+    "voce_ficaria": "Você ficaria com ele? (enquete)",
+    "item": "Qual item você mais gosta? (enquete)",
+    "preco": "Quanto você acha que custa? (quiz)",
+    "caixinha": "Pergunte o que quiser (caixinha)",
+}
+
+
+def dinamica(carro, marca, sub="voce_ficaria"):
+    """Dinâmica de Story: a pergunta que aparece no vídeo e o adesivo (enquete, quiz, caixinha) que a equipe coloca ao postar."""
+    mod = modelo_ano(carro)
+    d = difs(carro)
+    if sub == "item" and len(d) >= 2:
+        return {"sub": sub, "pergunta": f"Qual você mais gosta no {bonito(carro.get('modelo'))}?", "sticker": {"tipo": "Enquete", "opcoes": [d[0], d[1]]}}
+    if sub == "preco" and preco_txt(carro):
+        n = int(re.sub(r"\D", "", str(carro.get("preco"))) or 0)
+        opcoes = sorted({f"R$ {n:,}".replace(",", "."), f"R$ {round(n * 0.92 / 1000) * 1000:,}".replace(",", "."), f"R$ {round(n * 1.08 / 1000) * 1000:,}".replace(",", ".")})
+        return {"sub": sub, "pergunta": f"Quanto você acha que custa esse {bonito(carro.get('modelo'))}?", "sticker": {"tipo": "Quiz", "opcoes": opcoes},
+                "resposta": f"A resposta certa é {preco_txt(carro)}: conte no próximo Story."}
+    if sub == "caixinha":
+        return {"sub": sub, "pergunta": f"Dúvida sobre o {mod}? Pergunta aqui", "sticker": {"tipo": "Caixinha de perguntas", "opcoes": []}}
+    return {"sub": "voce_ficaria", "pergunta": f"Você ficaria com esse {mod}?", "sticker": {"tipo": "Enquete", "opcoes": ["Sim!", "Com certeza!"]}}
+
+
+def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub=""):
     """Lista de cenas para o produtor. `fotos`: caminhos; `takes`: dicts com 'arquivo' (caminho), 'dur', 'analise'.
+    Os Stories usam os TAKES como imagem (as fotos entram só quando faltar take com duração suficiente).
     Regra da loja: o preço só aparece depois de apresentar o carro (nunca na 1ª cena)."""
     if not fotos and not takes:
         raise ValueError("Este carro não tem fotos nem takes para o vídeo.")
     nome = nome_carro(carro)
     ft = fatos(carro)
-    fim = cena_foto((fotos or [None])[-1], 2.6, **cta(marca)) if fotos else None
-    ciclo = (lambda i: fotos[i % len(fotos)]) if fotos else None
-    abertura = cena_foto(fotos[0], 3.0, titulo=nome, detalhe=ft) if fotos else None
-    cenas = []
+    fim_txt = cta(marca)
+    ordem = sorted(takes, key=lambda t: ORDEM_TOUR.index(categoria_take(t)) if categoria_take(t) in ORDEM_TOUR else 99)
+    cont = {"i": 0}
+
+    def vis(dur, **txt):
+        """Próxima imagem do vídeo: take (melhor trecho) se houver com tempo suficiente; senão uma foto."""
+        for _ in range(len(ordem)):
+            t = ordem[cont["i"] % len(ordem)]
+            cont["i"] += 1
+            ini, d = melhor_trecho(t, dur)
+            if d >= min(dur, 2.0) * 0.85 or not fotos:
+                return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, **txt}
+        f = fotos[cont["i"] % len(fotos)]
+        cont["i"] += 1
+        return cena_foto(f, dur, **txt)
+
+    def fecho(dur=2.6):
+        return vis(dur, **fim_txt) if ordem else cena_foto(fotos[-1], dur, **fim_txt)
+
     if tipo == "reels":
         return cenas_reels(carro, marca, fotos, takes)
+    cenas = []
     if tipo == "movimento" and takes:
-        cenas.append(dict(abertura, dur=2.4) if abertura else {"tipo": "take", "arquivo": takes[0]["arquivo"], "ini": 0, "dur": 2.4, "titulo": nome, "detalhe": ft})
+        cenas.append(vis(2.4, titulo=nome, detalhe=ft))
         melhores = sorted(range(len(takes)), key=lambda i: -float((takes[i].get("analise") or {}).get("qualidade_geral") or 0))[:4]
         for i in sorted(melhores):
             t = takes[i]
             ini, dur = melhor_trecho(t, 2.6)
             cenas.append({"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": dur, "titulo": CATEGORIAS.get(categoria_take(t), ""), "detalhe": ""})
-        cenas.append(cena_foto(fotos[-1], 2.6, destaque=preco_txt(carro), detalhe=condicao(marca)) if fotos and preco_txt(carro) else None)
-        cenas.append(fim)
-        return [c for c in cenas if c]
+        if preco_txt(carro):
+            cenas.append(vis(2.6, destaque=preco_txt(carro), detalhe=condicao(marca)))
+        cenas.append(fecho())
+        return cenas
+    if tipo == "dinamica":
+        din = dinamica(carro, marca, sub)
+        cenas.append(vis(2.6, titulo=nome, detalhe=ft))
+        for _ in range(2):
+            cenas.append(vis(2.4))
+        cenas.append(vis(3.4, titulo="Agora é com você", destaque=din["pergunta"]))
+        return cenas
     if tipo == "curiosidade":
         cur = curiosidades_do_carro(carro, extras)[:3]
-        cenas.append(cena_foto(fotos[0], 2.6, titulo="Você sabia?", destaque=modelo_ano(carro)))
-        for i, (titulo, texto, _item) in enumerate(cur):
-            cenas.append(cena_foto(ciclo(i + 1), 3.2, titulo=f"{modelo_ano(carro)} tem", destaque=titulo, detalhe=texto))
+        cenas.append(vis(2.6, titulo="Você sabia?", destaque=modelo_ano(carro)))
+        for titulo, texto, _item in cur:
+            cenas.append(vis(3.2, titulo=f"{modelo_ano(carro)} tem", destaque=titulo, detalhe=texto))
         if not cur:
-            cenas.append(cena_foto(ciclo(1), 3.0, titulo="Confira", detalhe=ft))
-        cenas.append(fim)
+            cenas.append(vis(3.0, titulo="Confira", detalhe=ft))
+        cenas.append(fecho())
         return cenas
     if tipo == "detalhes":
         itens = difs(carro)[:4] or ([bonito(carro["cambio"])] if carro.get("cambio") else [])
-        cenas.append(cena_foto(fotos[0], 2.8, titulo=nome, detalhe="O que você leva:"))
-        for i, d in enumerate(itens):
-            cenas.append(cena_foto(ciclo(i + 1), 2.5, destaque=d))
-        cenas.append(fim)
+        cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:"))
+        for d in itens:
+            cenas.append(vis(2.5, destaque=d))
+        cenas.append(fecho())
         return cenas
     if tipo == "oferta":  # apresenta, mostra o que tem, só então o preço e as condições
         d = difs(carro)
-        cenas.append(abertura)
-        cenas.append(cena_foto(ciclo(1), 3.0, titulo="Equipado", detalhe=" · ".join(d[:3]) or bonito(carro.get("cor"))))
+        cenas.append(vis(3.0, titulo=nome, detalhe=ft))
+        cenas.append(vis(3.0, titulo="Equipado", detalhe=" · ".join(d[:3]) or bonito(carro.get("cor"))))
         if preco_txt(carro):
-            cenas.append(cena_foto(ciclo(2), 3.4, titulo="Oportunidade", destaque=preco_txt(carro), detalhe=condicao(marca)))
-        cenas.append(fim)
+            cenas.append(vis(3.4, titulo="Oportunidade", destaque=preco_txt(carro), detalhe=condicao(marca)))
+        cenas.append(fecho())
         return cenas
     # vitrine (padrão): sem preço, só apresentação
     d = difs(carro)
-    cenas.append(abertura)
-    cenas.append(cena_foto(ciclo(1), 3.0, titulo="Por fora", detalhe=bonito(carro.get("cor"))))
-    cenas.append(cena_foto(ciclo(2), 3.0, titulo="Equipado", detalhe=d[0] if d else ""))
-    cenas.append(cena_foto(ciclo(3), 3.0, titulo="Confira", detalhe=d[1] if len(d) > 1 else ft))
-    cenas.append(fim)
+    cenas.append(vis(3.0, titulo=nome, detalhe=ft))
+    cenas.append(vis(3.0, titulo="Por fora", detalhe=bonito(carro.get("cor"))))
+    cenas.append(vis(3.0, titulo="Equipado", detalhe=d[0] if d else ""))
+    cenas.append(vis(3.0, titulo="Confira", detalhe=d[1] if len(d) > 1 else ft))
+    cenas.append(fecho())
     return cenas
 
 
@@ -248,7 +297,7 @@ def cenas_reels(carro, marca, fotos, takes):
 
 
 # ---------------------------------------------------------------- legendas
-def legenda(tipo, carro, marca, extras=()):
+def legenda(tipo, carro, marca, extras=(), sub=""):
     nome, ft = nome_carro(carro, versao=True), fatos(carro)
     zap = f"📲 {marca.get('cta') or 'Chama no WhatsApp'}" + (f": {zap_txt(marca)}" if zap_txt(marca) else "")
     if tipo == "curiosidade":
@@ -258,6 +307,8 @@ def legenda(tipo, carro, marca, extras=()):
         linhas = [f"{nome}", ft, "", f"💰 {preco_txt(carro)}" if preco_txt(carro) else "", condicao(marca)]
     elif tipo == "reels":
         linhas = [f"Tour completo: {nome}", ft, "", f"Preço e condições no vídeo. {condicao(marca)}".strip()]
+    elif tipo == "dinamica":
+        linhas = [dinamica(carro, marca, sub)["pergunta"], "", nome + (f" · {ft}" if ft else "")]
     else:
         linhas = [nome, ft, "", " · ".join(difs(carro)[:4])]
     linhas += ["", zap, "", HASHTAGS]
@@ -329,11 +380,11 @@ def roteiro_gravacao(carro, marca, takes=()):
 
 # ---------------------------------------------------------------- cronograma semanal
 # (dia da semana 0=segunda) → tipos de Story do dia
-ROTINA_STORIES = {0: ["oferta", "curiosidade"], 1: ["vitrine", "curiosidade"], 2: ["oferta", "detalhes"], 3: ["curiosidade", "movimento"],
-                  4: ["oferta", "vitrine"], 5: ["oferta", "movimento"], 6: ["curiosidade"]}
+ROTINA_STORIES = {0: ["oferta", "curiosidade"], 1: ["vitrine", "dinamica"], 2: ["oferta", "curiosidade"], 3: ["dinamica", "movimento"],
+                  4: ["oferta", "vitrine"], 5: ["oferta", "dinamica"], 6: ["curiosidade"]}
 DIAS_REELS = (0, 2, 4)  # segunda, quarta e sexta
 HORA = {"story1": "10:00", "story2": "18:00", "reels": "12:00"}
-TITULO_TIPO = {"oferta": "Oferta rápida", "curiosidade": "Você sabia?", "vitrine": "Vitrine", "detalhes": "O que você leva", "movimento": "Em movimento", "reels": "Reels · tour guiado"}
+TITULO_TIPO = {"oferta": "Oferta rápida", "curiosidade": "Você sabia?", "vitrine": "Vitrine", "detalhes": "O que você leva", "movimento": "Em movimento", "dinamica": "Dinâmica", "reels": "Reels · tour guiado"}
 
 
 def inicio_da_semana(d):
@@ -358,9 +409,10 @@ def planejar_semana(inicio, carros, pecas_existentes=(), marca=None, evitar=()):
         for c in carros:
             if c["pid"] in do_dia or (c["pid"], tipo) in usados_tipo:
                 continue
-            if c["fotos"] < 3 and not (tipo in ("movimento", "reels") and c["takes"] >= 3):
-                continue
-            if tipo == "movimento" and c["takes"] < 2:
+            if tipo == "reels":
+                if c["fotos"] < 3 and c["takes"] < 3:
+                    continue
+            elif c["takes"] < (2 if tipo == "movimento" else 1):  # Stories só para carros que já têm takes
                 continue
             if tipo == "curiosidade" and len(c.get("itens", [])) < 2:
                 continue

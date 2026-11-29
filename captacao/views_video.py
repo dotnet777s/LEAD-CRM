@@ -21,10 +21,11 @@ from . import studio_cliente as st
 from .views_studio import VALIDADE_LOGIN, cookie_studio
 
 DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
-ICONE_TIPO = {"oferta": "💰", "curiosidade": "💡", "vitrine": "🚘", "detalhes": "✨", "movimento": "🎞", "reels": "🎬"}
+ICONE_TIPO = {"oferta": "💰", "curiosidade": "💡", "vitrine": "🚘", "detalhes": "✨", "movimento": "🎞", "dinamica": "🗳", "reels": "🎬"}
 OCUPADO = ("na fila", "produzindo")
+EM_ESTEIRA = ("roteiro", "gravar", "takes_prontos", "editando", "na fila", "produzindo", "erro")
 TIPOS_BTN = [("oferta", "💰 Oferta rápida"), ("curiosidade", "💡 Você sabia?"), ("vitrine", "🚘 Vitrine"), ("detalhes", "✨ O que você leva"), ("movimento", "🎞 Em movimento")]
-ROTULO = {"sugerido": "Sugerido", "gravar": "Gravando", "na fila": "Na fila", "produzindo": "Produzindo…", "pronto": "Pronto", "postado": "Postado", "erro": "Erro"}
+ROTULO = {"sugerido": "Sugerido", "roteiro": "Roteiro pronto · aguardando takes", "gravar": "Aguardando takes", "takes_prontos": "Takes prontos", "editando": "Em edição", "na fila": "Na fila", "produzindo": "Produzindo…", "pronto": "Pronto", "postado": "Postado", "erro": "Erro"}
 
 
 def _com_cookie(resp):
@@ -46,6 +47,7 @@ def _peca(s):
     d = date.fromisoformat(s["data"])
     s.update(ocupado=s["status"] in OCUPADO, reels=s.get("formato") == "reels", icone=ICONE_TIPO.get(s["tipo"], "🎬"),
              rotulo=ROTULO.get(s["status"], s["status"]), dia=f"{DIAS[d.weekday()]} {d.strftime('%d/%m')}", d=d)
+    s["editor_url"] = f"/estudio/editor/?carro={s['crm_id']}&peca={s['id']}" if s.get("crm_id") else ""
     return s
 
 
@@ -113,7 +115,9 @@ class PecaAcaoView(LoginRequiredMixin, View):
                 return HttpResponse("")
             if acao == "data":
                 st.chamar("PUT", f"/api/sugestoes/{sid}", json={"data": request.POST.get("data", "")})
-            elif acao in ("aprovar", "gravar", "postado"):
+            elif acao == "modo":
+                st.chamar("POST", f"/api/sugestoes/{sid}/modo", json={"modo": request.POST.get("modo", "auto")})
+            elif acao in ("aprovar", "gravar", "postado", "editar", "finalizar"):
                 st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
         except st.StudioIndisponivel as e:
             aviso = str(e)
@@ -122,6 +126,79 @@ class PecaAcaoView(LoginRequiredMixin, View):
         except st.StudioIndisponivel as e:
             return HttpResponse(f'<div class="box err">{e}</div>')
         return render(request, "captacao/_peca_card.html", {"s": s, "aviso": aviso})
+
+
+# ---------------------------------------------------------------- Studio · esteira (do roteiro/takes até o vídeo pronto)
+COLUNAS = [("roteiro", "Roteiro · aguardando takes", ("roteiro", "gravar")), ("takes", "Takes prontos", ("takes_prontos",)),
+           ("edicao", "Em edição", ("editando", "na fila", "produzindo", "erro")), ("prontos", "Prontos para postar", ("pronto",))]
+
+
+def _contexto_esteira():
+    hoje = timezone.localdate()
+    ctx = {"erro": "", "colunas": [], "ocupado": False, "postadas": []}
+    try:
+        pecas = _pecas((hoje - timedelta(days=30)).isoformat(), (hoje + timedelta(days=21)).isoformat())
+    except st.StudioIndisponivel as e:
+        ctx["erro"] = str(e)
+        return ctx
+    for chave, nome, estados in COLUNAS:
+        ctx["colunas"].append({"chave": chave, "nome": nome, "pecas": [p for p in pecas if p["status"] in estados]})
+    ctx["postadas"] = [p for p in pecas if p["status"] == "postado"][-6:][::-1]
+    ctx["ocupado"] = any(p["status"] in EM_ESTEIRA for p in pecas)
+    return ctx
+
+
+class EstudioEsteiraView(CookieStudio, TemplateView):
+    template_name = "captacao/estudio_esteira.html"
+
+    def get_context_data(self, **kw):
+        return {**super().get_context_data(**kw), **_contexto_esteira()}
+
+
+class EsteiraParcialView(LoginRequiredMixin, View):
+    def get(self, request):
+        return render(request, "captacao/_esteira_board.html", _contexto_esteira())
+
+
+TIPOS_STORY = [("oferta", "💰 Oferta rápida"), ("curiosidade", "💡 Você sabia?"), ("vitrine", "🚘 Vitrine"), ("detalhes", "✨ O que você leva"), ("movimento", "🎞 Em movimento")]
+SUBS_DINAMICA = [("", "Escolher por mim"), ("voce_ficaria", "Você ficaria com ele? (enquete)"), ("item", "Qual item você mais gosta? (enquete)"),
+                 ("preco", "Quanto você acha que custa? (quiz)"), ("caixinha", "Pergunte o que quiser (caixinha)")]
+
+
+class NovoConteudoView(LoginRequiredMixin, View):
+    """Assistente (diálogo) para criar conteúdo direto de Carros e takes: Reels (roteiro), Story ou dinâmica, e quem edita."""
+
+    def _contexto(self, pk, tipo):
+        v = get_object_or_404(Veiculo, pk=pk)
+        ctx = {"v": v, "tipo": tipo, "tipos_story": TIPOS_STORY, "subs": SUBS_DINAMICA, "prontos": 0, "bloqueado": False}
+        try:
+            d = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)
+            ctx["prontos"] = sum(1 for t in d["takes"] if t.get("status") in ("pronto", "analisado"))
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = str(e)
+        ctx["bloqueado"] = tipo != "reels" and ctx["prontos"] < 1
+        return ctx
+
+    def get(self, request, pk, tipo):
+        if tipo not in ("reels", "story", "dinamica"):
+            return HttpResponse(status=404)
+        return render(request, "captacao/_novo_conteudo.html", self._contexto(pk, tipo))
+
+    def post(self, request, pk, tipo):
+        if tipo not in ("reels", "story", "dinamica"):
+            return HttpResponse(status=404)
+        p = request.POST
+        corpo = {"tipo": "reels" if tipo == "reels" else "dinamica" if tipo == "dinamica" else p.get("story", "oferta"), "modo": p.get("modo", "auto"), "sub": p.get("sub", "")}
+        try:
+            pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
+            st.chamar("POST", f"/api/projetos/{pid}/peca", json=corpo, timeout=60)
+        except st.StudioIndisponivel as e:
+            ctx = self._contexto(pk, tipo)
+            ctx["erro"] = str(e)
+            return render(request, "captacao/_novo_conteudo.html", ctx)
+        resp = HttpResponse(status=204)
+        resp["HX-Redirect"] = "/estudio/esteira/"
+        return resp
 
 
 # ---------------------------------------------------------------- Studio · carros
@@ -146,6 +223,7 @@ class EstudioCarrosView(LoginRequiredMixin, TemplateView):
             t = f["takes"]
             f["crm_id"] = f["topcrm"]["id"]
             f["passo"] = ("Gravar" if not t["total"] else "Processando" if t["trabalhando"] else "Pronto para editar")
+            f["pode_story"] = t["total"] > t["trabalhando"]
             f["thumb_url"] = (f["thumb"] if (f.get("thumb") or "").startswith("http") else st.origem_publica() + f["thumb"]) if f.get("thumb") else ""
             ctx["carros"].append(f)
         filtro = self.request.GET.get("f", "")
@@ -311,7 +389,8 @@ class EstudioEditorView(CookieStudio, TemplateView):
         g = self.request.GET
         carro = g.get("carro", "") if g.get("carro", "").isdigit() else ""
         return {**super().get_context_data(**kw), "ativa": "editor", "titulo_painel": "Editor",
-                "src": _url_studio({"embed": "editor", "carro": carro, "projeto": g.get("projeto", "").strip()[:30], "conteudo": g.get("conteudo", "").strip()[:30]})}
+                "src": _url_studio({"embed": "editor", "carro": carro, "projeto": g.get("projeto", "").strip()[:30], "conteudo": g.get("conteudo", "").strip()[:30],
+                                    "peca": g.get("peca", "").strip()[:30]})}
 
 
 # ---------------------------------------------------------------- Conteúdo · semana e postagens

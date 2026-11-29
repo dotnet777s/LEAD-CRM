@@ -857,6 +857,10 @@ async function exportar(opcoes = {}) {
     modal(titulo, 'Codificando o MP4 final em alta qualidade…', 0.94);
     const { url } = await api(`/studio/api/render/${jid}/finalizar`, { method: 'POST', body: fd });
     jid = null;
+    const pecaEsteira = new URLSearchParams(location.search).get('peca');  // veio da esteira do CRM: liga o vídeo exportado à peça
+    if (pecaEsteira && !opcoes.rotulo) {
+      try { await api(`/studio/api/sugestoes/${pecaEsteira}/finalizar`, { json: { arquivo: url } }); toast('✅ Vídeo ligado à esteira do CRM.'); } catch (e) { toast(e.message, true); }
+    }
     if (S.conteudo?.projeto === S.p.id && !opcoes.rotulo) {
       const r = S.p.roteiro || {};
       const legenda = [r.legenda_post, (r.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');

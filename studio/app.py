@@ -411,6 +411,10 @@ def analisar_take(pid, tid):
     finally:
         if arquivo:
             ia.apagar_arquivo(arquivo)
+    try:
+        avancar_pecas(pid)  # esteira: Reels que esperavam takes
+    except Exception as e:  # noqa: BLE001
+        print("[esteira]", e)
     # processo: mídias do carro prontas (todas analisadas, pelo menos 4) e nenhum vídeo ainda → cria o pacote de conversão
     try:
         tks = midias(pid)["takes"]
@@ -2640,6 +2644,7 @@ TIPOS_SUGESTAO = {
     "vitrine": "Vitrine (apresentação do carro)",
     "detalhes": "O que você leva (um equipamento por cena)",
     "movimento": "Em movimento (takes + fotos)",
+    "dinamica": "Dinâmica (enquete, quiz ou caixinha sobre o carro)",
     "reels": "Reels · tour guiado (editado dos seus takes)",
 }
 LOGO_PADRAO = BASE / "static" / "studio" / "logo.png"
@@ -2685,7 +2690,15 @@ def alterar_sugestao(sid, **campos):
         gravar_json(SUGESTOES, lst)
 
 
-def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, **extra):
+def takes_prontos_do_carro(pid):
+    """Takes já processados (com cópia de edição) e se ainda há algum sendo trabalhado."""
+    tks = midias(pid)["takes"]
+    prontos = [t for t in tks if t.get("proxy") and t.get("status") in ("pronto", "analisado")]
+    trabalhando = any(t.get("status") in ("na fila", "processando", "analisando") for t in tks)
+    return len(prontos), trabalhando
+
+
+def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, modo="auto", sub="", status="sugerido", **extra):
     marca = ler_json(MARCA, {})
     ficha = ficha or next((f for f in fichas_ativas() if f["id"] == pid), None) or abort(404)
     carro = ficha["carro"]
@@ -2693,21 +2706,31 @@ def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, **extra):
     fv = pj.get("ficha_versao") or {}
     ex = list(fv.get("diferenciais") or [])
     nome = cont.nome_carro(carro)
+    din = {}
+    if tipo == "dinamica":
+        subs = list(cont.DINAMICAS)
+        din = cont.dinamica(carro, marca, sub or subs[(dt_ordinal() + len(pid)) % len(subs)])
+        sub = din["sub"]
     return {"id": uid("s"), "data": data, "hora": hora, "formato": "reels" if tipo == "reels" else "story", "tipo": tipo, "projeto": pid, "carro": nome,
-            "crm_id": (pj.get("topcrm") or {}).get("id"),
+            "crm_id": (pj.get("topcrm") or {}).get("id"), "modo": modo, "sub": sub, "sticker": din.get("sticker"), "pergunta": din.get("pergunta"),
             "titulo": f"{cont.TITULO_TIPO[tipo]}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": motivo,
-            "legenda": cont.legenda(tipo, carro, marca, ex), "status": "sugerido", "criado": time.time(), "thumb": ficha["thumb"], **extra}
+            "legenda": cont.legenda(tipo, carro, marca, ex, sub), "status": status, "criado": time.time(), "thumb": ficha["thumb"], **extra}
+
+
+def dt_ordinal():
+    import datetime as _dt
+    return _dt.date.today().toordinal()
 
 
 def cenas_da_sugestao(s, marca):
     carro, fotos, takes, extras = dados_do_carro(s["projeto"])
     tipo = s["tipo"]
     if tipo == "movimento" and len(takes) < 2:
-        tipo = "vitrine"  # sem takes suficientes, vira vitrine com as fotos
-    if tipo != "reels" and len(fotos) < 2 and not takes:
-        raise produtor.ErroProducao("Este carro ainda não tem fotos suficientes (precisa de ao menos 2) nem takes.")
+        tipo = "vitrine"
+    if tipo != "reels" and not takes:
+        raise produtor.ErroProducao("Os Stories usam os takes do carro: envie os takes (veja o roteiro de gravação) e tente de novo.")
     try:
-        return cont.construir_cenas(tipo, carro, marca, fotos, takes, extras)
+        return cont.construir_cenas(tipo, carro, marca, fotos, takes, extras, s.get("sub", ""))
     except ValueError as e:
         raise produtor.ErroProducao(str(e)) from None
 
@@ -2751,7 +2774,7 @@ def _cartas_para_planejar():
         fv = pj.get("ficha_versao") or {}
         itens = [t for t, _, _ in cont.curiosidades_do_carro(f["carro"], list(fv.get("diferenciais") or []))]
         cartas.append({"pid": f["id"], "nome": cont.nome_carro(f["carro"]), "dias": f["dias_no_estoque"],
-                       "fotos": max(len(pj.get("autocerto_fotos") or []), f["fotos"]), "takes": f["takes"]["analisados"], "itens": itens, "ficha": f})
+                       "fotos": max(len(pj.get("autocerto_fotos") or []), f["fotos"]), "takes": takes_prontos_do_carro(f["id"])[0], "itens": itens, "ficha": f})
     return cartas
 
 
@@ -2781,7 +2804,7 @@ def planejar_semana_auto(inicio=None, refazer=False):
             motivo = f"{c['dias']} dias no pátio" if c["dias"] >= 15 else "Carro novo no pátio"
             if n["tipo"] == "reels":
                 motivo += "; roteiro de gravação pronto" + ("; já tem takes" if c["takes"] else "")
-            criadas.append(nova_peca(n["projeto"], n["tipo"], n["data"], n["hora"], motivo, ficha=c["ficha"]))
+            criadas.append(nova_peca(n["projeto"], n["tipo"], n["data"], n["hora"], motivo, ficha=c["ficha"], modo="auto"))
         gravar_json(SUGESTOES, lst + criadas)
     return criadas
 
@@ -2852,24 +2875,111 @@ def obter_sugestao(sid):
     return jsonify(_com_crm([_peca(sid)])[0])
 
 
+def enfileirar(sid):
+    alterar_sugestao(sid, status="na fila", etapa="aguardando a vez na fila", erro="", aprovado=time.time())
+    fila.put(lambda: produzir_sugestao(sid))
+
+
+def avancar_pecas(pid=None):
+    """Esteira: Reels com roteiro que esperavam takes avançam quando os takes ficam prontos (e, no modo automático, já vão para a edição)."""
+    for s in ler_json(SUGESTOES, []):
+        if s.get("status") != "roteiro" or s["tipo"] != "reels" or (pid and s["projeto"] != pid):
+            continue
+        n, trabalhando = takes_prontos_do_carro(s["projeto"])
+        if n >= 3 and not trabalhando:
+            if s.get("modo") == "editor":
+                alterar_sugestao(s["id"], status="takes_prontos")
+            else:
+                enfileirar(s["id"])
+
+
 @app.post("/api/sugestoes/<sid>/aprovar")
 def aprovar_sugestao(sid):
+    """Story/dinâmica: vai para a fila de edição (precisa de takes). Reels: vira roteiro e espera os takes (edita sozinho ao chegarem)."""
     s = _peca(sid)
     if s["status"] in ("na fila", "produzindo"):
         return jsonify(s)
+    n, trabalhando = takes_prontos_do_carro(s["projeto"])
     if s["tipo"] == "reels":
-        _, _, takes, _ = dados_do_carro(s["projeto"], baixar_fotos=False)
-        if len(takes) < 3:
-            return erro("Este Reels é editado dos seus takes: grave os planos do roteiro (imprima na aba Roteiro) e envie ao menos 3 takes.")
-    alterar_sugestao(sid, status="na fila", etapa="aguardando a vez na fila", erro="", aprovado=time.time())
-    fila.put(lambda: produzir_sugestao(sid))
+        if n >= 3 and not trabalhando:
+            enfileirar(sid)
+        else:
+            alterar_sugestao(sid, status="roteiro", modo="auto", erro="", roteiro_em=time.time())
+        return jsonify(_peca(sid))
+    if n < 1:
+        return erro("Os Stories usam os takes do carro. Grave e envie os takes antes (o roteiro de gravação está na aba Roteiros).")
+    enfileirar(sid)
     return jsonify(_peca(sid))
 
 
 @app.post("/api/sugestoes/<sid>/gravar")
 def sugestao_gravar(sid):
+    """Compatível: confirma o roteiro e espera os takes."""
+    s = _peca(sid)
+    if s["status"] in ("sugerido", "gravar"):
+        alterar_sugestao(sid, status="roteiro", roteiro_em=time.time())
+    avancar_pecas(s["projeto"])
+    return jsonify(_peca(sid))
+
+
+@app.post("/api/sugestoes/<sid>/modo")
+def sugestao_modo(sid):
+    """Escolhe quem edita: 'auto' (o Studio, quando os takes chegarem) ou 'editor' (você, no editor)."""
+    modo = (request.get_json(silent=True) or {}).get("modo")
+    if modo not in ("auto", "editor"):
+        return erro("Modo inválido.")
+    alterar_sugestao(sid, modo=modo)
+    avancar_pecas(_peca(sid)["projeto"])
+    return jsonify(_peca(sid))
+
+
+@app.post("/api/sugestoes/<sid>/editar")
+def sugestao_editar(sid):
+    """Você vai editar no editor: a peça fica 'editando' até finalizar o vídeo."""
     _peca(sid)
-    alterar_sugestao(sid, status="gravar")
+    alterar_sugestao(sid, status="editando", modo="editor", editando_em=time.time(), erro="")
+    return jsonify(_peca(sid))
+
+
+def anexar_video(sid, arquivo):
+    """Liga um vídeo já exportado (url /studio/renders/<id>/<arquivo>) à peça e a marca como pronta."""
+    s = _peca(sid)
+    partes = arquivo.strip("/").split("/")
+    jid, nome = (partes[-2], partes[-1]) if len(partes) >= 2 else ("", "")
+    alvo = RENDERS / secure_filename(jid) / secure_filename(nome)
+    if not alvo.exists():
+        raise ValueError("Não encontrei esse vídeo exportado.")
+    with trava:
+        cal = ler_json(CALENDARIO, [])
+        e = next((x for x in cal if x.get("sugestao") == sid), None)
+        if not e:
+            e = {"id": uid("e"), "sugestao": sid, "criado": time.time()}
+            cal.append(e)
+        e.update(data=s["data"], hora=s.get("hora", ""), tipo="Reels" if s.get("formato") == "reels" else "Stories", titulo=s["titulo"], projeto=s["projeto"],
+                 legenda=s.get("legenda", ""), status="planejado", arquivo=f"/studio/renders/{jid}/{nome}", carro=s.get("carro", ""))
+        gravar_json(CALENDARIO, cal)
+    alterar_sugestao(sid, status="pronto", etapa="", arquivo=f"/studio/renders/{jid}/{nome}", video=f"/studio/previa/{jid}/{nome}", produzido=time.time(), entrada=e["id"], erro="")
+
+
+@app.post("/api/sugestoes/<sid>/finalizar")
+def sugestao_finalizar(sid):
+    """Finaliza a peça com o vídeo que você editou: o enviado pelo editor ou, sem informar, o último exportado depois que você começou a editar."""
+    s = _peca(sid)
+    arquivo = (request.get_json(silent=True) or {}).get("arquivo")
+    if not arquivo:
+        desde = s.get("editando_em") or 0
+        achados = []
+        for pasta in RENDERS.iterdir():
+            for f in pasta.glob("*.mp4"):
+                if f.stat().st_mtime >= desde - 5 and pasta.name != sid:
+                    achados.append((f.stat().st_mtime, f"/studio/renders/{pasta.name}/{f.name}"))
+        if not achados:
+            return erro("Ainda não há vídeo exportado. Abra o editor, monte o vídeo e use Exportar MP4.")
+        arquivo = max(achados)[1]
+    try:
+        anexar_video(sid, arquivo)
+    except ValueError as e:
+        return erro(str(e))
     return jsonify(_peca(sid))
 
 
@@ -2905,22 +3015,33 @@ def sugestao_postada(sid):
 
 @app.post("/api/projetos/<pid>/peca")
 def criar_peca_do_carro(pid):
-    """Peça para hoje deste carro (oferta, curiosidade, vitrine, detalhes, movimento ou reels). `aprovar` já manda para a fila."""
+    """Conteúdo para hoje a partir de um carro (tela Carros e takes). tipo: reels (roteiro), dinamica, oferta, curiosidade, vitrine, detalhes, movimento.
+    modo: 'auto' (o Studio edita) ou 'editor' (você edita). Stories e dinâmicas exigem takes; o Reels começa pelo roteiro e espera os takes."""
     import datetime as _dt
     d = request.get_json(silent=True) or {}
     pasta_projeto(pid)
     tipo = d.get("tipo") or "auto"
+    modo = d.get("modo") if d.get("modo") in ("auto", "editor") else "auto"
     ficha = next((f for f in fichas_ativas() if f["id"] == pid), None) or abort(404)
+    n, _ = takes_prontos_do_carro(pid)
     if tipo == "auto":
-        tipo = "movimento" if ficha["takes"]["analisados"] >= 2 else "oferta"
+        tipo = "movimento" if n >= 2 else "oferta"
     if tipo not in TIPOS_SUGESTAO:
         return erro("Tipo de conteúdo desconhecido.")
-    s = nova_peca(pid, tipo, _dt.date.today().isoformat(), "", "Pedido por você", ficha=ficha)
+    if tipo != "reels" and n < 1:
+        return erro("Stories e dinâmicas usam os takes do carro. Gere o roteiro do Reels, grave e envie os takes primeiro.")
+    reels = tipo == "reels"
+    s = nova_peca(pid, tipo, _dt.date.today().isoformat(), "", "Pedido por você em Carros e takes", ficha=ficha, modo=modo, sub=d.get("sub", ""),
+                  status="roteiro" if reels else "sugerido", roteiro_em=time.time() if reels else None)
     with trava:
         gravar_json(SUGESTOES, ler_json(SUGESTOES, []) + [s])
-    if d.get("aprovar", True):
-        return aprovar_sugestao(s["id"])
-    return jsonify(s)
+    if reels:
+        avancar_pecas(pid)
+    elif modo == "editor":
+        alterar_sugestao(s["id"], status="editando", editando_em=time.time())
+    elif d.get("aprovar", True):
+        enfileirar(s["id"])
+    return jsonify(_peca(s["id"]))
 
 
 @app.post("/api/projetos/<pid>/story-automatico")
@@ -3189,6 +3310,10 @@ if __name__ == "__main__":
         if r.get("status") in ("na fila", "analisando"):
             fila_ia.put(lambda i=r["id"]: analisar_referencia(i))
     garantir_logo()
+    try:
+        avancar_pecas()
+    except Exception as e:  # noqa: BLE001
+        print('[esteira]', e)
     threading.Thread(target=_relogio_rotina, daemon=True).start()  # rotina diária automática
     threading.Thread(target=_relogio_topcrm, daemon=True).start()  # estoque sempre igual ao do TopCRM
     porta = int(os.environ.get("PORTA", "5000"))

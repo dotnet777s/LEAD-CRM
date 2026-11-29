@@ -1,0 +1,14 @@
+{% comment %}Quadro da esteira (atualiza sozinho enquanto há peças em andamento).{% endcomment %}
+<div id="esteira" {% if ocupado %}hx-get="{% url 'captacao:estudio_esteira_parcial' %}" hx-trigger="every 8s" hx-swap="outerHTML"{% endif %}>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <div class="est-cols">
+    {% for col in colunas %}
+    <section class="est-col">
+      <header><b>{{ col.nome }}</b><span class="badge">{{ col.pecas|length }}</span></header>
+      <div class="est-lista">{% for s in col.pecas %}{% include "captacao/_peca_card.html" with compacto=True %}
+        {% empty %}<small style="color:var(--faint)">Nada aqui.</small>{% endfor %}</div>
+    </section>
+    {% endfor %}
+  </div>
+  {% if postadas %}<h2 style="margin:22px 0 10px">Postados recentemente</h2><div class="sv-grid">{% for s in postadas %}{% include "captacao/_peca_card.html" with compacto=True %}{% endfor %}</div>{% endif %}
+</div>

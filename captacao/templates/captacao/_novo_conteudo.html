@@ -1,0 +1,19 @@
+{% comment %}Diálogo "Novo conteúdo" (Carros e takes). Espera v, tipo (reels|story|dinamica), prontos, bloqueado, erro.{% endcomment %}
+<form hx-post="{% url 'captacao:estudio_novo' v.pk tipo %}" hx-target="#dlg-box" class="cfg" style="min-width:min(92vw,440px)">{% csrf_token %}
+  <h2 style="margin:0 0 4px">{% if tipo == 'reels' %}Roteiro para Reels{% elif tipo == 'dinamica' %}Dinâmica de Story{% else %}Story{% endif %}</h2>
+  <p style="margin:0 0 12px;color:var(--mu)">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }} · {{ prontos }} take{{ prontos|pluralize }} pronto{{ prontos|pluralize }}</p>
+  {% if erro %}<p class="err">⚠ {{ erro }}</p>{% endif %}
+  {% if bloqueado %}
+    <p class="err">Stories e dinâmicas usam os takes do carro, e este carro ainda não tem. Comece pelo <b>roteiro do Reels</b>: imprima, grave e envie os takes.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Fechar</button>
+      <a class="btn" href="{% url 'captacao:estudio_carro' v.pk %}">Ir para o carro</a></div>
+  {% else %}
+    {% if tipo == 'story' %}<label class="l">Qual Story?</label><select name="story">{% for k, nome in tipos_story %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select>{% endif %}
+    {% if tipo == 'dinamica' %}<label class="l">Qual dinâmica?</label><select name="sub">{% for k, nome in subs %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select>{% endif %}
+    {% if tipo == 'reels' %}<p style="margin:0 0 8px;color:var(--tx2)">O Studio monta o roteiro de gravação (gancho, planos e falas). Depois você grava e envia os takes: o Reels espera na esteira.</p>{% endif %}
+    <label class="l">Quem edita o vídeo?</label>
+    <label class="chk"><input type="radio" name="modo" value="auto" checked> <span><b>O Studio edita</b> {% if tipo == 'reels' %}— assim que os takes chegarem{% else %}— já entra na fila{% endif %}</span></label>
+    <label class="chk"><input type="radio" name="modo" value="editor"> <span><b>Eu edito no editor</b> — e depois finalizo o vídeo direto</span></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Cancelar</button><button class="btn">Criar na esteira</button></div>
+  {% endif %}
+</form>
