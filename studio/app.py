@@ -919,6 +919,8 @@ def gerar_roteiro(pid, corpo):
 # ================================================================ narração
 
 def salvar_wav(pid, wav):
+    import locucao
+    wav = locucao.tratar(wav)  # tratamento de rádio: presença, compressão e volume padrão
     nome = f"narracao/{uid('n')}.wav"
     (pasta_projeto(pid) / nome).write_bytes(wav)
     return {"url": nome, "dur": round(midia.duracao_wav(wav), 3)}
@@ -930,26 +932,15 @@ def narrar(pid):
     return jsonify(narrar_linhas(pid, d.get("linhas", []), d.get("voz"), d.get("estilo")))
 
 
-def narrar_linhas(pid, linhas, voz=None, estilo=None):
+def narrar_linhas(pid, linhas, voz=None, estilo=None, estilo_voz="vinheta"):
+    """Locução humanizada: cada fala recebe uma direção de interpretação conforme o papel (abertura, corpo, preço, chamada final)."""
+    import locucao
     linhas = [str(x or "").replace("*", "").strip() for x in linhas]  # *destaques* só valem na tela
-    voz = voz or "Puck"
-    estilo = estilo or "animado, confiante, ritmo acelerado, vendedor de carros jovem, português do Brasil"
     validas = [(i, l) for i, l in enumerate(linhas) if l]
     saida = [None] * len(linhas)
-    if not validas:
-        return saida
-    if len(validas) == 1:
-        saida[validas[0][0]] = salvar_wav(pid, ia.narrar(validas[0][1], voz, estilo))
-        return saida
-    # Uma única chamada (economiza cota grátis) e depois divide pelas pausas.
-    texto = "\n\n".join(l for _, l in validas)
-    wav = ia.narrar(texto, voz, estilo + ". Faça uma pausa clara de meio segundo entre cada frase.")
-    partes = midia.dividir_por_silencio(wav, [len(l) + 4 for _, l in validas])
-    if partes is None:
-        print("[narrar] não achei as pausas; gerando frase por frase")
-        partes = [ia.narrar(l, voz, estilo) for _, l in validas]
-    for (i, _), p in zip(validas, partes):
-        saida[i] = salvar_wav(pid, p)
+    for k, (i, l) in enumerate(validas):
+        v, direcao = locucao.direcao(estilo_voz, locucao.papel_da_fala(l, k, len(validas)), estilo or "")
+        saida[i] = salvar_wav(pid, ia.narrar(l, voz or v, direcao))
     return saida
 
 
@@ -1368,6 +1359,7 @@ def render_finalizar(jid):
         wav = r.pasta / "audio.wav"
         audio.save(wav)
     nome = secure_filename(request.form.get("nome") or "reels") or "reels"
+    gravar_json(r.pasta / "meta.json", {"projeto": request.form.get("projeto", "")})
     try:
         final = r.finalizar(wav)
     except Exception as e:  # noqa: BLE001
@@ -2746,9 +2738,15 @@ def produzir_sugestao(sid):
         cenas = cenas_da_sugestao(s, marca)
         pasta = RENDERS / sid
         pasta.mkdir(parents=True, exist_ok=True)
-        musicas = midias(s["projeto"]).get("musicas") or []
-        musica = next((pasta_projeto(s["projeto"]) / m["arquivo"] for m in musicas if m.get("arquivo") and (pasta_projeto(s["projeto"]) / m["arquivo"]).exists()), None)
-        dur = produtor.produzir(cenas, pasta / "story.mp4", marca, musica=musica, progresso=lambda t: alterar_sugestao(sid, etapa=t), logo=logo_da_marca())
+        musica_item, escolher, rec = usar_audio(s["tipo"])
+        mudo = pasta / f"mudo_{uid()}.mp4"
+        dur = produtor.produzir(cenas, mudo, marca, progresso=lambda t: alterar_sugestao(sid, etapa=t), logo=logo_da_marca())
+        alterar_sugestao(sid, etapa="misturando o áudio")
+        efs = ed.plano_de_efeitos([dict(c, id=f"c{k}") for k, c in enumerate(cenas)], escolher)
+        produtor.mixar_audio(mudo, pasta / "story.mp4", dur, [], (BIB.caminho(musica_item["id"]), 0.5, False) if musica_item else None,
+                             [(BIB.caminho(x["id"]), x["t"], x["vol"]) for x in efs if BIB.caminho(x["id"])])
+        mudo.unlink(missing_ok=True)
+        lembrar_audio(rec, musica_item)
         arquivo = f"/studio/renders/{sid}/story.mp4"
         with trava:
             cal = ler_json(CALENDARIO, [])
@@ -2912,6 +2910,20 @@ def aprovar_sugestao(sid):
     return jsonify(_peca(sid))
 
 
+@app.post("/api/esteira/limpar")
+def limpar_esteira():
+    """Tira da esteira tudo que está em andamento (roteiro, takes prontos, edição, fila, erro). Vídeos prontos e postados ficam."""
+    n = 0
+    with trava:
+        lst = ler_json(SUGESTOES, [])
+        for x in lst:
+            if x.get("status") in ("roteiro", "gravar", "takes_prontos", "editando", "na fila", "produzindo", "erro"):
+                x["status"] = "descartado"
+                n += 1
+        gravar_json(SUGESTOES, lst)
+    return jsonify(removidas=n)
+
+
 @app.post("/api/sugestoes/<sid>/gravar")
 def sugestao_gravar(sid):
     """Compatível: confirma o roteiro e espera os takes."""
@@ -2970,8 +2982,10 @@ def sugestao_finalizar(sid):
         desde = s.get("editando_em") or 0
         achados = []
         for pasta in RENDERS.iterdir():
+            if ler_json(pasta / "meta.json", {}).get("projeto") != s["projeto"]:
+                continue  # só vídeos exportados no editor a partir deste carro
             for f in pasta.glob("*.mp4"):
-                if f.stat().st_mtime >= desde - 5 and pasta.name != sid:
+                if f.stat().st_mtime >= desde - 5:
                     achados.append((f.stat().st_mtime, f"/studio/renders/{pasta.name}/{f.name}"))
         if not achados:
             return erro("Ainda não há vídeo exportado. Abra o editor, monte o vídeo e use Exportar MP4.")
@@ -3143,7 +3157,7 @@ def exigir_login():
     tk = request.headers.get("X-Studio-Token", "")  # o CRM fala com o Studio de servidor para servidor
     if tk and os.environ.get("STUDIO_TOKEN") and hmac.compare_digest(tk, os.environ["STUDIO_TOKEN"]):
         return None
-    if request.path.startswith(("/api/", "/media/", "/renders/", "/previa/", "/refmedia/", "/marca/")):
+    if request.path.startswith(("/api/", "/media/", "/renders/", "/previa/", "/biblioteca/", "/refmedia/", "/marca/")):
         return jsonify(erro="Sessão expirada: entre de novo pelo CRM."), 401
     from flask import redirect
     return redirect(os.environ.get("CRM_LOGIN_URL", "/ir-studio/"))
@@ -3283,6 +3297,300 @@ def saude():
                    alerta_disco=uso.free < 5 * 1024 ** 3)
 
 
+
+# ================================================================ Biblioteca de áudio, locução e Editor fácil
+
+import biblioteca as bib  # noqa: E402
+import edicao as ed  # noqa: E402
+import locucao  # noqa: E402
+
+BIB = bib.Biblioteca(DADOS / "biblioteca")
+EDICOES = DADOS / "edicoes"
+EDICOES.mkdir(exist_ok=True)
+AUDIO_REC = DADOS / "audio_recentes.json"
+TIPOS_EDICAO = ("reels", "oferta", "curiosidade", "vitrine", "detalhes", "movimento", "dinamica")
+
+
+def preparar_biblioteca():
+    """Primeira execução: gera o pacote de músicas e efeitos (~30 s) em segundo plano."""
+    try:
+        if len(BIB.itens()) < 50:
+            n = BIB.gerar_pacote()
+            print(f"[biblioteca] {n} itens criados")
+    except Exception as e:  # noqa: BLE001
+        print("[biblioteca] falhou:", e)
+
+
+@app.get("/api/biblioteca")
+def listar_biblioteca():
+    return jsonify(BIB.itens())
+
+
+@app.get("/biblioteca/<path:arquivo>")
+def arquivo_biblioteca(arquivo):
+    return send_from_directory(BIB.pasta, arquivo, conditional=True)
+
+
+@app.post("/api/biblioteca/<tipo>")
+def enviar_biblioteca(tipo):
+    """Adiciona música ou efeito seu (MP3/WAV/M4A). Use só material que você tem direito de usar."""
+    if tipo not in ("musica", "efeito"):
+        return erro("Tipo inválido.")
+    f = request.files.get("arquivo")
+    if not f:
+        return erro("Escolha um arquivo de áudio.")
+    try:
+        return jsonify(BIB.adicionar(tipo, f.read(), f.filename or "audio.mp3", request.form.get("nome", ""), request.form.get("categoria", "")))
+    except Exception as e:  # noqa: BLE001
+        return erro(f"Não consegui ler esse áudio: {str(e)[-120:]}")
+
+
+@app.delete("/api/biblioteca/<ident>")
+def apagar_da_biblioteca(ident):
+    return jsonify(ok=True) if BIB.remover(ident) else erro("Só dá para apagar o que você enviou.", 404)
+
+
+def usar_audio(tipo_peca, n_efeitos=None):
+    """Música e efeitos da biblioteca para um vídeo, revezando para não repetir os usados há pouco. Devolve (musica_item, escolher)."""
+    itens = BIB.itens()
+    rec = ler_json(AUDIO_REC, {"musicas": [], "efeitos": []})
+    musica = bib.escolher_musica(itens, tipo_peca, rec["musicas"])
+
+    def escolher(categorias, n):
+        achados = bib.escolher_efeitos(itens, n, categorias, rec["efeitos"])
+        rec["efeitos"] = (rec["efeitos"] + [e["id"] for e in achados])[-40:]
+        return achados
+    return musica, escolher, rec
+
+
+def lembrar_audio(rec, musica):
+    if musica:
+        rec["musicas"] = (rec["musicas"] + [musica["id"]])[-12:]
+    gravar_json(AUDIO_REC, rec)
+
+
+def arquivo_edicao(eid):
+    return EDICOES / f"{secure_filename(eid)}.json"
+
+
+def ler_edicao(eid):
+    return ler_json(arquivo_edicao(eid), None) or abort(404)
+
+
+def gravar_edicao(e):
+    e["atualizado"] = time.time()
+    gravar_json(arquivo_edicao(e["id"]), e)
+
+
+def midias_da_edicao(pid):
+    pasta = pasta_projeto(pid)
+    takes = [{"id": t["id"], "arquivo": t["proxy"], "dur": t.get("dur"), "thumb": f"/studio/media/{pid}/{t['thumb']}" if t.get("thumb") else "",
+              "rotulo": cont.CATEGORIAS.get(cont.categoria_take(t), "") or "Take"} for t in midias(pid)["takes"]
+             if t.get("proxy") and (pasta / t["proxy"]).exists() and t.get("status") in ("pronto", "analisado")]
+    fotos = [{"id": f["id"], "arquivo": f["arquivo"], "thumb": f"/studio/media/{pid}/{f['mini']}"} for f in fotos_de(pid) if (pasta / f["arquivo"]).exists()]
+    return takes, fotos
+
+
+@app.post("/api/edicoes")
+def criar_edicao():
+    """Começa uma edição: o Studio monta o rascunho (cenas, falas e música sugerida) e você ajusta no editor fácil."""
+    d = request.get_json(silent=True) or {}
+    pid, tipo = d.get("pid"), d.get("tipo") or "reels"
+    if tipo not in TIPOS_EDICAO:
+        return erro("Tipo de edição desconhecido.")
+    pasta = pasta_projeto(pid)
+    carro, fotos, takes, extras = dados_do_carro(pid)
+    marca = ler_json(MARCA, {})
+    try:
+        cenas = cont.construir_cenas(tipo, carro, marca, fotos, takes, extras, d.get("sub", ""))
+    except ValueError as e:
+        return erro(str(e))
+    musica, _, _ = usar_audio(tipo)
+    e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": d.get("peca"), "criado": time.time(), "status": "rascunho", "etapa": "",
+         "titulo": f"{cont.TITULO_TIPO.get(tipo, tipo)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
+         "voz": {"ligada": False, "estilo": "vinheta", "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
+         "efeitos_auto": True}
+    gravar_edicao(e)
+    return jsonify(e)
+
+
+@app.get("/api/edicoes")
+def listar_edicoes():
+    pid = request.args.get("pid")
+    itens = [ler_json(f, {}) for f in sorted(EDICOES.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:60]]
+    return jsonify([{k: x.get(k) for k in ("id", "projeto", "tipo", "titulo", "status", "peca", "atualizado")} for x in itens if x and (not pid or x.get("projeto") == pid)])
+
+
+@app.get("/api/edicoes/<eid>")
+def obter_edicao(eid):
+    e = ler_edicao(eid)
+    takes, fotos = midias_da_edicao(e["projeto"])
+    return jsonify({**e, "disponiveis": {"takes": takes, "fotos": fotos}, "vozes": {k: v["nome"] for k, v in locucao.VOZES.items()},
+                    "carro": ler_json(pasta_projeto(e["projeto"]) / "projeto.json", {}).get("carro") or {}})
+
+
+@app.put("/api/edicoes/<eid>")
+def salvar_edicao(eid):
+    e = ler_edicao(eid)
+    d = request.get_json(silent=True) or {}
+    pasta = pasta_projeto(e["projeto"])
+    if "cenas" in d:
+        cenas = []
+        for i, c in enumerate(d["cenas"][:30]):
+            rel = str(c.get("arquivo") or "")
+            alvo = (pasta / rel).resolve()
+            if pasta.resolve() not in alvo.parents or not alvo.exists():
+                return erro(f"A cena {i + 1} aponta para um arquivo que não existe.")
+            cenas.append({"id": str(c.get("id") or uid("c")), "tipo": "take" if c.get("tipo") == "take" else "foto", "arquivo": rel, "ini": max(0.0, float(c.get("ini") or 0)),
+                          "dur": min(max(float(c.get("dur") or 3), 0.8), 20.0), "titulo": str(c.get("titulo") or "")[:80], "destaque": str(c.get("destaque") or "")[:80],
+                          "detalhe": str(c.get("detalhe") or "")[:140], "fala": str(c.get("fala") or "")[:300], "efeito": str(c.get("efeito") or "")})
+        if not cenas:
+            return erro("O vídeo precisa de ao menos uma cena.")
+        e["cenas"] = cenas
+    for k in ("titulo", "efeitos_auto"):
+        if k in d:
+            e[k] = d[k]
+    if "musica" in d:
+        m = d["musica"]
+        e["musica"] = {"id": str(m["id"]), "volume": min(max(float(m.get("volume", 0.4)), 0.0), 1.0), "duck": bool(m.get("duck", True))} if m and BIB.caminho(str(m.get("id"))) else None
+    if "voz" in d:
+        v = d["voz"]
+        e["voz"] = {**e["voz"], "ligada": bool(v.get("ligada")), "estilo": v.get("estilo") if v.get("estilo") in locucao.VOZES else e["voz"]["estilo"]}
+    gravar_edicao(e)
+    return jsonify(e)
+
+
+@app.delete("/api/edicoes/<eid>")
+def apagar_edicao(eid):
+    arquivo_edicao(eid).unlink(missing_ok=True)
+    return jsonify(ok=True)
+
+
+def narrar_edicao_job(eid, ids):
+    """Roda em segundo plano: grava a voz das falas e guarda o andamento na própria edição.
+    Cada fala é uma chamada, com a interpretação do seu papel (energia na abertura, peso no preço, firmeza no final). A voz da IA grátis é lenta e limitada:
+    por isso roda aqui, com andamento visível, e falhas aparecem como aviso (o vídeo ainda pode sair sem locução)."""
+    from concurrent.futures import ThreadPoolExecutor
+    e = ler_edicao(eid)
+    falantes = [c for c in e["cenas"] if c.get("fala", "").strip()]
+    papel = {c["id"]: locucao.papel_da_fala(c["fala"], k, len(falantes)) for k, c in enumerate(falantes)}
+    alvo = [c for c in falantes if not ids or c["id"] in ids]
+    estilo = e["voz"]["estilo"]
+    grupos = {}
+    for c in alvo:  # uma chamada por fala (as chamadas com várias falas juntas travavam a voz da IA)
+        grupos[(papel[c["id"]], c["id"])] = [c]
+    estado = {"feitas": 0, "erro": ""}
+
+    def guardar(c, wav):
+        r = salvar_wav(e["projeto"], wav)
+        with trava:
+            atual = ler_edicao(eid)
+            atual["voz"]["arquivos"][c["id"]] = {**r, "texto": c["fala"]}
+            estado["feitas"] += 1
+            atual["voz"].update(status="gravando", feitas=estado["feitas"])
+            gravar_edicao(atual)
+
+    def grupo(item):
+        (pap, _), cenas = item
+        try:
+            voz, direcao = locucao.direcao(estilo, pap)
+            textos = [c["fala"].replace("*", "") for c in cenas]
+            if len(cenas) == 1:
+                guardar(cenas[0], ia.narrar(textos[0], voz, direcao))
+                return
+            wav = ia.narrar((NL * 2).join(textos), voz, direcao + ". Faça uma pausa clara de meio segundo entre cada frase.")
+            partes = midia.dividir_por_silencio(wav, [len(t) + 4 for t in textos])
+            if partes is None:  # não achou as pausas: frase por frase
+                partes = [ia.narrar(t, voz, direcao) for t in textos]
+            for c, parte in zip(cenas, partes):
+                guardar(c, parte)
+        except Exception as ex:  # noqa: BLE001
+            estado["erro"] = estado["erro"] or str(ex)[-200:]
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(grupo, grupos.items()))
+    with trava:
+        atual = ler_edicao(eid)
+        ok = estado["feitas"] == len(alvo)
+        atual["voz"].update(status="pronta" if ok else "erro", feitas=estado["feitas"], erro="" if ok else (estado["erro"] or "Falhou ao gravar a voz."))
+        atual["voz"]["ligada"] = atual["voz"]["ligada"] or estado["feitas"] > 0
+        gravar_edicao(atual)
+
+
+@app.post("/api/edicoes/<eid>/narrar")
+def narrar_edicao(eid):
+    """Começa a gravar a voz das falas (todas, ou só as cenas pedidas) em segundo plano; acompanhe pelo estado. A voz nova entra no vídeo."""
+    e = ler_edicao(eid)
+    ids = (request.get_json(silent=True) or {}).get("cenas")
+    alvo = [c for c in e["cenas"] if c.get("fala", "").strip() and (not ids or c["id"] in ids)]
+    if not alvo:
+        return erro("Nenhuma fala para gravar. Escreva o texto da fala nas cenas.")
+    if e["voz"].get("status") == "gravando":
+        return jsonify(e["voz"])
+    e["voz"].update(status="gravando", feitas=0, total=len(alvo), erro="")
+    gravar_edicao(e)
+    fila_ia.put(lambda: narrar_edicao_job(eid, ids))
+    return jsonify(e["voz"])
+
+
+def renderizar_edicao(eid):
+    """Roda na fila: cenas + falas nas durações certas + música com ducking + efeitos variados."""
+    e = ler_edicao(eid)
+    try:
+        e.update(status="renderizando", etapa="preparando", erro="")
+        gravar_edicao(e)
+        pid, pasta, marca = e["projeto"], pasta_projeto(e["projeto"]), ler_json(MARCA, {})
+        vozes = {cid: v["dur"] for cid, v in (e["voz"]["arquivos"] if e["voz"]["ligada"] else {}).items() if any(c["id"] == cid and c.get("fala", "").strip() for c in e["cenas"])}
+        cenas = ed.ajustar_duracoes(e["cenas"], vozes)
+        reais = [{**c, "arquivo": pasta / c["arquivo"]} for c in cenas]
+        inicios_s, total = ed.inicios(cenas)
+        saida = RENDERS / e["id"]
+        saida.mkdir(parents=True, exist_ok=True)
+        mudo = saida / f"mudo_{uid()}.mp4"
+        produtor.produzir(reais, mudo, marca, progresso=lambda t: gravar_edicao({**ler_edicao(eid), "etapa": t}), logo=logo_da_marca())
+        gravar_edicao({**ler_edicao(eid), "etapa": "misturando o áudio"})
+        musica_item, escolher, rec = usar_audio(e["tipo"])
+        efs = ed.plano_de_efeitos(cenas, escolher) if e.get("efeitos_auto", True) else [
+            {"id": c["efeito"], "t": max(inicios_s[k] - 0.05, 0), "vol": 0.6} for k, c in enumerate(cenas) if c.get("efeito") and c["efeito"] != "nenhum"]
+        m = e.get("musica")
+        musica_arq = (BIB.caminho(m["id"]), m["volume"], m["duck"]) if m and BIB.caminho(m["id"]) else None
+        narr = [(pasta / e["voz"]["arquivos"][c["id"]]["url"], inicios_s[k] + 0.1) for k, c in enumerate(cenas) if c["id"] in vozes]
+        efeitos = [(BIB.caminho(x["id"]), x["t"], x["vol"]) for x in efs if BIB.caminho(x["id"])]
+        produtor.mixar_audio(mudo, saida / "video.mp4", total, narr, musica_arq, efeitos)
+        mudo.unlink(missing_ok=True)
+        produtor.rodar(["-ss", "1", "-i", str(saida / "video.mp4"), "-frames:v", "1", "-vf", "scale=360:-2", str(saida / "video.jpg")])
+        lembrar_audio(rec, musica_item if not m else next((i for i in BIB.itens() if i["id"] == m["id"]), None))
+        e = ler_edicao(eid)
+        e.update(status="pronto", etapa="", saida={"arquivo": f"/studio/renders/{e['id']}/video.mp4", "video": f"/studio/previa/{e['id']}/video.mp4", "previa": f"/studio/previa/{e['id']}/video.jpg",
+                                                     "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq)})
+        gravar_edicao(e)
+        if e.get("peca"):
+            try:
+                anexar_video(e["peca"], e["saida"]["arquivo"])
+            except Exception as ex:  # noqa: BLE001
+                print("[edicao] peça:", ex)
+    except Exception as ex:  # noqa: BLE001
+        e = ler_edicao(eid)
+        e.update(status="erro", etapa="", erro=str(ex)[-250:])
+        gravar_edicao(e)
+
+
+@app.post("/api/edicoes/<eid>/renderizar")
+def rota_renderizar_edicao(eid):
+    e = ler_edicao(eid)
+    if e["status"] in ("na fila", "renderizando"):
+        return jsonify(e)
+    e.update(status="na fila", etapa="aguardando a vez na fila", erro="")
+    gravar_edicao(e)
+    fila.put(lambda: renderizar_edicao(eid))
+    return jsonify(e)
+
+
+@app.get("/api/edicoes/<eid>/estado")
+def estado_edicao(eid):
+    e = ler_edicao(eid)
+    return jsonify({k: e.get(k) for k in ("status", "etapa", "erro", "saida", "voz")})
+
+
 # O Studio mora em /studio (o CRM fica na raiz do domínio)
 from werkzeug.exceptions import NotFound  # noqa: E402
 from werkzeug.middleware.dispatcher import DispatcherMiddleware  # noqa: E402
@@ -3309,6 +3617,7 @@ if __name__ == "__main__":
     for r in ler_json(REFS / "refs.json", []):  # referências que estavam na fila de estudo
         if r.get("status") in ("na fila", "analisando"):
             fila_ia.put(lambda i=r["id"]: analisar_referencia(i))
+    threading.Thread(target=preparar_biblioteca, daemon=True).start()
     garantir_logo()
     try:
         avancar_pecas()

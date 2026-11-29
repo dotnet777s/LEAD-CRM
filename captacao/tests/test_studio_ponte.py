@@ -135,8 +135,14 @@ class EstudioNoCrmTests(TestCase):
         r = self.client.post("/conteudo/planejar/", {"voltar": "https://mal.com"})
         self.assertEqual(r["Location"], "/conteudo/")
 
-    def test_editor_embute_o_studio(self):
-        self.assertContains(self.client.get(f"/estudio/editor/?carro={self.v.pk}"), f"embed=editor&amp;carro={self.v.pk}")
+    def test_editor_avancado_embute_o_studio(self):
+        self.assertContains(self.client.get(f"/estudio/avancado/?carro={self.v.pk}"), f"embed=editor&amp;carro={self.v.pk}")
+
+    def test_editor_comeca_pela_escolha_do_carro_e_do_tipo(self):
+        r = self.client.get("/estudio/editor/")
+        self.assertContains(r, "Que vídeo você quer fazer?")
+        self.assertContains(r, "Chevrolet Tracker 2024")
+        self.assertNotContains(r, "iframe")
 
     def test_sem_login_vai_para_entrar(self):
         self.client.logout()
@@ -226,3 +232,70 @@ class EsteiraNoCrmTests(TestCase):
     def test_carros_com_botoes_de_conteudo(self):
         r = self.client.get("/estudio/carros/")
         self.assertEqual(r.status_code, 200)
+
+
+@override_settings(STUDIO_TOKEN="seg", STUDIO_URL="/studio/")
+class EditorFacilTests(TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.client.force_login(get_user_model().objects.create_user("duda", password="x"))
+        self.v = Veiculo.objects.create(rid="3", marca="CHEVROLET", modelo="TRACKER", ano_modelo=2024, sincronizado_em=timezone.now())
+        self.chamadas = []
+        self.edicao = {"id": "ed1", "projeto": "p1", "tipo": "reels", "peca": None, "titulo": "Reels: Tracker", "status": "rascunho",
+                       "cenas": [{"id": "c1", "tipo": "take", "arquivo": "takes/t1.mp4", "ini": 0, "dur": 2, "titulo": "Tracker", "destaque": "", "detalhe": "", "fala": "Olá", "efeito": ""}],
+                       "voz": {"ligada": False, "estilo": "vinheta", "arquivos": {}}, "musica": {"id": "m_pop", "volume": 0.4, "duck": True}, "efeitos_auto": True,
+                       "disponiveis": {"takes": [{"id": "t1", "arquivo": "takes/t1.mp4", "dur": 2, "thumb": "", "rotulo": "Por fora"}], "fotos": []}, "vozes": {"vinheta": "Vinheta de venda"}}
+
+        def falso(metodo, caminho, **kw):
+            self.chamadas.append((metodo, caminho, kw.get("json")))
+            if caminho.startswith("/api/por-crm/"):
+                return {"pid": "p1", "takes": [], "stories": []}
+            if caminho == "/api/edicoes" and metodo == "POST":
+                return self.edicao
+            if caminho.startswith("/api/edicoes?"):
+                return []
+            if caminho == "/api/edicoes":
+                return [{"id": "ed1", "titulo": "Reels: Tracker", "status": "rascunho", "projeto": "p1", "tipo": "reels", "peca": None}]
+            if caminho == "/api/biblioteca":
+                return [{"id": "m_pop", "tipo": "musica", "nome": "Pop animado", "categoria": "alegre", "bpm": 118, "arquivo": "musicas/pop.mp3", "origem": "pacote"}]
+            if caminho == "/api/estoque":
+                return [{"id": "p1", "etapa": "gravar", "estoque": {"status": "disponivel"}, "topcrm": {"id": self.v.pk}, "carro": {"marca": "CHEVROLET", "modelo": "TRACKER", "ano": "2024"},
+                         "takes": {"total": 4, "trabalhando": 0}, "dias_no_estoque": 3, "thumb": "", "fotos": 5}]
+            if caminho.startswith("/api/edicoes/"):
+                return self.edicao if metodo != "POST" else {"ok": True}
+            return {}
+        p = mock.patch("captacao.studio_cliente.chamar", side_effect=falso)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_escolhendo_carro_e_tipo_cria_a_edicao_e_abre_o_editor_facil(self):
+        r = self.client.get(f"/estudio/editor/?carro={self.v.pk}&tipo=reels")
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/estudio/editor/ed1/")
+        self.assertIn(("POST", "/api/edicoes", {"pid": "p1", "tipo": "reels", "peca": None, "sub": ""}), self.chamadas)
+
+    def test_vindo_da_esteira_marca_a_peca_como_em_edicao(self):
+        self.client.get(f"/estudio/editor/?carro={self.v.pk}&peca=s9")
+        self.assertIn(("POST", "/api/sugestoes/s9/editar", {}), self.chamadas)
+
+    def test_pagina_do_editor_traz_os_dados_e_a_biblioteca(self):
+        r = self.client.get("/estudio/editor/ed1/")
+        self.assertContains(r, 'id="ed-dados"')
+        self.assertContains(r, "Pop animado")
+        self.assertContains(r, 'data-api="/estudio/edicao/ed1/api/"')
+        self.assertContains(r, "editor_facil.js")
+
+    def test_api_do_editor_repassa_ao_studio(self):
+        import json as _j
+        self.client.put("/estudio/edicao/ed1/api/dados/", _j.dumps({"titulo": "x"}), content_type="application/json")
+        self.client.post("/estudio/edicao/ed1/api/narrar/", _j.dumps({"cenas": ["c1"]}), content_type="application/json")
+        self.client.post("/estudio/edicao/ed1/api/renderizar/", "{}", content_type="application/json")
+        self.assertEqual(self.client.get("/estudio/edicao/ed1/api/estado/").status_code, 200)
+        self.assertEqual(self.client.get("/estudio/edicao/ed1/api/inventada/").status_code, 404)
+        chamadas = [(m, c) for m, c, _ in self.chamadas]
+        for esperado in (("PUT", "/api/edicoes/ed1"), ("POST", "/api/edicoes/ed1/narrar"), ("POST", "/api/edicoes/ed1/renderizar")):
+            self.assertIn(esperado, chamadas)
+
+    def test_limpar_esteira(self):
+        self.client.post("/estudio/esteira/limpar/")
+        self.assertIn(("POST", "/api/esteira/limpar", {}), self.chamadas)

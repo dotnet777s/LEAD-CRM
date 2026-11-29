@@ -1,0 +1,126 @@
+"""Editor fácil: uma edição é uma lista de cenas (takes/fotos com texto), falas, música e efeitos, que o produtor renderiza.
+
+Funções puras: transformam o rascunho do motor de conteúdo em cenas editáveis e calculam tempos/efeitos para a renderização.
+"""
+import re
+
+import conteudo as cont
+
+UNIDADES = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "catorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]
+DEZENAS = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]
+CENTENAS = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"]
+
+
+def _ate_999(n):
+    if n == 0:
+        return ""
+    if n == 100:
+        return "cem"
+    c, r = divmod(n, 100)
+    partes = [CENTENAS[c]] if c else []
+    if r < 20:
+        if r:
+            partes.append(UNIDADES[r])
+    else:
+        d, u = divmod(r, 10)
+        partes.append(DEZENAS[d] + (f" e {UNIDADES[u]}" if u else ""))
+    return " e ".join(p for p in partes if p)
+
+
+def valor_por_extenso(texto):
+    """'R$ 91.990' → 'noventa e um mil novecentos e noventa reais' (a voz lê melhor por extenso)."""
+    n = int(re.sub(r"\D", "", str(texto or "")) or 0)
+    if not n:
+        return ""
+    mil, resto = divmod(n, 1000)
+    partes = []
+    if mil:
+        partes.append("mil" if mil == 1 else f"{_ate_999(mil)} mil")
+    if resto:
+        partes.append(_ate_999(resto))
+    sep = " e " if (resto < 100 or resto % 100 == 0) else " "
+    return sep.join(partes) + " reais"
+
+
+def fala_da_cena(cena, carro, marca, i, total):
+    """Rascunho da fala de uma cena (a pessoa corrige à vontade). Só dados reais do carro."""
+    mod, ano = cont.bonito(carro.get("modelo")), carro.get("ano") or ""
+    titulo, destaque, detalhe = cena.get("titulo") or "", cena.get("destaque") or "", cena.get("detalhe") or ""
+    if "R$" in destaque:
+        return f"Esse {mod} sai por {valor_por_extenso(destaque)}."
+    if destaque.lower().startswith("chama") or (destaque and i == total - 1):
+        return (marca.get("cta") or "Chama no WhatsApp da TopCar") + "!"
+    if i == 0 and (titulo or detalhe):
+        km = cont.km_txt(carro)
+        return f"Olha esse {mod} {ano}" + (f", {cont.bonito(carro.get('cambio')).lower()}" if carro.get("cambio") else "") + (f", só {km} rodados" if km else "") + "."
+    if titulo == "Equipado" and detalhe:
+        return "Vem equipado: " + detalhe.replace(" · ", ", ") + "."
+    if titulo == "Você sabia?":
+        return f"Você sabia? O {mod} {ano} tem muita coisa boa."
+    if destaque and detalhe:
+        return f"{destaque}. {detalhe}"
+    if destaque:
+        return destaque + "."
+    if titulo in ("Por fora", "Tecnologia", "Por dentro", "Conforto", "Espaço", "Motor", "Traseira", "Detalhe"):
+        return {"Por fora": "Por fora, impecável.", "Tecnologia": "Tecnologia de sobra.", "Por dentro": "Por dentro, muito bem cuidado.", "Conforto": "Conforto de sobra.",
+                "Espaço": "E tem espaço de sobra.", "Motor": "Motor pronto pra rodar.", "Traseira": "Olha a traseira.", "Detalhe": "Cada detalhe conta."}[titulo]
+    return ""
+
+
+def para_cenas_editaveis(cenas, pasta, carro, marca):
+    """Cenas do motor (com caminhos absolutos) → cenas editáveis (caminhos relativos ao projeto, com id e fala)."""
+    saida = []
+    for i, c in enumerate(cenas):
+        arq = c["arquivo"]
+        try:
+            rel = str(arq.relative_to(pasta)).replace("\\", "/")
+        except ValueError:
+            rel = str(arq)
+        item = {"id": f"c{i + 1}", "tipo": c["tipo"], "arquivo": rel, "ini": round(float(c.get("ini") or 0), 2), "dur": round(float(c.get("dur") or 3), 2),
+                "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""), "efeito": ""}
+        item["fala"] = fala_da_cena(item, carro, marca, i, len(cenas))
+        saida.append(item)
+    return saida
+
+
+def ajustar_duracoes(cenas, vozes):
+    """A cena nunca é mais curta que a fala dela (+ respiro). `vozes`: {cena_id: dur_da_fala}. Devolve cópia com as durações finais."""
+    out = []
+    for c in cenas:
+        c = dict(c)
+        v = vozes.get(c["id"])
+        if v:
+            c["dur"] = round(max(float(c["dur"]), v + 0.3), 2)
+        out.append(c)
+    return out
+
+
+def inicios(cenas):
+    t, r = 0.0, []
+    for c in cenas:
+        r.append(round(t, 3))
+        t += float(c["dur"])
+    return r, round(t, 3)
+
+
+def plano_de_efeitos(cenas, escolher):
+    """Um efeito por virada de cena, variados: transição entre cenas, som de preço na cena do valor, ding no final.
+    `escolher(categorias, n)` devolve n itens de biblioteca diferentes. Respeita o efeito escolhido em cada cena ('nenhum' desliga)."""
+    ini, total = inicios(cenas)
+    efs = []
+    transicoes = escolher(("Transição",), max(len(cenas), 1))
+    for k, c in enumerate(cenas):
+        if c.get("efeito") == "nenhum":
+            continue
+        if c.get("efeito"):
+            efs.append({"id": c["efeito"], "t": max(ini[k] - 0.05, 0), "vol": 0.6})
+            continue
+        if "R$" in (c.get("destaque") or ""):
+            alvo = escolher(("Preço",), 1)
+            efs.append({"id": alvo[0]["id"], "t": ini[k] + 0.1, "vol": 0.55}) if alvo else None
+        elif k > 0 and transicoes:
+            efs.append({"id": transicoes[k % len(transicoes)]["id"], "t": max(ini[k] - 0.08, 0), "vol": 0.5})
+        elif k == 0:
+            alvo = escolher(("Impacto", "Subida"), 1)
+            efs.append({"id": alvo[0]["id"], "t": 0.0, "vol": 0.45}) if alvo else None
+    return efs

@@ -146,6 +146,11 @@ class Sugestoes(unittest.TestCase):
         pasta = studio.RENDERS / "jexport"
         pasta.mkdir(exist_ok=True)
         (pasta / "meu.mp4").write_bytes(b"x" * 100)
+        outro = studio.RENDERS / "joutro"                      # vídeo exportado de OUTRO carro não pode ser pego
+        outro.mkdir(exist_ok=True)
+        (outro / "alheio.mp4").write_bytes(b"y" * 100)
+        studio.gravar_json(outro / "meta.json", {"projeto": "pxxxx"})
+        studio.gravar_json(pasta / "meta.json", {"projeto": pid})
         r = c.post(f"/api/sugestoes/{s['id']}/finalizar", json={})
         self.assertEqual(r.get_json()["status"], "pronto")
         self.assertTrue(r.get_json()["arquivo"].endswith("/jexport/meu.mp4"))
@@ -256,6 +261,145 @@ class Sincronizacao(unittest.TestCase):
         pj = studio.ler_json(next(p for p in studio.PROJETOS.iterdir() if "DOLPHIN" in (studio.ler_json(p / "projeto.json", {}).get("nome") or "").upper()) / "projeto.json", {})
         self.assertEqual(pj["autocerto_fotos"][0], "https://exemplo/f1.jpg")
         self.assertEqual(pj["carro"]["preco"], "129.990")
+
+
+def mini_biblioteca():
+    """Biblioteca pequena (rápida de gerar) para os testes: 2 músicas e efeitos de 4 categorias."""
+    import numpy as np
+    from pathlib import Path as P
+    b = studio.BIB
+    if len(b.itens()) >= 8:
+        return
+    itens = []
+    for k, chave in enumerate(("house", "lofi")):
+        x = studio.bib.gerar_musica(chave, 6.0, semente=3 + k)
+        tmp = b.pasta / "musicas" / f"{chave}.wav"
+        studio.bib.gravar_wav(tmp, x, estereo=True)
+        mp3 = b.pasta / "musicas" / f"{chave}.mp3"
+        studio.bib.codificar(tmp, mp3)
+        itens.append({"id": f"m_{chave}", "tipo": "musica", "nome": chave, "categoria": "energia", "bpm": 120, "dur": 6.0, "arquivo": f"musicas/{chave}.mp3", "origem": "pacote"})
+    rng = np.random.default_rng(1)
+    for ident, nome, cat, fn in studio.bib.efeitos_definicao(rng):
+        if cat in ("Transição", "Impacto", "Preço", "Subida") and sum(1 for i in itens if i["categoria"] == cat) < 3:
+            x = studio.bib.normaliza(np.asarray(fn(), dtype=float), 0.8)
+            studio.bib.gravar_wav(b.pasta / "efeitos" / f"{ident}.wav", x)
+            itens.append({"id": f"e_{ident}", "tipo": "efeito", "nome": nome, "categoria": cat, "dur": 1, "arquivo": f"efeitos/{ident}.wav", "origem": "pacote"})
+    b.salvar(itens)
+
+
+class EditorFacil(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        mini_biblioteca()
+
+    def test_valor_por_extenso(self):
+        v = studio.ed.valor_por_extenso
+        self.assertEqual(v("R$ 91.990"), "noventa e um mil novecentos e noventa reais")
+        self.assertEqual(v("R$ 59.900"), "cinquenta e nove mil e novecentos reais")
+        self.assertEqual(v("R$ 120.000"), "cento e vinte mil reais")
+
+    def test_efeitos_variados_e_sem_repeticao_recente(self):
+        itens = studio.BIB.itens()
+        escolhidos = studio.bib.escolher_efeitos(itens, 4, ("Transição", "Impacto", "Preço", "Subida"), recentes=[])
+        ids = [e["id"] for e in escolhidos]
+        self.assertEqual(len(ids), len(set(ids)))
+        de_novo = studio.bib.escolher_efeitos(itens, 4, ("Transição", "Impacto", "Preço", "Subida"), recentes=ids)
+        self.assertTrue(set(ids) - {e["id"] for e in de_novo} or len(itens) < 12)  # prefere os que não saíram há pouco
+
+    def test_musica_revezada(self):
+        itens = studio.BIB.itens()
+        a = studio.bib.escolher_musica(itens, "oferta", recentes=["m_house"], semente=1)
+        self.assertEqual(a["id"], "m_lofi")
+
+    def test_edicao_do_zero_ao_video_com_voz_musica_e_efeitos(self):
+        pid = novo_carro()
+        com_takes(pid, 3)
+        c = cliente()
+        e = c.post("/api/edicoes", json={"pid": pid, "tipo": "oferta"}).get_json()
+        self.assertGreaterEqual(len(e["cenas"]), 3)
+        self.assertTrue(any("sai por" in x["fala"] for x in e["cenas"]))          # fala do preço por extenso
+        self.assertNotIn("R$", e["cenas"][0]["destaque"] + e["cenas"][0]["titulo"])  # preço nunca na 1ª cena
+        # fala gravada "de mentira" (WAV de 1,2 s) na cena 1: o vídeo precisa durar ao menos isso + respiro
+        import wave
+        wav = studio.ler_json(studio.PROJETOS / pid / "projeto.json", {})
+        (studio.PROJETOS / pid / "narracao").mkdir(exist_ok=True)
+        with wave.open(str(studio.PROJETOS / pid / "narracao" / "teste.wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(bytes([16, 0]) * int(44100 * 3.6))
+        ed_ = studio.ler_edicao(e["id"])
+        cid = ed_["cenas"][0]["id"]
+        ed_["voz"]["arquivos"][cid] = {"url": "narracao/teste.wav", "dur": 3.6, "texto": ed_["cenas"][0]["fala"]}
+        ed_["voz"]["ligada"] = True
+        studio.gravar_edicao(ed_)
+        studio.renderizar_edicao(e["id"])
+        pronto = c.get(f"/api/edicoes/{e['id']}/estado").get_json()
+        self.assertEqual(pronto["status"], "pronto", pronto.get("erro"))
+        self.assertTrue(pronto["saida"]["voz"] and pronto["saida"]["musica"] and pronto["saida"]["efeitos"] >= 2)
+        self.assertGreaterEqual(pronto["saida"]["dur"], 3.9)                        # a cena esticou para caber a fala
+        self.assertTrue((studio.RENDERS / e["id"] / "video.mp4").stat().st_size > 10_000)
+
+    def test_voz_em_segundo_plano_com_andamento_e_erro(self):
+        import io, wave
+        from unittest import mock
+        pid = novo_carro()
+        com_takes(pid, 2)
+        c = cliente()
+        e = c.post("/api/edicoes", json={"pid": pid, "tipo": "oferta"}).get_json()
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(bytes([0, 16]) * 24000)   # 1 s de "voz"
+        with mock.patch.object(studio.ia, "narrar", return_value=buf.getvalue()) as tts:
+            r = c.post(f"/api/edicoes/{e['id']}/narrar", json={})
+            self.assertEqual(r.get_json()["status"], "gravando")
+            studio.narrar_edicao_job(e["id"], None)          # o que a fila faz
+        voz = c.get(f"/api/edicoes/{e['id']}/estado").get_json()["voz"]
+        self.assertEqual(voz["status"], "pronta")
+        self.assertGreaterEqual(tts.call_count, len(voz["arquivos"]))
+        self.assertTrue(all(v["dur"] > 0.5 for v in voz["arquivos"].values()))
+        with mock.patch.object(studio.ia, "narrar", side_effect=RuntimeError("cota esgotada")):
+            studio.narrar_edicao_job(e["id"], None)
+        voz = c.get(f"/api/edicoes/{e['id']}/estado").get_json()["voz"]
+        self.assertEqual(voz["status"], "erro")
+        self.assertIn("cota", voz["erro"])
+
+    def test_salvar_edicao_valida_arquivos_e_limites(self):
+        pid = novo_carro()
+        com_takes(pid, 2)
+        c = cliente()
+        e = c.post("/api/edicoes", json={"pid": pid, "tipo": "vitrine"}).get_json()
+        ruim = [dict(e["cenas"][0], arquivo="../../../../etc/passwd")]
+        self.assertEqual(c.put(f"/api/edicoes/{e['id']}", json={"cenas": ruim}).status_code, 400)
+        ok = [dict(e["cenas"][0], dur=99, titulo="Novo título")]
+        r = c.put(f"/api/edicoes/{e['id']}", json={"cenas": ok, "musica": None}).get_json()
+        self.assertEqual(r["cenas"][0]["dur"], 20.0)
+        self.assertEqual(r["cenas"][0]["titulo"], "Novo título")
+        self.assertIsNone(r["musica"])
+
+    def test_biblioteca_aceita_audio_do_usuario(self):
+        import io
+        c = cliente()
+        wav = io.BytesIO()
+        import wave
+        with wave.open(wav, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050); w.writeframes(bytes([0, 16]) * 22050)
+        r = c.post("/api/biblioteca/musica", data={"arquivo": (io.BytesIO(wav.getvalue()), "minha.wav"), "nome": "Minha faixa"}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        novo = r.get_json()
+        self.assertEqual(novo["origem"], "enviada")
+        self.assertTrue(studio.BIB.caminho(novo["id"]).exists())
+        self.assertEqual(c.delete(f"/api/biblioteca/{novo['id']}").status_code, 200)
+        self.assertEqual(c.delete("/api/biblioteca/m_house").status_code, 404)       # o pacote não se apaga
+
+    def test_esteira_limpar_remove_em_andamento_e_mantem_prontos(self):
+        pid = novo_carro()
+        com_takes(pid, 1)
+        c = cliente()
+        a = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "modo": "editor"}).get_json()
+        b = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "vitrine", "aprovar": False}).get_json()
+        studio.alterar_sugestao(b["id"], status="pronto")
+        self.assertGreaterEqual(c.post("/api/esteira/limpar").get_json()["removidas"], 1)
+        estados = {x["id"]: x["status"] for x in studio.ler_json(studio.SUGESTOES, [])}
+        self.assertEqual(estados[a["id"]], "descartado")
+        self.assertEqual(estados[b["id"]], "pronto")
 
 
 if __name__ == "__main__":

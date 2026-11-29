@@ -1,0 +1,42 @@
+{% extends "captacao/base.html" %}
+{% load static %}
+{% block title %}TopCar · Studio · Editor{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+<div class="pg" style="max-width:1100px">
+  {% include "captacao/_abas.html" with grupo="estudio" ativa="editor" %}
+  {% if erro %}<div class="box err">⚠ {{ erro }} <a href="{% url 'captacao:estudio_editor' %}">Voltar ao início do editor</a></div>
+  {% else %}
+  <div id="ed" data-api="{{ api_base }}" data-origem="{{ studio_origem }}" data-voltar="{% url 'captacao:estudio_esteira' %}"></div>
+  {{ edicao|json_script:"ed-dados" }}
+  {{ biblioteca|json_script:"ed-bib" }}
+  {% endif %}
+</div>
+<style>
+  .ed-topo{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}.ed-topo-dir{display:flex;gap:12px;align-items:center}
+  .ed-passos{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:10px}
+  .ed-passo{display:flex;gap:9px;align-items:center;text-align:left;background:var(--sf2);border:1px solid var(--line2);border-radius:var(--r-sm);padding:9px 10px;cursor:pointer}
+  .ed-passo i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--sf3);font-weight:800;flex:none}
+  .ed-passo span{display:flex;flex-direction:column;min-width:0}.ed-passo small{color:var(--mu);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ed-passo.on{border-color:var(--brand);background:var(--brand-soft)}.ed-passo.on i{background:var(--brand);color:var(--brand-ink)}
+  .ed-linha{display:flex;gap:3px;height:54px;margin-bottom:12px}
+  .ed-bloco{position:relative;border-radius:7px;overflow:hidden;background:var(--sf3);min-width:18px;border:1px solid var(--line2)}
+  .ed-bloco div{position:absolute;inset:0;background:center/cover}.ed-bloco small{position:absolute;left:4px;top:2px;background:rgba(0,0,0,.65);color:#fff;border-radius:4px;padding:0 5px;font-size:11px}
+  .ed-bloco em{position:absolute;right:3px;bottom:2px;font-style:normal;font-size:12px}
+  .ed-dica{color:var(--mu);margin:0 0 14px}
+  .ed-cenas{display:grid;gap:12px}.ed-cena{display:grid;grid-template-columns:130px 1fr;gap:14px;border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;background:var(--sf2)}
+  .ed-thumb{aspect-ratio:9/14;border-radius:8px;background:var(--sf3) center/cover;position:relative}.ed-thumb b{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.7);color:#fff;border-radius:6px;padding:1px 7px}
+  .ed-campos{display:grid;gap:8px}.ed-campos label,.ed-linha2 label{font-size:12px;color:var(--mu);display:grid;gap:3px}.ed-linha2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+  .ed-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ed-nova{display:flex;gap:8px;margin-top:14px;max-width:520px}
+  .ed-falas{display:grid;gap:12px;margin-top:14px}.ed-fala{display:flex;gap:10px}.ed-fala-n{width:28px;height:28px;border-radius:50%;background:var(--sf3);display:grid;place-items:center;font-weight:800;flex:none;margin-top:4px}
+  .ed-musicas{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  .ed-musica{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line2);border-radius:var(--r-sm);background:var(--sf2);cursor:pointer;text-align:left}
+  .ed-musica.on{border-color:var(--brand);background:var(--brand-soft)}.ed-musica-t{display:flex;flex-direction:column;min-width:0}.ed-musica-t small{color:var(--mu)}
+  .ed-play{width:34px;height:34px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);cursor:pointer;flex:none}
+  .ed-ef{display:grid;grid-template-columns:170px 1fr auto;gap:10px;align-items:center;margin:6px 0}
+  .ed-resumo{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:6px}.ed-video{margin-top:16px;display:grid;gap:10px;justify-items:start}.ed-video video{width:min(100%,320px);border-radius:12px;background:#000}
+  .ed-rodape{display:flex;justify-content:space-between;margin-top:14px}
+  @media(max-width:760px){.ed-passos{grid-template-columns:repeat(5,1fr)}.ed-passo span{display:none}.ed-cena{grid-template-columns:90px 1fr}.ed-ef{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block scripts %}<script src="{% static 'captacao/editor_facil.js' %}"></script>{% endblock %}

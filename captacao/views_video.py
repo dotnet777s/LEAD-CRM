@@ -5,6 +5,7 @@
 
 O processamento pesado (fila de takes, FFmpeg, IA) roda em segundo plano no serviço do Studio; aqui ficam só as telas.
 """
+import json
 from datetime import date, timedelta
 
 from django.conf import settings
@@ -382,13 +383,14 @@ def _url_studio(params):
     return base + ("&" if "?" in base else "?") + q
 
 
-class EstudioEditorView(CookieStudio, TemplateView):
+class EstudioAvancadoView(CookieStudio, TemplateView):
+    """O editor completo (linha do tempo, camadas, efeitos manuais): para quem quer controle total."""
     template_name = "captacao/video_painel.html"
 
     def get_context_data(self, **kw):
         g = self.request.GET
         carro = g.get("carro", "") if g.get("carro", "").isdigit() else ""
-        return {**super().get_context_data(**kw), "ativa": "editor", "titulo_painel": "Editor",
+        return {**super().get_context_data(**kw), "ativa": "editor", "titulo_painel": "Editor avançado", "avancado": True,
                 "src": _url_studio({"embed": "editor", "carro": carro, "projeto": g.get("projeto", "").strip()[:30], "conteudo": g.get("conteudo", "").strip()[:30],
                                     "peca": g.get("peca", "").strip()[:30]})}
 
@@ -446,3 +448,120 @@ class ConteudoPostagensView(CookieStudio, TemplateView):
         postadas = [p for p in todas if p["status"] == "postado"]
         ctx.update(prontas=len(prontas), postadas=len(postadas), pecas=(postadas if ctx["aba"] == "postadas" else prontas)[::-1])
         return ctx
+
+
+# ---------------------------------------------------------------- Editor fácil (carro → tipo → cenas → fala → música → efeitos → vídeo)
+TIPOS_EDICAO = [("reels", "🎬 Reels (tour guiado)"), ("oferta", "💰 Oferta rápida"), ("curiosidade", "💡 Você sabia?"), ("vitrine", "🚘 Vitrine"),
+                ("detalhes", "✨ O que você leva"), ("movimento", "🎞 Em movimento"), ("dinamica", "🗳 Dinâmica")]
+
+
+class EstudioEditorView(CookieStudio, TemplateView):
+    """Começo do editor: escolha o carro e o tipo de vídeo. Vindo da esteira (?carro=&peca=) já abre a edição."""
+    template_name = "captacao/editor_escolher.html"
+
+    def get(self, request, *a, **kw):
+        g = request.GET
+        carro = g.get("carro", "")
+        if carro.isdigit() and (g.get("tipo") or g.get("peca")):
+            from django.shortcuts import redirect
+            try:
+                pid = st.chamar("GET", f"/api/por-crm/{carro}", timeout=60)["pid"]
+                tipo = g.get("tipo", "")
+                if g.get("peca"):  # já existe uma edição desta peça? continua dela
+                    for ex in st.chamar("GET", f"/api/edicoes?pid={pid}"):
+                        if ex.get("peca") == g["peca"][:30] and ex.get("status") != "pronto":
+                            return redirect("captacao:editor_edicao", eid=ex["id"])
+                if g.get("peca"):
+                    p = st.chamar("GET", f"/api/sugestoes/{g['peca'][:30]}")
+                    tipo = tipo or p.get("tipo", "reels")
+                    st.chamar("POST", f"/api/sugestoes/{g['peca'][:30]}/editar", json={})
+                e = st.chamar("POST", "/api/edicoes", json={"pid": pid, "tipo": tipo or "reels", "peca": g.get("peca", "")[:30] or None, "sub": g.get("sub", "")}, timeout=90)
+                return redirect("captacao:editor_edicao", eid=e["id"])
+            except st.StudioIndisponivel as e:
+                request.erro_editor = str(e)
+        return super().get(request, *a, **kw)
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        ctx.update(erro=getattr(self.request, "erro_editor", ""), tipos=TIPOS_EDICAO, carros=[], rascunhos=[], tipo=self.request.GET.get("tipo", "reels"))
+        try:
+            fichas = st.chamar("GET", "/api/estoque", timeout=60)
+            for f in fichas:
+                if f.get("etapa") == "vendido" or (f.get("estoque") or {}).get("status") != "disponivel" or not (f.get("topcrm") or {}).get("id"):
+                    continue
+                f["crm_id"] = f["topcrm"]["id"]
+                f["thumb_url"] = (f["thumb"] if (f.get("thumb") or "").startswith("http") else st.origem_publica() + f["thumb"]) if f.get("thumb") else ""
+                ctx["carros"].append(f)
+            ctx["carros"].sort(key=lambda f: (-f["takes"]["total"], -f["dias_no_estoque"]))
+            ctx["rascunhos"] = [e for e in st.chamar("GET", "/api/edicoes") if e["status"] != "pronto" or True][:8]
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = ctx["erro"] or str(e)
+        return ctx
+
+
+class EdicaoView(CookieStudio, TemplateView):
+    template_name = "captacao/editor_facil.html"
+
+    def get_context_data(self, eid, **kw):
+        ctx = super().get_context_data(**kw)
+        try:
+            e = st.chamar("GET", f"/api/edicoes/{eid[:30]}", timeout=60)
+            ctx["biblioteca"] = st.chamar("GET", "/api/biblioteca", timeout=60)
+        except st.StudioIndisponivel as err:
+            ctx.update(erro=str(err), edicao=None)
+            return ctx
+        o = st.origem_publica()
+        ctx.update(erro="", edicao=e, eid=eid, studio_origem=o, api_base=f"/estudio/edicao/{eid[:30]}/api/")
+        return ctx
+
+
+class EdicaoApiView(LoginRequiredMixin, View):
+    """Ponte do editor fácil com o Studio (JSON): dados, salvar, narrar, renderizar, estado e biblioteca de áudio."""
+    ROTAS = {("GET", "dados"), ("PUT", "dados"), ("POST", "narrar"), ("POST", "renderizar"), ("GET", "estado"), ("GET", "biblioteca"), ("POST", "enviar-musica"), ("POST", "enviar-efeito"),
+             ("DELETE", "biblioteca")}
+
+    def _chamar(self, request, eid, acao):
+        from django.http import JsonResponse
+        m = request.method
+        if (m, acao) not in self.ROTAS:
+            return JsonResponse({"erro": "Ação inválida."}, status=404)
+        eid = eid[:30]
+        try:
+            if acao == "dados":
+                d = st.chamar("PUT", f"/api/edicoes/{eid}", json=json.loads(request.body or b"{}")) if m == "PUT" else st.chamar("GET", f"/api/edicoes/{eid}", timeout=60)
+            elif acao == "narrar":
+                d = st.chamar("POST", f"/api/edicoes/{eid}/narrar", json=json.loads(request.body or b"{}"), timeout=300)
+            elif acao == "renderizar":
+                d = st.chamar("POST", f"/api/edicoes/{eid}/renderizar", json={})
+            elif acao == "estado":
+                d = st.chamar("GET", f"/api/edicoes/{eid}/estado")
+            elif acao == "biblioteca" and m == "GET":
+                d = st.chamar("GET", "/api/biblioteca")
+            elif acao == "biblioteca":
+                d = st.chamar("DELETE", f"/api/biblioteca/{request.GET.get('id', '')[:40]}")
+            else:  # enviar-musica / enviar-efeito
+                f = request.FILES.get("arquivo")
+                if not f:
+                    return JsonResponse({"erro": "Escolha um arquivo de áudio."}, status=400)
+                tipo = "musica" if acao == "enviar-musica" else "efeito"
+                d = st.chamar("POST", f"/api/biblioteca/{tipo}", files={"arquivo": (f.name, f.file, f.content_type or "audio/mpeg")}, timeout=300)
+        except st.StudioIndisponivel as e:
+            return JsonResponse({"erro": str(e)}, status=502)
+        except ValueError:
+            return JsonResponse({"erro": "Pedido inválido."}, status=400)
+        return JsonResponse(d, safe=False)
+
+    def get(self, request, eid, acao):
+        return self._chamar(request, eid, acao)
+
+    post = put = delete = get
+
+
+class EsteiraLimparView(LoginRequiredMixin, View):
+    def post(self, request):
+        from django.shortcuts import redirect
+        try:
+            st.chamar("POST", "/api/esteira/limpar", json={})
+        except st.StudioIndisponivel:
+            pass
+        return redirect("captacao:estudio_esteira")

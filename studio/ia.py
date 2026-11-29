@@ -47,7 +47,7 @@ def client_tts():
         if _client_tts is None:
             _client_tts = genai.Client(
                 api_key=os.environ.get("GEMINI_API_KEY") or None,
-                http_options={"api_version": "v1beta", "timeout": 150_000},
+                http_options={"api_version": "v1beta", "timeout": 45_000},
             )
     return _client_tts
 

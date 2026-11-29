@@ -6,7 +6,8 @@
   {% include "captacao/_abas.html" with grupo="estudio" ativa="esteira" %}
   <div class="titulo-pg"><div><h1>Esteira de produção</h1>
     <small>Do roteiro ao vídeo pronto: o Reels começa pelo roteiro e espera os takes; Stories e dinâmicas só para carros com takes. Em cada etapa você escolhe: o Studio edita ou você edita no editor.</small></div>
-    <a class="btn sm" href="{% url 'captacao:estudio_carros' %}">Novo conteúdo (escolher o carro)</a></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="{% url 'captacao:estudio_carros' %}">Novo conteúdo (escolher o carro)</a>
+      <form method="post" action="{% url 'captacao:estudio_esteira_limpar' %}" onsubmit="return confirm('Remover da esteira tudo o que está em andamento? Os vídeos prontos e postados ficam.')">{% csrf_token %}<button class="btn sec sm">Limpar esteira</button></form></div></div>
   {% include "captacao/_esteira_board.html" %}
 </div>
 {% endblock %}

@@ -4,7 +4,7 @@ import {
   desfazer, refazer, salvarAgora, selecionar, acharItem, toast, modal, aplicarFontesMarca,
 } from './estado.js';
 import { Motor, W, H, fatorFonte, fonteParaTela, ativos, ESTILOS, palavrasChave, srcTime as srcTimeClip } from './motor.js';
-import { PlayerAudio, mixar, paraWav } from './audio.js';
+import { PlayerAudio, mixar, paraWav, precarregar } from './audio.js';
 import { gerarTrilha, estiloPara, ESTILOS_TRILHA } from './trilha.js';
 import { iniciarCalendario, agendar, proximaData, abrir as abrirCentral } from './calendario.js';
 import { iniciarTimeline, desenhar as desenharTimeline, atualizarCursor } from './timeline.js';
@@ -761,8 +761,18 @@ async function narrarItem(n, texto) {
   try {
     toast('Gravando a fala…');
     const [res] = await api(`/studio/api/projetos/${S.p.id}/narrar`, { json: { linhas: [texto], voz: b.voz, estilo: [b.estilo, S.p.roteiro?.estilo_narracao].filter(Boolean).join('. ') } });
-    if (res) Object.assign(n, res, { texto });
-    mudou(); toast('Fala regravada');
+    if (res) {
+      // a fala nova é um áudio inteiro, tocado do começo: sem isso o "início" da fala antiga (corte no meio do take) deixava a nova muda
+      Object.assign(n, res, { texto, in: 0, volume: n.volume ?? 1 });
+      delete n.voz;
+      // se a fala antiga era do próprio take (apresentador), silencia o take por baixo para não falar duas vezes
+      for (const c of TL().clips) {
+        if (c.start < n.inicio + n.dur && c.start + c.dur > n.inicio) c.volume = Math.min(c.volume ?? 1, 0);
+      }
+      if (n.dur > 0) { await precarregar().catch(() => {}); }
+    }
+    mudou(); toast('Fala regravada: já entra no vídeo');
+    if (res) buscar(Math.max(0, n.inicio - 0.05));
   } catch (e) { toast(e.message, true); }
 }
 
@@ -853,6 +863,7 @@ async function exportar(opcoes = {}) {
     const wav = paraWav(await mixar());
     const fd = new FormData();
     fd.append('audio', wav, 'audio.wav');
+    fd.append('projeto', S.p.id);
     fd.append('nome', nomeArquivo(opcoes.nome || (S.conteudo ? [S.conteudo.data, S.conteudo.tipo, S.p.carro?.modelo, S.conteudo.titulo].filter(Boolean).join(' ') : S.p.nome) || 'reels'));
     modal(titulo, 'Codificando o MP4 final em alta qualidade…', 0.94);
     const { url } = await api(`/studio/api/render/${jid}/finalizar`, { method: 'POST', body: fd });

@@ -143,17 +143,18 @@ def cena_foto(cena, camada, destino, sentido=1):
     filtro = (f"[0:v]zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={quadros}:s={W}x{H}:fps={FPS}[v];"
               f"[v][1:v]overlay=0:0,fade=t=in:d=0.2,fade=t=out:st={max(dur - 0.2, 0):.2f}:d=0.2,format=yuv420p[o]")
     rodar(["-i", str(fundo), "-i", str(camada), "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS),
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-an", str(destino)])
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)])
     fundo.unlink(missing_ok=True)
 
 
 def cena_take(cena, camada, destino):
+    """Trecho do take no formato do Story. Se o take acabar antes da duração pedida, segura o último quadro (o áudio e as falas não desencontram)."""
     dur = float(cena.get("dur") or 3)
-    filtro = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
+    filtro = (f"[0:v]tpad=stop_mode=clone:stop_duration=8,split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
               f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS}[v];"
               f"[v][1:v]overlay=0:0,fade=t=in:d=0.2,fade=t=out:st={max(dur - 0.2, 0):.2f}:d=0.2,format=yuv420p[o]")
-    rodar(["-ss", f"{float(cena.get('ini') or 0):.2f}", "-t", f"{dur:.2f}", "-i", str(cena["arquivo"]), "-i", str(camada),
-           "-filter_complex", filtro, "-map", "[o]", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-an", str(destino)])
+    rodar(["-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"]), "-i", str(camada),
+           "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)])
 
 
 def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None):
@@ -192,3 +193,45 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
         shutil.move(str(saida), str(destino))
     rodar(["-ss", "1", "-i", str(destino), "-frames:v", "1", "-vf", "scale=360:-2", str(destino.with_suffix(".jpg"))])
     return total
+
+
+def mixar_audio(video_in, destino, total, narracoes=(), musica=None, efeitos=()):
+    """Põe o som no vídeo mudo: falas nos tempos certos, música com 'ducking' (abaixa quando há fala) e efeitos.
+    narracoes: [(arquivo, inicio_s)] · musica: (arquivo, volume, ducking) ou None · efeitos: [(arquivo, inicio_s, volume)]."""
+    entradas = ["-i", str(video_in)]
+    filtros, rotulos = [], []
+    idx = 1
+    vozes = []
+    for arq, t in narracoes:
+        entradas += ["-i", str(arq)]
+        ms = int(max(t, 0) * 1000)
+        filtros.append(f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms}|{ms},volume=1.0[v{idx}]")
+        vozes.append(f"[v{idx}]")
+        idx += 1
+    precisa_duck = bool(musica and musica[2] and vozes)
+    if vozes:
+        base = ("".join(vozes) + f"amix=inputs={len(vozes)}:normalize=0") if len(vozes) > 1 else vozes[0] + "anull"
+        filtros.append(base + (",asplit=2[vozA][vozB]" if precisa_duck else "[vozA]"))
+        rotulos.append("[vozA]")
+    if musica and Path(musica[0]).exists():
+        arq, vol, duck = musica
+        entradas += ["-stream_loop", "-1", "-i", str(arq)]
+        filtros.append(f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{total:.2f},afade=t=in:d=0.6,afade=t=out:st={max(total - 1.4, 0):.2f}:d=1.4,volume={float(vol):.2f}[mus]")
+        if duck and vozes:
+            filtros.append("[mus][vozB]sidechaincompress=threshold=0.035:ratio=10:attack=15:release=450:makeup=1[musd]")
+            rotulos.append("[musd]")
+        else:
+            rotulos.append("[mus]")
+        idx += 1
+    for arq, t, vol in efeitos:
+        entradas += ["-i", str(arq)]
+        ms = int(max(t, 0) * 1000)
+        filtros.append(f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms}|{ms},volume={float(vol):.2f}[f{idx}]")
+        rotulos.append(f"[f{idx}]")
+        idx += 1
+    if not rotulos:
+        shutil.copy(video_in, destino)
+        return
+    filtros.append("".join(rotulos) + f"amix=inputs={len(rotulos)}:normalize=0,alimiter=limit=0.95[a]")
+    rodar([*entradas, "-filter_complex", ";".join(filtros), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.2f}",
+           "-movflags", "+faststart", str(destino)])

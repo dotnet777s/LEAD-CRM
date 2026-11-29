@@ -13,3 +13,11 @@ O editor de vídeo (canvas) abre dentro do CRM em `?embed=editor`; a UI antiga d
 - **Takes**: no disco do servidor; "apagar os takes" só com vídeo final pronto e confirmação.
 - **Migrar os dados do ROUTE**: no ROUTE `python dados.py backup`; no servidor, com `STUDIO_DADOS`, `python dados.py restaurar arquivo.zip`.
 - **Testes** (dentro de `studio/`): `../.venv/Scripts/python -m unittest test_studio`. Local: `python app.py` (porta 5000).
+
+## Editor fácil, biblioteca de áudio e voz (2026-11-29)
+- **Editor** (CRM > Studio > Editor): escolher tipo e carro → cenas → fala → música → efeitos → vídeo. Rascunho automático (`edicao.py`); render em `produtor.py` com falas nos tempos certos,
+  música com ducking e efeitos variados. O editor completo antigo ficou em "Editor avançado" (`/estudio/avancado/`).
+- **Biblioteca** (`biblioteca.py`, `dados/biblioteca`): 12 músicas e 44 efeitos sintetizados (gerados na 1ª execução, ~30 s) + uploads do usuário (MP3/WAV licenciados). Revezamento: não repete o que saiu há pouco.
+- **Locução** (`locucao.py`): 4 estilos (vinheta de venda, animado, premium, amigável), direção por papel da fala (abertura/corpo/preço/chamada) e tratamento de rádio. A voz roda em segundo plano
+  (uma chamada por fala); a IA grátis é lenta e limitada, então falhas viram aviso e o vídeo ainda sai sem locução.
+- **Esteira**: botão "Limpar esteira" (só o que está em andamento; vídeos prontos e postados ficam).

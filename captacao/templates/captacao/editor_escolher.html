@@ -1,0 +1,37 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Studio · Editor{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="estudio" ativa="editor" %}
+  <div class="titulo-pg"><div><h1>Editor de vídeo</h1><small>Três passos: escolha o tipo de vídeo, escolha o carro e ajuste. O Studio monta o rascunho com os takes do carro; você corrige cenas, falas, música e efeitos.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:estudio_avancado' %}">Editor avançado (linha do tempo)</a></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <form method="get" action="{% url 'captacao:estudio_editor' %}">
+    <h2 style="margin:6px 0 8px">1 · Que vídeo você quer fazer?</h2>
+    <div class="ed-tipos">{% for k, nome in tipos %}<label class="ed-tipo"><input type="radio" name="tipo" value="{{ k }}" {% if k == tipo %}checked{% endif %}><span>{{ nome }}</span></label>{% endfor %}</div>
+    <h2 style="margin:20px 0 8px">2 · De qual carro?</h2>
+    <p style="color:var(--mu);margin:0 0 10px">Carros com mais takes aparecem primeiro. Reels precisa de ao menos 3 takes; Stories usam os takes do carro (e as fotos, se faltar).</p>
+    <div class="sv-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
+      {% for c in carros %}
+      <button class="box sv-card ed-carro" name="carro" value="{{ c.crm_id }}" style="text-align:left;cursor:pointer;padding:0">
+        <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div>
+        <div class="sv-corpo"><b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b>
+          <span class="badge {% if c.takes.total %}enviado{% else %}pendente{% endif %}" style="align-self:flex-start">{{ c.takes.total }} take{{ c.takes.total|pluralize }}</span></div>
+      </button>
+      {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum carro no estoque.</div>{% endif %}{% endfor %}
+    </div>
+  </form>
+  {% if rascunhos %}
+  <h2 style="margin:24px 0 8px">Continuar uma edição</h2>
+  <div class="ed-lista">{% for r in rascunhos %}<a class="box" href="{% url 'captacao:editor_edicao' r.id %}" style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;gap:10px">
+    <span><b>{{ r.titulo }}</b></span><span class="badge {% if r.status == 'pronto' %}enviado{% else %}pendente{% endif %}">{% if r.status == 'pronto' %}Vídeo pronto{% else %}Rascunho{% endif %}</span></a>{% endfor %}</div>
+  {% endif %}
+</div>
+<style>
+  .ed-tipos{display:flex;gap:8px;flex-wrap:wrap}.ed-tipo input{position:absolute;opacity:0}
+  .ed-tipo span{display:inline-block;padding:9px 14px;border:1px solid var(--line2);border-radius:999px;background:var(--sf2);cursor:pointer;font-weight:600}
+  .ed-tipo input:checked+span{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
+  .ed-lista{display:grid;gap:8px;max-width:640px}
+</style>
+{% endblock %}
