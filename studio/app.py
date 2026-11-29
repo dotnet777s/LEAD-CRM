@@ -2661,7 +2661,7 @@ def garantir_logo():
             gravar_json(MARCA, m)
 
 
-def dados_do_carro(pid, baixar_fotos=True):
+def dados_do_carro(pid, baixar_fotos=False):
     """Tudo que o motor de conteúdo precisa de um carro: cadastro, fotos e takes prontos (com caminhos), ficha da versão."""
     pasta = pasta_projeto(pid)
     pj = ler_json(pasta / "projeto.json", {})
@@ -2728,9 +2728,32 @@ def cenas_da_sugestao(s, marca):
     if tipo != "reels" and not takes:
         raise produtor.ErroProducao("Os Stories usam os takes do carro: envie os takes (veja o roteiro de gravação) e tente de novo.")
     try:
-        return cont.construir_cenas(tipo, carro, marca, fotos, takes, extras, s.get("sub", ""))
+        return cont.construir_cenas(tipo, carro, marca, [], takes, extras, s.get("sub", ""))   # só takes: foto parada não é usada
     except ValueError as e:
         raise produtor.ErroProducao(str(e)) from None
+
+
+def produzir_story_narrado(sid, s):
+    """Story = takes + narração (voz de vinheta de venda) + música + efeitos. Sem voz o Story não sai: a peça fica em erro para tentar de novo."""
+    try:
+        alterar_sugestao(sid, status="produzindo", etapa="montando as cenas e as falas", erro="")
+        e = nova_edicao(s["projeto"], s["tipo"], s.get("sub", ""), sid)
+        total = sum(1 for c in e["cenas"] if c.get("fala", "").strip())
+        e["voz"].update(status="gravando", feitas=0, total=total, erro="")
+        gravar_edicao(e)
+        alterar_sugestao(sid, etapa=f"gravando a narração ({total} falas)")
+        narrar_edicao_job(e["id"], None)
+        e = ler_edicao(e["id"])
+        if e["voz"].get("status") != "pronta":
+            raise produtor.ErroProducao("A narração não foi gravada (" + (e["voz"].get("erro") or "a voz da IA não respondeu") + "). O Story só sai com voz: tente de novo em alguns minutos.")
+        alterar_sugestao(sid, etapa="renderizando o vídeo")
+        renderizar_edicao(e["id"])
+        e = ler_edicao(e["id"])
+        if e["status"] != "pronto":
+            raise produtor.ErroProducao(e.get("erro") or "Não consegui renderizar o vídeo.")
+        alterar_sugestao(sid, previa=e["saida"]["previa"], dur=e["saida"]["dur"])
+    except Exception as ex:  # noqa: BLE001
+        alterar_sugestao(sid, status="erro", etapa="", erro=str(ex)[-250:])
 
 
 def produzir_sugestao(sid):
@@ -2738,6 +2761,8 @@ def produzir_sugestao(sid):
     s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None)
     if not s or s.get("status") not in ("na fila", "produzindo"):
         return
+    if s["tipo"] != "reels":
+        return produzir_story_narrado(sid, s)
     try:
         alterar_sugestao(sid, status="produzindo", etapa="preparando as cenas", erro="")
         marca = ler_json(MARCA, {})
@@ -3456,27 +3481,33 @@ def midias_da_edicao(pid):
     return takes, fotos
 
 
+def nova_edicao(pid, tipo, sub="", peca=None):
+    """O Studio monta o rascunho da edição: cenas só com takes, as falas da narração, música sugerida. Levanta ValueError se faltar take."""
+    pasta = pasta_projeto(pid)
+    carro, _fotos, takes, extras = dados_do_carro(pid)
+    marca = ler_json(MARCA, {})
+    cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub)
+    musica, _, _ = usar_audio(tipo)
+    e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": peca, "criado": time.time(), "status": "rascunho", "etapa": "",
+         "titulo": f"{cont.TITULO_TIPO.get(tipo, tipo)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
+         "voz": {"ligada": tipo != "reels", "estilo": "vinheta", "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
+         "efeitos_auto": True}
+    gravar_edicao(e)
+    return e
+
+
 @app.post("/api/edicoes")
 def criar_edicao():
-    """Começa uma edição: o Studio monta o rascunho (cenas, falas e música sugerida) e você ajusta no editor fácil."""
+    """Começa uma edição para ajustar no editor (cenas, falas, música, efeitos) e validar antes de gerar o vídeo."""
     d = request.get_json(silent=True) or {}
     pid, tipo = d.get("pid"), d.get("tipo") or "reels"
     if tipo not in TIPOS_EDICAO:
         return erro("Tipo de edição desconhecido.")
-    pasta = pasta_projeto(pid)
-    carro, fotos, takes, extras = dados_do_carro(pid)
-    marca = ler_json(MARCA, {})
+    pasta_projeto(pid)
     try:
-        cenas = cont.construir_cenas(tipo, carro, marca, fotos, takes, extras, d.get("sub", ""))
+        return jsonify(nova_edicao(pid, tipo, d.get("sub", ""), d.get("peca")))
     except ValueError as e:
         return erro(str(e))
-    musica, _, _ = usar_audio(tipo)
-    e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": d.get("peca"), "criado": time.time(), "status": "rascunho", "etapa": "",
-         "titulo": f"{cont.TITULO_TIPO.get(tipo, tipo)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
-         "voz": {"ligada": False, "estilo": "vinheta", "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
-         "efeitos_auto": True}
-    gravar_edicao(e)
-    return jsonify(e)
 
 
 @app.get("/api/edicoes")

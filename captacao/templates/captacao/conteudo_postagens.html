@@ -8,6 +8,6 @@
     <nav class="tabs" style="margin:0"><a href="?a=prontas" class="{% if aba != 'postadas' %}on{% endif %}">Prontas ({{ prontas }})</a><a href="?a=postadas" class="{% if aba == 'postadas' %}on{% endif %}">Postadas ({{ postadas }})</a></nav></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
   <div class="sv-grid">{% for s in pecas %}{% include "captacao/_peca_card.html" %}
-    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">{% if aba == 'postadas' %}Nada postado ainda.{% else %}Nenhum vídeo pronto. Aprove peças no <a href="{% url 'captacao:estudio_hoje' %}">Studio</a> ou no <a href="{% url 'captacao:conteudo_semana' %}">cronograma</a>.{% endif %}</div>{% endif %}{% endfor %}</div>
+    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">{% if aba == 'postadas' %}Nada postado ainda.{% else %}Nenhum vídeo pronto. Aprove peças no <a href="{% url 'captacao:estudio_carros' %}">Studio</a> ou no <a href="{% url 'captacao:conteudo_semana' %}">cronograma</a>.{% endif %}</div>{% endif %}{% endfor %}</div>
 </div>
 {% endblock %}

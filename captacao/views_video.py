@@ -62,7 +62,15 @@ def _pecas(de=None, ate=None):
 
 
 # ---------------------------------------------------------------- Studio · hoje
-class EstudioHojeView(CookieStudio, TemplateView):
+class EstudioHojeView(LoginRequiredMixin, View):
+    """O Studio começa em Carros e takes (a tela "Hoje" foi unida à Esteira e ao cronograma)."""
+
+    def get(self, request):
+        from django.shortcuts import redirect
+        return redirect("captacao:estudio_carros")
+
+
+class _EstudioHojeAntigo(CookieStudio, TemplateView):
     template_name = "captacao/estudio_hoje.html"
 
     def get_context_data(self, **kw):
@@ -477,6 +485,9 @@ class EstudioEditorView(CookieStudio, TemplateView):
     def get(self, request, *a, **kw):
         g = request.GET
         carro = g.get("carro", "")
+        if not g.get("peca") and not g.get("carro"):
+            from django.shortcuts import redirect
+            return redirect("captacao:estudio_esteira")  # o editor abre a partir de uma peça da esteira
         if carro.isdigit() and (g.get("tipo") or g.get("peca")):
             from django.shortcuts import redirect
             try:

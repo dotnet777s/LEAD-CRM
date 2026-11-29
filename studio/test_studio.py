@@ -75,7 +75,50 @@ def com_takes(pid, n=3, analisados=True):
         studio.alterar_midias(pid, lambda m, take=take: m["takes"].append(take))
 
 
+def voz_falsa():
+    """1 s de 'voz' para os testes (a IA de voz de verdade é lenta e limitada)."""
+    import io, wave
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(bytes([0, 16]) * 24000)
+    return buf.getvalue()
+
+
 class Sugestoes(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        p = mock.patch.object(studio.ia, "narrar", return_value=voz_falsa())
+        self.tts = p.start()
+        self.addCleanup(p.stop)
+
+    def test_story_sem_voz_nao_sai_mudo(self):
+        from unittest import mock
+        pid = novo_carro()
+        com_takes(pid, 3)
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False}).get_json()
+        studio.alterar_sugestao(s["id"], status="na fila")   # sem enfileirar: o teste roda a produção direto
+        with mock.patch.object(studio.ia, "narrar", side_effect=RuntimeError("cota esgotada")):
+            studio.produzir_sugestao(s["id"])
+        feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
+        self.assertEqual(feito["status"], "erro")
+        self.assertIn("narração", feito["erro"])
+
+    def test_story_usa_so_takes_e_cada_cena_tem_fala(self):
+        pid = novo_carro()
+        com_takes(pid, 3)
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False}).get_json()
+        studio.alterar_sugestao(s["id"], status="na fila")   # sem enfileirar: o teste roda a produção direto
+        studio.produzir_sugestao(s["id"])
+        feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
+        self.assertEqual(feito["status"], "pronto", feito.get("erro"))
+        edicao = next(json.loads(f.read_text(encoding="utf-8")) for f in studio.EDICOES.glob("*.json") if json.loads(f.read_text(encoding="utf-8")).get("peca") == s["id"])
+        self.assertTrue(all(x["tipo"] == "take" for x in edicao["cenas"]))     # nenhuma foto parada
+        self.assertTrue(edicao["saida"]["voz"])                                  # a narração entrou no vídeo
+        self.assertIn("sai por", " ".join(x["fala"] for x in edicao["cenas"]))  # o preço é falado por extenso
+        self.assertNotIn("R$", edicao["cenas"][0]["fala"])
+
     def test_story_exige_takes(self):
         pid = novo_carro()
         r = cliente().post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta"})
@@ -88,11 +131,11 @@ class Sugestoes(unittest.TestCase):
         c = cliente()
         s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False, "modo": "auto"}).get_json()
         self.assertIn("R$ 69.900", s["legenda"])
-        c.post(f"/api/sugestoes/{s['id']}/aprovar")
+        studio.alterar_sugestao(s["id"], status="na fila")   # sem enfileirar: o teste roda a produção direto
         studio.produzir_sugestao(s["id"])  # roda o que a fila rodaria
         feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
         self.assertEqual(feito["status"], "pronto", feito.get("erro"))
-        self.assertTrue((studio.RENDERS / s["id"] / "story.mp4").stat().st_size > 5_000)
+        self.assertTrue(feito["arquivo"].endswith("video.mp4"))
         self.assertTrue(any(e.get("arquivo") for e in json.loads((studio.DADOS / "calendario.json").read_text(encoding="utf-8"))))
         self.assertEqual(c.post(f"/api/sugestoes/{s['id']}/postado").status_code, 200)
 
@@ -103,7 +146,7 @@ class Sugestoes(unittest.TestCase):
         for tipo, sub in (("curiosidade", ""), ("vitrine", ""), ("detalhes", ""), ("movimento", ""), ("motivos", ""), ("ficha", ""), ("dinamica", "adivinhe"), ("dinamica", "lado"),
                           ("dinamica", "tem"), ("dinamica", "nota"), ("dinamica", "item")):
             s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": tipo, "sub": sub, "aprovar": False}).get_json()
-            c.post(f"/api/sugestoes/{s['id']}/aprovar")
+            studio.alterar_sugestao(s["id"], status="na fila")   # sem enfileirar: o teste roda a produção direto
             studio.produzir_sugestao(s["id"])
             feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
             self.assertEqual(feito["status"], "pronto", (tipo, sub, feito.get("erro")))
@@ -230,7 +273,7 @@ class MotorDeConteudo(unittest.TestCase):
 
     def test_catalogo_de_stories_tem_variedade(self):
         r = cliente().get("/api/stories/catalogo").get_json()
-        self.assertGreaterEqual(len(r), 14)
+        self.assertGreaterEqual(len(r), 12)
         self.assertTrue(all(x["nome"] and x["desc"] for x in r))
         self.assertEqual(len({(x["tipo"], x["sub"]) for x in r}), len(r))
 

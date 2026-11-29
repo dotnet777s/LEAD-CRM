@@ -78,7 +78,7 @@ def para_cenas_editaveis(cenas, pasta, carro, marca):
             rel = str(arq)
         item = {"id": f"c{i + 1}", "tipo": c["tipo"], "arquivo": rel, "ini": round(float(c.get("ini") or 0), 2), "dur": round(float(c.get("dur") or 3), 2),
                 "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""), "efeito": ""}
-        item["fala"] = fala_da_cena(item, carro, marca, i, len(cenas))
+        item["fala"] = c["fala"] if "fala" in c else fala_da_cena(item, carro, marca, i, len(cenas))
         saida.append(item)
     return saida
 

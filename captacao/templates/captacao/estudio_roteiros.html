@@ -4,7 +4,7 @@
 {% block content %}
 <div class="pg">
   {% include "captacao/_abas.html" with grupo="estudio" ativa="roteiros" %}
-  <div class="titulo-pg"><div><h1>Roteiros de gravação</h1><small>Um roteiro por Reels gerado: o que filmar e o que falar em cada plano. Imprima, grave na loja e envie os takes no carro.</small></div>
+  <div class="titulo-pg"><div><h1>Copy dos Reels</h1><small>A copy de cada Reels: abertura, o que filmar e o que falar em cada plano. Imprima, grave na loja e envie os takes no carro: o Studio edita sozinho quando chegarem.</small></div>
     <a class="btn sm" href="{% url 'captacao:estudio_roteiros_imprimir' %}" target="_blank">Imprimir todos</a></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
   <div class="rt-lista">

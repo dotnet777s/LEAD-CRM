@@ -18,11 +18,9 @@
   <a href="{% url 'captacao:funil_form' %}" class="{% if ativa == 'formulario' %}on{% endif %}">Formulário</a>
   <a href="{% url 'captacao:eventos' %}" class="{% if ativa == 'eventos' %}on{% endif %}">Eventos Meta</a>
 {% elif grupo == "estudio" %}
-  <a href="{% url 'captacao:estudio_hoje' %}" class="{% if ativa == 'hoje' %}on{% endif %}">Hoje</a>
-  <a href="{% url 'captacao:estudio_esteira' %}" class="{% if ativa == 'esteira' %}on{% endif %}">Esteira</a>
-  <a href="{% url 'captacao:estudio_carros' %}" class="{% if ativa == 'carros' %}on{% endif %}">Carros e takes</a>
-  <a href="{% url 'captacao:estudio_roteiros' %}" class="{% if ativa == 'roteiros' %}on{% endif %}">Roteiros</a>
-  <a href="{% url 'captacao:estudio_editor' %}" class="{% if ativa == 'editor' %}on{% endif %}">Editor</a>
+  <a href="{% url 'captacao:estudio_carros' %}" class="{% if ativa == 'carros' %}on{% endif %}">1 · Carros e takes</a>
+  <a href="{% url 'captacao:estudio_roteiros' %}" class="{% if ativa == 'roteiros' %}on{% endif %}">2 · Copy dos Reels</a>
+  <a href="{% url 'captacao:estudio_esteira' %}" class="{% if ativa == 'esteira' or ativa == 'editor' %}on{% endif %}">3 · Esteira e vídeos</a>
 {% elif grupo == "conteudo" %}
   <a href="{% url 'captacao:conteudo_semana' %}" class="{% if ativa == 'semana' %}on{% endif %}">Semana</a>
   <a href="{% url 'captacao:conteudo_postagens' %}" class="{% if ativa == 'postagens' %}on{% endif %}">Postagens</a>

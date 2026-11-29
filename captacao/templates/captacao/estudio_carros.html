@@ -4,7 +4,7 @@
 {% block content %}
 <div class="pg">
   {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
-  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Sem takes: adicione takes ou gere o roteiro de gravação do Reels. Com takes: crie Stories dinâmicos (enquetes, quizzes, duelos…). Tudo segue para a Esteira.</small></div></div>
+  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Dois vídeos só: <b>Reels</b> (você grava seguindo a copy; o Studio edita) e <b>Story</b> (takes + narração; o Studio faz sozinho). Sem takes: envie takes ou gere a copy do Reels. Com takes: crie o Story.</small></div></div>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
   <form class="filtros-l" method="get">
     <input type="search" name="q" value="{{ q }}" placeholder="Marca, modelo, ano ou placa">
@@ -24,12 +24,12 @@
           {% if c.takes.trabalhando %}<span class="badge pendente">processando…</span>{% endif %}</div>
         <div class="car-acoes">
           {% if c.takes.total %}
-          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box">📱 Criar story</button>
+          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box">📱 Criar story com narração</button>
           <a class="btn sm sec" href="{% url 'captacao:estudio_carro' c.crm_id %}#takes">＋ Takes</a>
-          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box" title="Roteiro de gravação para Reels">📝 Roteiro</button>
+          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box" title="Roteiro de gravação para Reels">📝 Copy do Reels</button>
           {% else %}
           <a class="btn sm" href="{% url 'captacao:estudio_carro' c.crm_id %}#takes">📥 Adicionar takes</a>
-          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">📝 Gerar roteiro</button>
+          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">📝 Gerar roteiro (copy do Reels)</button>
           {% endif %}
         </div>
       </div>

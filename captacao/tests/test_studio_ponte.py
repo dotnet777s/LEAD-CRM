@@ -88,12 +88,14 @@ class EstudioNoCrmTests(TestCase):
         self.p.start()
         self.addCleanup(self.p.stop)
 
-    def test_hoje_mostra_reels_e_stories(self):
+    def test_estudio_comeca_em_carros_com_tres_abas(self):
         r = self.client.get("/estudio/")
-        self.assertContains(r, "Oferta rápida: Tracker")
-        self.assertContains(r, "Reels do dia")
-        self.assertContains(r, "Preparar roteiro")
-        self.assertIn("studio_login", r.cookies)
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/estudio/carros/")
+        pagina = self.client.get("/estudio/carros/")
+        for aba in ("1 · Carros e takes", "2 · Copy dos Reels", "3 · Esteira e vídeos"):
+            self.assertContains(pagina, aba)
+        self.assertIn("studio_login", pagina.cookies)
 
     def test_acoes_da_peca_chamam_o_studio(self):
         self.client.post("/pecas/s1/aprovar/")
@@ -167,14 +169,10 @@ class EstudioNoCrmTests(TestCase):
     def test_editor_avancado_embute_o_studio(self):
         self.assertContains(self.client.get(f"/estudio/avancado/?carro={self.v.pk}"), f"embed=editor&amp;carro={self.v.pk}")
 
-    def test_editor_lista_as_pecas_para_montar_e_nao_pede_tipo(self):
-        self.story["status"] = "takes_prontos"
+    def test_editor_sem_peca_volta_para_a_esteira(self):
         r = self.client.get("/estudio/editor/")
-        self.assertContains(r, "Peças para montar")
-        self.assertContains(r, "Oferta rápida: Tracker")
-        self.assertContains(r, f"/estudio/editor/?carro={self.v.pk}&amp;peca=s1")
-        self.assertNotContains(r, "Que vídeo você quer fazer?")
-        self.assertNotContains(r, "iframe")
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/estudio/esteira/")
 
     def test_sem_login_vai_para_entrar(self):
         self.client.logout()
