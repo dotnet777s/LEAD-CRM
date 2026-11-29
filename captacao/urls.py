@@ -1,6 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import reverse_lazy
 from django.urls import path
+from django.views.generic import RedirectView
 
 from . import views, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub, views_studio, views_video
 
@@ -103,12 +104,21 @@ urlpatterns = [
     path("painel/formulario/", views_painel.FunilFormView.as_view(), name="funil_form"),
     path("painel/investimento/", views_painel.InvestimentoView.as_view(), name="investimento"),
     path("api/studio-estoque/", views_studio.StudioEstoqueView.as_view(), name="studio_estoque"),
-    path("video/", views_video.VideoHojeView.as_view(), name="video_hoje"),
-    path("video/stories/", views_video.VideoStoriesParcialView.as_view(), name="video_stories"),
-    path("video/gerar/", views_video.VideoGerarView.as_view(), name="video_gerar"),
-    path("video/sugestao/<str:sid>/<str:acao>/", views_video.VideoSugestaoAcaoView.as_view(), name="video_sugestao"),
-    path("video/conteudo/", views_video.VideoConteudoView.as_view(), name="video_conteudo"),
-    path("video/editor/", views_video.VideoEditorView.as_view(), name="video_editor"),
+    path("estudio/", views_video.EstudioHojeView.as_view(), name="estudio_hoje"),
+    path("estudio/trocar/", views_video.EstudioGerarView.as_view(), name="estudio_trocar"),
+    path("estudio/carros/", views_video.EstudioCarrosView.as_view(), name="estudio_carros"),
+    path("estudio/carro/<int:pk>/", views_video.EstudioCarroView.as_view(), name="estudio_carro"),
+    path("estudio/carro/<int:pk>/ideias/", views_video.EstudioIdeiasView.as_view(), name="estudio_ideias"),
+    path("estudio/roteiros/", views_video.RoteirosView.as_view(), name="estudio_roteiros"),
+    path("estudio/roteiros/imprimir/", views_video.RoteirosImprimirView.as_view(), name="estudio_roteiros_imprimir"),
+    path("estudio/roteiro/<int:pk>/", views_video.RoteiroImprimirView.as_view(), name="estudio_roteiro"),
+    path("estudio/editor/", views_video.EstudioEditorView.as_view(), name="estudio_editor"),
+    path("pecas/<str:sid>/", views_video.PecaView.as_view(), name="peca"),
+    path("pecas/<str:sid>/<str:acao>/", views_video.PecaAcaoView.as_view(), name="peca_acao"),
+    path("conteudo/", views_video.ConteudoSemanaView.as_view(), name="conteudo_semana"),
+    path("conteudo/planejar/", views_video.ConteudoPlanejarView.as_view(), name="conteudo_planejar"),
+    path("conteudo/postagens/", views_video.ConteudoPostagensView.as_view(), name="conteudo_postagens"),
+    path("video/", RedirectView.as_view(pattern_name="captacao:estudio_hoje"), name="video_antigo"),
     path("carros/<int:pk>/videos/", views_video.CarroVideosView.as_view(), name="carro_videos"),
     path("carros/<int:pk>/videos/<str:acao>/", views_video.CarroVideosAcaoView.as_view(), name="carro_videos_acao"),
     path("ir-studio/", views_studio.IrParaStudioView.as_view(), name="ir_studio"),

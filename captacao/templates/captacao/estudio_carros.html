@@ -1,0 +1,29 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Studio · Carros{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
+  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Cada carro do estoque: roteiro de gravação, takes enviados e o que o Studio já produziu.</small></div></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <form class="filtros-l" method="get">
+    <input type="search" name="q" value="{{ q }}" placeholder="Marca, modelo, ano ou placa">
+    <select name="f"><option value="">Todos</option><option value="takes" {% if filtro == 'takes' %}selected{% endif %}>Com takes</option><option value="sem" {% if filtro == 'sem' %}selected{% endif %}>Sem takes (gravar)</option></select>
+    <button class="btn sec sm">Filtrar</button>
+  </form>
+  <div class="sv-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">
+    {% for c in carros %}
+    <a class="box sv-card" href="{% url 'captacao:estudio_carro' c.crm_id %}" style="text-decoration:none;color:inherit">
+      <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div>
+      <div class="sv-corpo">
+        <b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b>
+        <small style="color:var(--mu)">{{ c.dias_no_estoque }} dias no pátio{% if c.carro.preco %} · R$ {{ c.carro.preco }}{% endif %}</small>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge {% if c.takes.total %}enviado{% else %}pendente{% endif %}">{{ c.takes.total }} take{{ c.takes.total|pluralize }}</span>
+          <span class="badge">{{ c.fotos }} fotos</span>{% if c.videos %}<span class="badge enviado">{{ c.videos }} vídeo{{ c.videos|pluralize }}</span>{% endif %}
+          {% if c.takes.trabalhando %}<span class="badge pendente">processando…</span>{% endif %}</div>
+      </div>
+    </a>
+    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum carro encontrado.</div>{% endif %}{% endfor %}
+  </div>
+</div>
+{% endblock %}

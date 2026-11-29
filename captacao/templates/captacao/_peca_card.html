@@ -1,0 +1,36 @@
+{% comment %}Cartão de uma peça de conteúdo (Story ou Reels). Espera `s` (e opcionalmente `aviso`). Atualiza sozinho enquanto está na fila.{% endcomment %}
+<div class="box sv-card" id="peca-{{ s.id }}" {% if s.ocupado %}hx-get="{% url 'captacao:peca' s.id %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if s.video_url and s.status == 'pronto' or s.video_url and s.status == 'postado' %}
+    <video class="sv-media" src="{{ s.video_url }}" poster="{{ s.previa_url }}" controls playsinline preload="metadata"></video>
+  {% else %}
+    <div class="sv-media sv-capa" {% if s.thumb_url %}style="background-image:url('{{ s.thumb_url }}')"{% endif %}>{% if s.ocupado %}<span class="sv-fila">⏳ {{ s.etapa|default:"aguardando a vez" }}</span>{% endif %}</div>
+  {% endif %}
+  <div class="sv-corpo">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+      <span class="badge {% if s.status == 'pronto' or s.status == 'postado' %}enviado{% elif s.status == 'erro' %}erro{% elif s.status != 'sugerido' %}pendente{% endif %}">{{ s.rotulo }}</span>
+      <small style="color:var(--mu)">{{ s.icone }} {% if s.reels %}Reels{% else %}Story{% endif %} · {{ s.dia }}{% if s.hora %} · {{ s.hora }}{% endif %}</small></div>
+    <h3 style="margin:0;font-size:15px">{{ s.titulo }}</h3>
+    {% if s.motivo %}<small style="color:var(--mu)">{{ s.motivo }}</small>{% endif %}
+    {% if aviso %}<p class="err" style="margin:0">⚠ {{ aviso }}</p>{% endif %}
+    {% if s.status == 'erro' %}<p class="err" style="margin:0">{{ s.erro }}</p>{% endif %}
+    <form hx-post="{% url 'captacao:peca_acao' s.id 'legenda' %}" hx-trigger="change" hx-swap="none">{% csrf_token %}
+      <textarea name="legenda" rows="4" style="font-size:13px" {% if s.ocupado %}disabled{% endif %}>{{ s.legenda }}</textarea></form>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      {% if s.status == 'sugerido' or s.status == 'gravar' or s.status == 'erro' %}
+        {% if s.reels %}
+          {% if s.crm_id %}<a class="btn sm" href="{% url 'captacao:estudio_roteiro' s.crm_id %}" target="_blank">Roteiro para imprimir</a>
+            <a class="btn sm sec" href="{% url 'captacao:estudio_carro' s.crm_id %}">Enviar takes</a>{% endif %}
+          {% if s.status == 'sugerido' %}<button class="btn sm sec" hx-post="{% url 'captacao:peca_acao' s.id 'gravar' %}" hx-target="#peca-{{ s.id }}" hx-swap="outerHTML">Vou gravar</button>{% endif %}
+          <button class="btn sm {% if s.status == 'gravar' %}{% else %}sec{% endif %}" hx-post="{% url 'captacao:peca_acao' s.id 'aprovar' %}" hx-target="#peca-{{ s.id }}" hx-swap="outerHTML" title="Edita o Reels com os takes enviados">Editar com meus takes</button>
+        {% else %}
+          <button class="btn sm" hx-post="{% url 'captacao:peca_acao' s.id 'aprovar' %}" hx-target="#peca-{{ s.id }}" hx-swap="outerHTML">{% if s.status == 'erro' %}Tentar de novo{% else %}Aprovar e produzir{% endif %}</button>
+        {% endif %}
+        <button class="btn sm sec" hx-post="{% url 'captacao:peca_acao' s.id 'descartar' %}" hx-target="#peca-{{ s.id }}" hx-swap="outerHTML" hx-confirm="Tirar esta peça do plano?">Não quero</button>
+      {% elif s.status == 'pronto' %}
+        <a class="btn sm" href="{{ s.arquivo_url }}" download>Baixar vídeo</a>
+        <button class="btn sm sec" onclick="navigator.clipboard.writeText(this.closest('.sv-card').querySelector('textarea').value);this.textContent='Copiado ✓'">Copiar legenda</button>
+        <button class="btn sm sec" hx-post="{% url 'captacao:peca_acao' s.id 'postado' %}" hx-target="#peca-{{ s.id }}" hx-swap="outerHTML">Já postei</button>
+      {% elif s.status == 'postado' %}<a class="btn sm sec" href="{{ s.arquivo_url }}" download>Baixar de novo</a>{% endif %}
+    </div>
+  </div>
+</div>

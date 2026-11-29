@@ -1,0 +1,391 @@
+"""Motor de conteúdo da loja: ideias de Stories (oferta, curiosidade, vitrine…), roteiro de gravação de Reels, edição automática
+a partir dos takes e o cronograma semanal. Tudo feito só com dados reais do carro (nada inventado) e seguindo as regras da loja:
+preço nunca na primeira cena, CTA sempre para o WhatsApp, nada de promessa de crédito.
+
+Funções puras (sem Flask, sem rede): recebem dicionários/listas e devolvem dicionários/listas. O app.py liga isso ao disco e à fila.
+"""
+import datetime as dt
+import re
+import unicodedata
+
+# ---------------------------------------------------------------- texto
+HASHTAGS = "#seminovos #carrosusados #olinda #recife #pernambuco #topcarveiculos"
+
+
+def sem_acento(s):
+    return "".join(c for c in unicodedata.normalize("NFD", str(s or "")) if unicodedata.category(c) != "Mn").lower()
+
+
+def bonito(s):
+    s = str(s or "").strip()
+    return s.title() if s.isupper() else s
+
+
+def nome_carro(c, versao=False):
+    return bonito(" ".join(x for x in (c.get("marca"), c.get("modelo"), c.get("versao") if versao else "", c.get("ano")) if x))
+
+
+def modelo_ano(c):
+    return bonito(" ".join(x for x in (c.get("modelo"), c.get("ano")) if x))
+
+
+def km_txt(c):
+    k = int(re.sub(r"\D", "", str(c.get("km") or "")) or 0)
+    return f"{k:,} km".replace(",", ".") if k else ""
+
+
+def preco_txt(c):
+    p = str(c.get("preco") or "").strip()
+    return f"R$ {p}" if p else ""
+
+
+def fatos(c):
+    return " · ".join(x for x in (bonito(c.get("cambio")), km_txt(c), bonito(c.get("cor"))) if x)
+
+
+def zap_txt(marca):
+    n = re.sub(r"\D", "", str(marca.get("whatsapp") or ""))
+    if len(n) == 11:
+        return f"({n[:2]}) {n[2:7]}-{n[7:]}"
+    return n
+
+
+def difs(c):
+    return [x.strip() for x in re.split(r"[\n;]", str(c.get("diferenciais") or "")) if x.strip()]
+
+
+def condicao(marca, i=0):
+    cs = marca.get("condicoes_loja") or []
+    return cs[i] if len(cs) > i else ""
+
+
+def cta(marca):
+    return {"destaque": marca.get("cta") or "Chama no WhatsApp", "detalhe": zap_txt(marca)}
+
+
+# ---------------------------------------------------------------- curiosidades (o que cada equipamento faz — verdade geral, sem exagero)
+CURIOSIDADES = [
+    (("camera de re", "câmera de ré"), "Câmera de ré", "Ajuda nas manobras e na hora de estacionar."),
+    (("start stop", "start-stop"), "Start-Stop", "Desliga o motor nas paradas para economizar combustível."),
+    (("controle de tracao", "controle de tração"), "Controle de tração", "Ajuda a manter o carro firme em piso molhado."),
+    (("piloto automatico", "controle de velocidade"), "Piloto automático", "Mantém a velocidade na estrada: mais conforto na viagem."),
+    (("chave presencial",), "Chave presencial", "Abre e liga o carro sem tirar a chave do bolso."),
+    (("apple carplay", "android auto"), "Apple CarPlay / Android Auto", "Espelha o celular na tela: mapas, música e chamadas."),
+    (("freios abs", "abs"), "Freios ABS", "Evita o travamento das rodas na frenagem forte."),
+    (("airbag",), "Airbags", "Proteção extra para quem está na frente."),
+    (("bancos de couro",), "Bancos de couro", "Mais acabamento e mais fácil de limpar."),
+    (("rodas de liga",), "Rodas de liga leve", "Mais leves e com visual mais esportivo."),
+    (("ar condicionado digital", "ar-condicionado digital", "climatizador"), "Ar digital", "Você escolhe a temperatura exata e ele mantém."),
+    (("teto solar",), "Teto solar", "Mais luz e ar dentro do carro quando você quiser."),
+    (("sensor de estacionamento", "sensor de re"), "Sensor de estacionamento", "Avisa a distância dos obstáculos ao manobrar."),
+    (("farol de led", "luz diurna", "drl"), "Faróis de LED", "Iluminam melhor e deixam o visual mais moderno."),
+    (("multimidia", "multimídia", "central multim"), "Central multimídia", "Música, GPS e celular na tela do painel."),
+    (("bluetooth",), "Bluetooth", "Atende chamadas e toca música sem fio."),
+    (("direcao eletrica", "direção elétrica", "direcao hidraulica"), "Direção leve", "Facilita as manobras e o dia a dia na cidade."),
+    (("retrovisores eletricos", "retrovisores elétricos"), "Retrovisores elétricos", "Ajuste do retrovisor sem sair do banco."),
+    (("vidros eletricos", "vidros elétricos"), "Vidros elétricos", "Praticidade nos quatro cantos do carro."),
+    (("alarme",), "Alarme", "Mais tranquilidade quando o carro fica estacionado."),
+    (("banco do motorista com ajuste de altura",), "Ajuste de altura do banco", "Posição de dirigir certa para cada pessoa."),
+    (("volante com regulagem",), "Volante regulável", "Encontre a posição ideal para dirigir."),
+    (("turbo",), "Motor turbo", "Mais força nas retomadas com consumo equilibrado."),
+]
+
+
+def curiosidades_do_carro(c, extras=()):
+    """Itens do próprio carro (cadastro + ficha da versão) que têm uma explicação útil. Devolve [(titulo, explicacao, item)]."""
+    itens = difs(c) + [str(x) for x in extras] + [c.get("versao") or ""]
+    achados, vistos = [], set()
+    for item in itens:
+        base = sem_acento(item)
+        for chaves, titulo, texto in CURIOSIDADES:
+            if titulo in vistos:
+                continue
+            if any(sem_acento(k) in base for k in chaves):
+                achados.append((titulo, texto, item))
+                vistos.add(titulo)
+    return achados
+
+
+# ---------------------------------------------------------------- classificação dos takes
+CATEGORIAS = {
+    "frente": "Por fora", "lateral": "Por fora", "traseira": "Traseira", "roda": "Detalhe", "bancos": "Conforto",
+    "painel": "Tecnologia", "interior": "Por dentro", "porta_malas": "Espaço", "motor": "Motor", "geral": "",
+}
+ORDEM_TOUR = ["frente", "lateral", "roda", "traseira", "bancos", "interior", "painel", "porta_malas", "motor", "geral"]
+PALAVRAS = [
+    ("porta_malas", ("porta-malas", "porta malas", "bagageiro", "mala")),
+    ("motor", ("motor", "cofre")),
+    ("roda", ("roda", "pneu", "calota")),
+    ("painel", ("painel", "volante", "multim", "central", "cockpit", "console", "tela", "instrumentos")),
+    ("bancos", ("banco", "couro", "estofad", "assento")),
+    ("interior", ("interior", "interno", "cabine", "por dentro")),
+    ("traseira", ("traseira", "traseiro", "lanterna", "parte de tras")),
+    ("frente", ("dianteira", "frente", "frontal", "farol", "grade", "capo")),
+    ("lateral", ("lateral", "perfil", "porta", "exterior")),
+]
+
+
+def categoria_take(take):
+    """Em qual parte do carro o take foca (pela análise da IA: plano e descrição do melhor trecho)."""
+    a = take.get("analise") or {}
+    segs = a.get("segmentos") or []
+    melhor = max(segs, key=lambda s: float(s.get("nota") or 0), default={})
+    texto = sem_acento(" ".join([str(melhor.get("plano", "")), str(melhor.get("descricao", "")), str(a.get("resumo", ""))]))
+    for cat, chaves in PALAVRAS:
+        if any(k in texto for k in chaves):
+            return cat
+    return "geral"
+
+
+def melhor_trecho(take, dur_max=3.2, dur_min=1.0):
+    """(início, duração) do melhor trecho do take: o segmento de maior nota, limitado ao tamanho do arquivo."""
+    total = float(take.get("dur") or 0) or 4.0
+    segs = (take.get("analise") or {}).get("segmentos") or []
+    s = max(segs, key=lambda x: (float(x.get("nota") or 0), -float(x.get("inicio") or 0)), default=None)
+    ini = float(s.get("inicio") or 0) if s else min(0.3, total * 0.1)
+    fim = float(s.get("fim") or (ini + dur_max)) if s else total
+    dur = min(dur_max, max(fim - ini, dur_min), max(total - ini, 0.5))
+    if ini + dur > total:
+        ini = max(total - dur, 0)
+    return round(ini, 2), round(max(dur, 0.5), 2)
+
+
+# ---------------------------------------------------------------- cenas dos vídeos (o produtor renderiza)
+def cena_foto(foto, dur=3.0, **txt):
+    return {"tipo": "foto", "arquivo": foto, "dur": dur, **txt}
+
+
+def construir_cenas(tipo, carro, marca, fotos, takes, extras=()):
+    """Lista de cenas para o produtor. `fotos`: caminhos; `takes`: dicts com 'arquivo' (caminho), 'dur', 'analise'.
+    Regra da loja: o preço só aparece depois de apresentar o carro (nunca na 1ª cena)."""
+    if not fotos and not takes:
+        raise ValueError("Este carro não tem fotos nem takes para o vídeo.")
+    nome = nome_carro(carro)
+    ft = fatos(carro)
+    fim = cena_foto((fotos or [None])[-1], 2.6, **cta(marca)) if fotos else None
+    ciclo = (lambda i: fotos[i % len(fotos)]) if fotos else None
+    abertura = cena_foto(fotos[0], 3.0, titulo=nome, detalhe=ft) if fotos else None
+    cenas = []
+    if tipo == "reels":
+        return cenas_reels(carro, marca, fotos, takes)
+    if tipo == "movimento" and takes:
+        cenas.append(dict(abertura, dur=2.4) if abertura else {"tipo": "take", "arquivo": takes[0]["arquivo"], "ini": 0, "dur": 2.4, "titulo": nome, "detalhe": ft})
+        melhores = sorted(range(len(takes)), key=lambda i: -float((takes[i].get("analise") or {}).get("qualidade_geral") or 0))[:4]
+        for i in sorted(melhores):
+            t = takes[i]
+            ini, dur = melhor_trecho(t, 2.6)
+            cenas.append({"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": dur, "titulo": CATEGORIAS.get(categoria_take(t), ""), "detalhe": ""})
+        cenas.append(cena_foto(fotos[-1], 2.6, destaque=preco_txt(carro), detalhe=condicao(marca)) if fotos and preco_txt(carro) else None)
+        cenas.append(fim)
+        return [c for c in cenas if c]
+    if tipo == "curiosidade":
+        cur = curiosidades_do_carro(carro, extras)[:3]
+        cenas.append(cena_foto(fotos[0], 2.6, titulo="Você sabia?", destaque=modelo_ano(carro)))
+        for i, (titulo, texto, _item) in enumerate(cur):
+            cenas.append(cena_foto(ciclo(i + 1), 3.2, titulo=f"{modelo_ano(carro)} tem", destaque=titulo, detalhe=texto))
+        if not cur:
+            cenas.append(cena_foto(ciclo(1), 3.0, titulo="Confira", detalhe=ft))
+        cenas.append(fim)
+        return cenas
+    if tipo == "detalhes":
+        itens = difs(carro)[:4] or ([bonito(carro["cambio"])] if carro.get("cambio") else [])
+        cenas.append(cena_foto(fotos[0], 2.8, titulo=nome, detalhe="O que você leva:"))
+        for i, d in enumerate(itens):
+            cenas.append(cena_foto(ciclo(i + 1), 2.5, destaque=d))
+        cenas.append(fim)
+        return cenas
+    if tipo == "oferta":  # apresenta, mostra o que tem, só então o preço e as condições
+        d = difs(carro)
+        cenas.append(abertura)
+        cenas.append(cena_foto(ciclo(1), 3.0, titulo="Equipado", detalhe=" · ".join(d[:3]) or bonito(carro.get("cor"))))
+        if preco_txt(carro):
+            cenas.append(cena_foto(ciclo(2), 3.4, titulo="Oportunidade", destaque=preco_txt(carro), detalhe=condicao(marca)))
+        cenas.append(fim)
+        return cenas
+    # vitrine (padrão): sem preço, só apresentação
+    d = difs(carro)
+    cenas.append(abertura)
+    cenas.append(cena_foto(ciclo(1), 3.0, titulo="Por fora", detalhe=bonito(carro.get("cor"))))
+    cenas.append(cena_foto(ciclo(2), 3.0, titulo="Equipado", detalhe=d[0] if d else ""))
+    cenas.append(cena_foto(ciclo(3), 3.0, titulo="Confira", detalhe=d[1] if len(d) > 1 else ft))
+    cenas.append(fim)
+    return cenas
+
+
+def cenas_reels(carro, marca, fotos, takes):
+    """Reels de ~25–30 s só com os takes, na ordem de um tour (por fora → por dentro → tecnologia): abertura com dados do carro,
+    o preço depois da apresentação e o fechamento para o WhatsApp."""
+    if len(takes) < 3:
+        raise ValueError("Para o Reels automático grave ao menos 3 takes (veja o roteiro de gravação do carro).")
+    por_cat = {}
+    for t in takes:
+        por_cat.setdefault(categoria_take(t), []).append(t)
+    escolhidos = []
+    for cat in ORDEM_TOUR:  # um take (o melhor) de cada parte do carro, na ordem do tour
+        if cat in por_cat:
+            escolhidos.append((cat, max(por_cat[cat], key=lambda t: float((t.get("analise") or {}).get("qualidade_geral") or 0))))
+    extras = [t for t in takes if all(t is not e[1] for e in escolhidos)]
+    for t in sorted(extras, key=lambda t: -float((t.get("analise") or {}).get("qualidade_geral") or 0)):
+        if len(escolhidos) >= 8:
+            break
+        escolhidos.append(("geral", t))
+    escolhidos = escolhidos[:8]
+    nome, ft = nome_carro(carro), fatos(carro)
+    cenas = []
+    for i, (cat, t) in enumerate(escolhidos):
+        ini, dur = melhor_trecho(t, 3.2 if i else 3.6)
+        c = {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": dur, "titulo": "", "detalhe": ""}
+        if i == 0:
+            c.update(titulo=nome, detalhe=ft)
+        else:
+            c.update(titulo=CATEGORIAS.get(cat, ""))
+        cenas.append(c)
+    if preco_txt(carro) and len(cenas) >= 3:  # o preço entra depois de apresentar o carro, sobre o take do meio
+        alvo = cenas[min(len(cenas) - 1, max(2, len(cenas) * 2 // 3))]
+        alvo.update(titulo="Oportunidade", destaque=preco_txt(carro), detalhe=condicao(marca))
+    cenas.append(cena_foto(fotos[-1], 2.6, **cta(marca)) if fotos else {"tipo": "take", "arquivo": escolhidos[-1][1]["arquivo"], "ini": 0, "dur": 2.6, **cta(marca)})
+    return cenas
+
+
+# ---------------------------------------------------------------- legendas
+def legenda(tipo, carro, marca, extras=()):
+    nome, ft = nome_carro(carro, versao=True), fatos(carro)
+    zap = f"📲 {marca.get('cta') or 'Chama no WhatsApp'}" + (f": {zap_txt(marca)}" if zap_txt(marca) else "")
+    if tipo == "curiosidade":
+        cur = curiosidades_do_carro(carro, extras)[:3]
+        linhas = [f"Você sabia? O {modelo_ano(carro)} da TopCar tem:"] + [f"✅ {t}: {x}" for t, x, _ in cur] + ["", nome + (f" · {ft}" if ft else "")]
+    elif tipo == "oferta":
+        linhas = [f"{nome}", ft, "", f"💰 {preco_txt(carro)}" if preco_txt(carro) else "", condicao(marca)]
+    elif tipo == "reels":
+        linhas = [f"Tour completo: {nome}", ft, "", f"Preço e condições no vídeo. {condicao(marca)}".strip()]
+    else:
+        linhas = [nome, ft, "", " · ".join(difs(carro)[:4])]
+    linhas += ["", zap, "", HASHTAGS]
+    out, vazio = [], False
+    for l in linhas:  # sem linhas em branco repetidas
+        if not str(l).strip():
+            if out and not vazio:
+                out.append("")
+            vazio = True
+        else:
+            out.append(str(l))
+            vazio = False
+    return "\n".join(out).strip()
+
+
+# ---------------------------------------------------------------- roteiro de gravação (Reels de tour guiado)
+def roteiro_gravacao(carro, marca, takes=()):
+    """Roteiro para imprimir e gravar na loja: gancho, os planos (o que filmar, dica, fala), fechamento e checklist.
+    `takes` (opcional): takes já gravados; cada plano mostra se já está coberto."""
+    nome, mod, ano = nome_carro(carro), bonito(carro.get("modelo")), carro.get("ano") or ""
+    d = difs(carro)
+    base = sem_acento(" ".join(d) + " " + str(carro.get("versao", "")))
+    tem = lambda *ks: any(sem_acento(k) in base for k in ks)  # noqa: E731
+    cambio = bonito(carro.get("cambio")).lower()
+    cobertos = {categoria_take(t) for t in takes}
+    km = km_txt(carro)
+    fala_dados = f"{mod} {ano}" + (f", {cambio}" if cambio else "") + (f", só {km} rodados" if km else "")
+    ganchos = [
+        f"Procurando um {mod} {ano} em Olinda? Vem ver esse aqui.",
+        f"Olha que {mod} {ano} chegou na TopCar" + (f", {cambio}." if cambio else "."),
+        f"Esse {mod} {ano} tem muita coisa pra te mostrar. Vem comigo.",
+    ]
+    planos = [
+        dict(cat="frente", titulo="Abertura: frente do carro", filmar="Você ao lado do carro, câmera na altura do peito, carro em 3/4 pela frente. Comece falando para a câmera.",
+             dica="Luz do dia, sem contraluz. Vertical 9:16, 60 fps. 4 a 5 segundos.", fala=f"{ganchos[0]} {fala_dados}.", dur=5),
+        dict(cat="lateral", titulo="Lateral andando", filmar="Caminhe ao longo da lateral do carro, câmera estável, mostrando o perfil e as rodas.", dica="Passos lentos; segure o celular com as duas mãos.",
+             fala="", dur=3),
+    ]
+    if tem("roda", "liga"):
+        planos.append(dict(cat="roda", titulo="Detalhe da roda", filmar="Aproxime da roda de liga leve e suba devagar até o farol.", dica="Movimento lento de baixo para cima.", fala="", dur=2))
+    planos.append(dict(cat="traseira", titulo="Traseira", filmar="Gire pela traseira mostrando lanternas e porta-malas fechado.", dica="Faça um arco curto em volta do carro.", fala="", dur=3))
+    planos.append(dict(cat="bancos", titulo="Por dentro: bancos", filmar="Abra a porta do motorista e mostre os bancos" + (" de couro" if tem("couro") else "") + " e o console.",
+                       dica="Abra a porta com a câmera já rodando; evite sombra forte no banco.", fala="Por dentro, olha o acabamento." if tem("couro") else "Por dentro, tudo conservado.", dur=3))
+    planos.append(dict(cat="painel", titulo="Painel e multimídia", filmar="Mostre o volante, o painel e a tela da central" + (" com Apple CarPlay / Android Auto" if tem("carplay", "android auto") else "") + ".",
+                       dica="Ligue a tela antes de gravar; limpe a tela do carro.",
+                       fala=("Tem " + ("Apple CarPlay e Android Auto" if tem("carplay", "android auto") else "central multimídia") + ".") if tem("carplay", "android auto", "multim") else "", dur=3))
+    destaque = [(t, x) for t, x, _ in curiosidades_do_carro(carro) if t in ("Câmera de ré", "Teto solar", "Chave presencial", "Piloto automático", "Start-Stop", "Sensor de estacionamento", "Ar digital")][:1]
+    if destaque:
+        planos.append(dict(cat="geral", titulo=f"Destaque: {destaque[0][0]}", filmar=f"Mostre {destaque[0][0].lower()} em uso (o botão, a tela ou o recurso funcionando).",
+                           dica="Close curto, mostrando o recurso funcionando.", fala=f"{destaque[0][0]}: {destaque[0][1]}", dur=3))
+    planos.append(dict(cat="porta_malas", titulo="Espaço do porta-malas", filmar="Abra o porta-malas e mostre o espaço.", dica="Porta-malas vazio e limpo.", fala="E o porta-malas é espaçoso.", dur=2))
+    for p in planos:
+        p["coberto"] = p["cat"] in cobertos and p["cat"] != "geral"
+    fechamento = []
+    if preco_txt(carro):
+        fechamento.append(dict(titulo="Preço e condições (depois de mostrar o carro)", filmar="Volte para a frente do carro e fale para a câmera.", dica="Só agora o preço.",
+                               fala=f"Esse {mod} sai por {preco_txt(carro)}. " + "; ".join(x for x in (condicao(marca), condicao(marca, 1), condicao(marca, 2)) if x) + ".", dur=6))
+    fechamento.append(dict(titulo="Chamada para o WhatsApp", filmar="Olhando para a câmera, sorrindo.", dica="Termine com a chamada, sem enrolar.", fala=(marca.get("cta") or "Chama no WhatsApp da TopCar") + ".", dur=3))
+    total = sum(p["dur"] for p in planos + fechamento)
+    return {
+        "titulo": f"Tour guiado: {nome}", "formato": "Reels · tour guiado com apresentador", "duracao": total, "gancho": ganchos[0], "ganchos_alternativos": ganchos[1:],
+        "planos": planos, "fechamento": fechamento,
+        "checklist": ["Carro lavado e limpo por dentro", "Tela da central ligada", "Bateria do celular e espaço livre", "Vertical 9:16, 60 fps, lente limpa",
+                      "Luz natural (evite contraluz)", "Microfone de lapela, se tiver", "Dados conferidos: " + (fatos(carro) or "veja a ficha do carro")],
+        "regras": (marca.get("regras_loja") or [])[:5],
+        "legenda": legenda("reels", carro, marca),
+    }
+
+
+# ---------------------------------------------------------------- cronograma semanal
+# (dia da semana 0=segunda) → tipos de Story do dia
+ROTINA_STORIES = {0: ["oferta", "curiosidade"], 1: ["vitrine", "curiosidade"], 2: ["oferta", "detalhes"], 3: ["curiosidade", "movimento"],
+                  4: ["oferta", "vitrine"], 5: ["oferta", "movimento"], 6: ["curiosidade"]}
+DIAS_REELS = (0, 2, 4)  # segunda, quarta e sexta
+HORA = {"story1": "10:00", "story2": "18:00", "reels": "12:00"}
+TITULO_TIPO = {"oferta": "Oferta rápida", "curiosidade": "Você sabia?", "vitrine": "Vitrine", "detalhes": "O que você leva", "movimento": "Em movimento", "reels": "Reels · tour guiado"}
+
+
+def inicio_da_semana(d):
+    return d - dt.timedelta(days=d.weekday())
+
+
+def planejar_semana(inicio, carros, pecas_existentes=(), marca=None, evitar=()):
+    """Monta os Stories e Reels da semana que começa em `inicio` (segunda).
+    carros: [{pid, nome, dias, fotos, takes, itens}] só os disponíveis. Não repete carro no mesmo dia nem o mesmo tipo no mesmo carro na semana;
+    carros com mais dias no pátio e com menos conteúdo recente vêm primeiro. Devolve só as peças NOVAS (o que já existe é respeitado)."""
+    ocupados = {(p["data"], p.get("formato", "story"), p["tipo"]) for p in pecas_existentes if p.get("status") != "descartado"}
+    usos = {}
+    for p in pecas_existentes:
+        if p.get("status") != "descartado":
+            usos[p["projeto"]] = usos.get(p["projeto"], 0) + 1
+    usados_tipo = {(p["projeto"], p["tipo"]) for p in pecas_existentes if p.get("status") != "descartado"} | set(evitar)
+    novas = []
+
+    def escolher(tipo, dia, preferencia):
+        do_dia = {p["projeto"] for p in list(pecas_existentes) + novas if p["data"] == dia and p.get("status") != "descartado"}
+        cand = []
+        for c in carros:
+            if c["pid"] in do_dia or (c["pid"], tipo) in usados_tipo:
+                continue
+            if c["fotos"] < 3 and not (tipo in ("movimento", "reels") and c["takes"] >= 3):
+                continue
+            if tipo == "movimento" and c["takes"] < 2:
+                continue
+            if tipo == "curiosidade" and len(c.get("itens", [])) < 2:
+                continue
+            cand.append(c)
+        if not cand:
+            return None
+        cand.sort(key=lambda c: (usos.get(c["pid"], 0), preferencia(c)))
+        return cand[0]
+
+    for k in range(7):
+        dia = inicio + dt.timedelta(days=k)
+        dia_s = dia.isoformat()
+        for n, tipo in enumerate(ROTINA_STORIES[k]):
+            if (dia_s, "story", tipo) in ocupados:
+                continue
+            c = escolher(tipo, dia_s, (lambda c: (-c["dias"])) if tipo == "oferta" else (lambda c: (-c["takes"], -c["dias"])))
+            if not c:
+                continue
+            novas.append({"data": dia_s, "hora": HORA["story1" if n == 0 else "story2"], "formato": "story", "tipo": tipo, "projeto": c["pid"], "carro": c["nome"]})
+            usos[c["pid"]] = usos.get(c["pid"], 0) + 1
+            usados_tipo.add((c["pid"], tipo))
+        if k in DIAS_REELS and (dia_s, "reels", "reels") not in ocupados:
+            c = escolher("reels", dia_s, lambda c: (-min(c["takes"], 1), -c["dias"]))
+            if c:
+                novas.append({"data": dia_s, "hora": HORA["reels"], "formato": "reels", "tipo": "reels", "projeto": c["pid"], "carro": c["nome"]})
+                usos[c["pid"]] = usos.get(c["pid"], 0) + 1
+                usados_tipo.add((c["pid"], "reels"))
+    return novas

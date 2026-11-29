@@ -1,0 +1,31 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Studio · {{ v.modelo_fmt }}{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
+  <p style="margin:0 0 10px"><a href="{% url 'captacao:estudio_carros' %}" style="color:var(--mu);text-decoration:none">← Carros e takes</a></p>
+  <div class="titulo-pg"><div><h1>{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }}</h1>
+    <small>{{ v.versao_fmt }}{% if v.km %} · {{ v.km|floatformat:0 }} km{% endif %}{% if v.cambio_fmt %} · {{ v.cambio_fmt }}{% endif %}{% if v.cor_fmt %} · {{ v.cor_fmt }}{% endif %}</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:carro' v.pk %}">Ficha no CRM</a></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+
+  {% if roteiro %}
+  <div class="box" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">1 · Roteiro de gravação</h2>
+      <a class="btn sm" href="{% url 'captacao:estudio_roteiro' v.pk %}" target="_blank">Imprimir roteiro</a></div>
+    <p style="color:var(--mu);margin:6px 0 10px">{{ roteiro.formato }} · cerca de {{ roteiro.duracao }} s · {{ roteiro.takes }} take{{ roteiro.takes|pluralize }} já enviado{{ roteiro.takes|pluralize }}</p>
+    <p style="margin:0 0 10px"><b>Gancho:</b> “{{ roteiro.gancho }}”</p>
+    <ol class="rot-lista">{% for p in roteiro.planos %}<li class="{% if p.coberto %}ok{% endif %}"><b>{{ p.titulo }}</b> <small>{{ p.dur }} s</small>{% if p.coberto %} <span class="badge enviado">gravado</span>{% endif %}<br><small style="color:var(--mu)">{{ p.filmar }}</small></li>{% endfor %}</ol>
+  </div>
+  {% endif %}
+
+  <div class="box" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">Ideias da IA para este carro</h2>
+    <button class="btn sm sec" hx-post="{% url 'captacao:estudio_ideias' v.pk %}" hx-target="#ideias" hx-swap="innerHTML" hx-indicator="#ideias-sp">Gerar ideias</button></div>
+    <p id="ideias-sp" class="htmx-indicator" style="color:var(--mu);margin:6px 0 0">A IA está pensando… (até 1 minuto)</p>
+    <div id="ideias">{% if roteiro.ideias %}{% include "captacao/_ideias_ia.html" with ideias=roteiro.ideias %}{% else %}<p style="color:var(--mu);margin:8px 0 0">Ganchos de abertura, curiosidades, ideias de Reels e de Stories feitas pela IA com os dados deste carro e as regras da loja.</p>{% endif %}</div></div>
+
+  <div class="box" id="videos"><h2 style="margin-top:0">2 · Takes e conteúdo</h2>
+    <div id="vcarro" hx-get="{% url 'captacao:carro_videos' v.pk %}" hx-trigger="load" hx-swap="outerHTML"><p style="color:var(--mu)">Carregando…</p></div></div>
+</div>
+{% endblock %}

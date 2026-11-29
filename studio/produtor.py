@@ -61,21 +61,23 @@ def quebrar(draw, texto, f, largura):
     return linhas
 
 
-def camada_texto(cena, marca, destino):
+def camada_texto(cena, marca, destino, logo=None):
     """PNG transparente 1080x1920: degradê na base, marca no topo, título/destaque/detalhe no terço inferior."""
     cor = cor_hex((marca.get("cores") or {}).get("primaria"))
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    for y in range(H - 900, H):  # degradê preto na base para o texto ler sobre qualquer foto
-        a = int(215 * ((y - (H - 900)) / 900) ** 1.4)
+    for y in range(H - 1150, H):  # degradê preto na base para o texto ler sobre qualquer foto
+        a = int(235 * ((y - (H - 1150)) / 1150) ** 1.25)
         d.line([(0, y), (W, y)], fill=(0, 0, 0, a))
     for y in range(0, 330):  # e leve no topo para a marca
         d.line([(0, y), (W, y)], fill=(0, 0, 0, int(120 * (1 - y / 330) ** 1.6)))
-    logo = marca.get("logoTexto") or {"a": "TOP", "b": "CAR"}
-    fa, fb = fonte(64), fonte(64)
-    x = 60
-    d.text((x, ZONA_TOPO - 120), str(logo.get("a", "")), font=fa, fill=cor + (255,))
-    d.text((x + d.textlength(str(logo.get("a", "")), font=fa), ZONA_TOPO - 120), str(logo.get("b", "")), font=fb, fill=(255, 255, 255, 255))
+    if logo and Path(logo).exists():  # a logo oficial da loja (imagem), no topo à esquerda
+        lg = Image.open(logo).convert("RGBA")
+        larg = 300
+        lg = lg.resize((larg, int(lg.height * larg / lg.width)), Image.LANCZOS)
+        img.alpha_composite(lg, (50, ZONA_TOPO - 150))
+    else:
+        d.text((60, ZONA_TOPO - 120), "TOPCAR", font=fonte(64), fill=cor + (255,))
     blocos = []
     if cena.get("titulo"):
         blocos.append((cena["titulo"], fonte(78), (255, 255, 255)))
@@ -92,8 +94,7 @@ def camada_texto(cena, marca, destino):
     if linhas:
         d.rectangle([60, y - 34, 60 + 150, y - 24], fill=cor + (255,))
     for ln, f, c in linhas:
-        d.text((62, y + 2), ln, font=f, fill=(0, 0, 0, 160))  # sombra
-        d.text((60, y), ln, font=f, fill=c + (255,))
+        d.text((60, y), ln, font=f, fill=c + (255,), stroke_width=4, stroke_fill=(0, 0, 0, 215))  # contorno: lê sobre foto clara ou escura
         y += f.size * 1.18
     img.save(destino)
 
@@ -155,7 +156,7 @@ def cena_take(cena, camada, destino):
            "-filter_complex", filtro, "-map", "[o]", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-an", str(destino)])
 
 
-def produzir(cenas, destino, marca=None, musica=None, progresso=None):
+def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None):
     """Renderiza o plano de cenas em `destino` (.mp4). Devolve a duração total. `progresso(texto)` é opcional."""
     marca = marca or {}
     destino = Path(destino)
@@ -169,7 +170,7 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None):
             if progresso:
                 progresso(f"cena {i} de {len(cenas)}")
             camada = tmp / f"t{i}.png"
-            camada_texto(cena, marca, camada)
+            camada_texto(cena, marca, camada, logo)
             trecho = tmp / f"c{i}.mp4"
             if cena["tipo"] == "take":
                 cena_take(cena, camada, trecho)

@@ -3,7 +3,7 @@
 {% block titulo %}Vídeos{% endblock %}
 {% block content %}
 <div class="pg" style="max-width:none;padding-bottom:0">
-  {% include "captacao/_abas.html" with grupo="video" ativa=ativa %}
+  {% include "captacao/_abas.html" with grupo="estudio" ativa=ativa %}
   <iframe id="studio-frame" src="{{ src }}" title="{{ titulo_painel }}" allow="autoplay; clipboard-write; microphone" style="width:100%;height:calc(100vh - 150px);min-height:560px;border:1px solid var(--line);border-radius:var(--r);background:var(--sf);display:block"></iframe>
 </div>
 {% endblock %}
@@ -15,6 +15,6 @@ window.addEventListener('message', function (e) {
   var q = new URLSearchParams();
   if (d.projeto) q.set('projeto', d.projeto);
   if (d.conteudo) q.set('conteudo', d.conteudo);
-  location.href = "{% url 'captacao:video_editor' %}" + (q.toString() ? '?' + q : '');
+  location.href = "{% url 'captacao:estudio_editor' %}" + (q.toString() ? '?' + q : '');
 });
 </script>{% endblock %}

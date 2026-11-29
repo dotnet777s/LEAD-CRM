@@ -1,0 +1,13 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Postagens{% endblock %}
+{% block titulo %}Conteúdo{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="conteudo" ativa="postagens" %}
+  <div class="titulo-pg"><div><h1>Postagens</h1><small>Vídeos prontos para postar e o que já foi ao ar. Baixe, copie a legenda, poste e marque.</small></div>
+    <nav class="tabs" style="margin:0"><a href="?a=prontas" class="{% if aba != 'postadas' %}on{% endif %}">Prontas ({{ prontas }})</a><a href="?a=postadas" class="{% if aba == 'postadas' %}on{% endif %}">Postadas ({{ postadas }})</a></nav></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <div class="sv-grid">{% for s in pecas %}{% include "captacao/_peca_card.html" %}
+    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">{% if aba == 'postadas' %}Nada postado ainda.{% else %}Nenhum vídeo pronto. Aprove peças no <a href="{% url 'captacao:estudio_hoje' %}">Studio</a> ou no <a href="{% url 'captacao:conteudo_semana' %}">cronograma</a>.{% endif %}</div>{% endif %}{% endfor %}</div>
+</div>
+{% endblock %}

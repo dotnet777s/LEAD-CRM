@@ -1,0 +1,10 @@
+{% if erro %}<p class="err" style="margin:8px 0 0">⚠ {{ erro }}</p>{% endif %}
+{% if ideias %}
+<div class="ideias-grade">
+  <div><h3>Ganchos de abertura</h3><ul>{% for g in ideias.ganchos %}<li>“{{ g }}”</li>{% endfor %}</ul></div>
+  <div><h3>Curiosidades</h3><ul>{% for g in ideias.curiosidades %}<li>{{ g }}</li>{% endfor %}</ul></div>
+  <div><h3>Ideias de Reels</h3><ul>{% for g in ideias.ideias_reels %}<li><b>{{ g.titulo }}</b><br><small>{{ g.conceito }}</small></li>{% endfor %}</ul></div>
+  <div><h3>Ideias de Stories</h3><ul>{% for g in ideias.ideias_stories %}<li><b>{{ g.titulo }}</b><br><small>{{ g.conceito }}</small></li>{% endfor %}</ul></div>
+</div>
+<style>.ideias-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:10px}.ideias-grade h3{font-size:13.5px;margin:0 0 6px}.ideias-grade ul{margin:0;padding-left:18px;display:grid;gap:6px}</style>
+{% endif %}

@@ -374,3 +374,16 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .sv-take{display:flex;flex-direction:column;gap:3px}
 .sv-take img,.sv-take-sem{width:100%;aspect-ratio:9/14;object-fit:cover;border-radius:8px;background:var(--sf3);display:grid;place-items:center}
 .htmx-indicator{opacity:0;transition:opacity .2s}.htmx-request .htmx-indicator,.htmx-request.htmx-indicator{opacity:1}
+
+/* cronograma semanal e roteiro */
+.sem-grade{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:start}
+.sem-dia{background:var(--sf);border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:7px;min-height:160px}
+.sem-dia.hoje{border-color:var(--brand-line);box-shadow:0 0 0 1px var(--brand-line) inset}
+.sem-cab{display:flex;justify-content:space-between;align-items:baseline}
+.sem-peca{display:flex;gap:7px;align-items:center;text-align:left;background:var(--sf2);border:1px solid var(--line2);border-radius:9px;padding:7px 8px;cursor:pointer;width:100%}
+.sem-peca:hover{border-color:var(--brand)}
+.sem-t{display:flex;flex-direction:column;min-width:0;flex:1}.sem-t b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sem-t small{color:var(--mu);font-size:11px}
+.sem-ponto{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.st-pronto .sem-ponto,.st-postado .sem-ponto{background:var(--brand)}.st-na-fila .sem-ponto,.st-produzindo .sem-ponto,.st-gravar .sem-ponto{background:var(--warn)}.st-erro .sem-ponto{background:var(--danger)}
+@media(max-width:1100px){.sem-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rot-lista{margin:0;padding-left:20px;display:grid;gap:6px}.rot-lista li.ok b{color:var(--brand)}

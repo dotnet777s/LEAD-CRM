@@ -2628,87 +2628,52 @@ def _relogio_nuvem():
                 print("[nuvem] sincronização falhou:", e)
         time.sleep(60)
 
-# ================================================================ Sugestões do dia: Stories prontos para aprovar (produzidos pela fila)
+# ================================================================ Peças de conteúdo: Stories e Reels planejados, produzidos pela fila
 
 import produtor  # noqa: E402
+import conteudo as cont  # noqa: E402
 
-SUGESTOES = DADOS / "sugestoes.json"
+SUGESTOES = DADOS / "sugestoes.json"   # cada item é uma "peça" de conteúdo (Story ou Reels) com data, tipo, carro e estado
 TIPOS_SUGESTAO = {
-    "vitrine": "Vitrine do carro (fotos com preço e CTA)",
+    "oferta": "Oferta rápida (preço só depois de apresentar o carro)",
+    "curiosidade": "Você sabia? (o que cada equipamento do carro faz)",
+    "vitrine": "Vitrine (apresentação do carro)",
     "detalhes": "O que você leva (um equipamento por cena)",
-    "movimento": "Carro em movimento (takes + fotos)",
+    "movimento": "Em movimento (takes + fotos)",
+    "reels": "Reels · tour guiado (editado dos seus takes)",
 }
+LOGO_PADRAO = BASE / "static" / "studio" / "logo.png"
 
 
-def _preco(c):
-    p = str(c.get("preco") or "").strip()
-    return f"R$ {p}" if p else ""
+def logo_da_marca():
+    """A logo oficial: a enviada na Marca; se não houver, a que acompanha o Studio."""
+    m = ler_json(MARCA, {})
+    p = MARCA.parent / m["logo"] if m.get("logo") else None
+    return p if p and p.exists() else (LOGO_PADRAO if LOGO_PADRAO.exists() else None)
 
 
-def _km_txt(c):
-    k = int(re.sub(r"\D", "", str(c.get("km") or "")) or 0)
-    return f"{k:,} km".replace(",", ".") if k else ""
+def garantir_logo():
+    """Primeira vez: a Marca passa a usar a logo oficial da TopCar (o editor e os vídeos automáticos usam a mesma)."""
+    with trava:
+        m = ler_json(MARCA, {})
+        if not m.get("logo") and LOGO_PADRAO.exists():
+            shutil.copy(LOGO_PADRAO, MARCA.parent / "logo.png")
+            m["logo"] = "logo.png"
+            gravar_json(MARCA, m)
 
 
-def _difs(c):
-    return [x.strip() for x in re.split(r"[\n;]", str(c.get("diferenciais") or "")) if x.strip()]
-
-
-def legenda_sugestao(carro, marca):
-    nome = " ".join(x for x in (carro.get("marca"), carro.get("modelo"), carro.get("versao"), carro.get("ano")) if x)
-    fatos = " · ".join(x for x in (carro.get("cambio"), _km_txt(carro), carro.get("cor")) if x)
-    linhas = [nome.title() if nome.isupper() else nome, fatos, _preco(carro), "", marca.get("cta") or "Chama no WhatsApp"]
-    if marca.get("instagram"):
-        linhas.append(f"📍 {marca['nome'] if marca.get('nome') else 'TopCar'} · {marca['instagram']}")
-    return "\n".join(l for i, l in enumerate(linhas) if l or (i and linhas[i - 1]))
-
-
-def cenas_da_sugestao(pid, tipo, marca):
-    """Monta as cenas (com os arquivos já no disco) de uma sugestão. Baixa as fotos do AutoCerto se faltarem."""
+def dados_do_carro(pid, baixar_fotos=True):
+    """Tudo que o motor de conteúdo precisa de um carro: cadastro, fotos e takes prontos (com caminhos), ficha da versão."""
     pasta = pasta_projeto(pid)
     pj = ler_json(pasta / "projeto.json", {})
-    c = pj.get("carro") or {}
-    if len(fotos_de(pid)) < 6:
+    if baixar_fotos and len(fotos_de(pid)) < 6:
         importar_fotos_autocerto(pid, 8)
     fotos = [pasta / f["arquivo"] for f in fotos_de(pid) if (pasta / f["arquivo"]).exists()]
-    takes = [t for t in midias(pid)["takes"] if t.get("proxy") and (pasta / t["proxy"]).exists() and t.get("status") in ("pronto", "analisado")]
-    nome = " ".join(x for x in (c.get("marca"), c.get("modelo"), c.get("ano")) if x)
-    nome = nome.title() if nome.isupper() else nome
-    fatos = " · ".join(x for x in (c.get("cambio"), _km_txt(c)) if x)
-    cta = {"destaque": marca.get("cta") or "Chama no WhatsApp", "detalhe": " · ".join(x for x in (marca.get("nome"), marca.get("instagram")) if x)}
-    if len(fotos) < 2 and not takes:
-        raise produtor.ErroProducao("Este carro ainda não tem fotos suficientes (precisa de ao menos 2) nem takes.")
-    if not fotos:
-        raise produtor.ErroProducao("Este carro ainda não tem fotos para a abertura e o fechamento.")
-    abertura = {"tipo": "foto", "arquivo": fotos[0], "dur": 3.5, "titulo": nome, "destaque": _preco(c), "detalhe": fatos}
-    fim = {"tipo": "foto", "arquivo": fotos[-1] if len(fotos) > 1 else fotos[0], "dur": 3.0, **cta}
-    meio_fotos = fotos[1:-1] if len(fotos) > 2 else fotos[1:2]
-    if tipo == "movimento" and takes:
-        melhores = sorted(range(len(takes)), key=lambda i: -float((takes[i].get("analise") or {}).get("qualidade_geral") or 0))[:4]
-        cenas = [dict(abertura, dur=2.5)]
-        for i in sorted(melhores):  # os melhores takes, na ordem em que foram gravados
-            tk = takes[i]
-            dur = float(tk.get("dur") or 4)
-            cenas.append({"tipo": "take", "arquivo": pasta / tk["proxy"], "ini": min(max(0.3, dur * 0.1), max(dur - 2.7, 0)), "dur": min(2.6, max(dur - 0.4, 1.0)),
-                          "titulo": "", "detalhe": ""})
-        cenas.append(dict(fim, dur=2.5))
-        return cenas
-    if tipo == "detalhes":
-        difs = _difs(c)[:4] or ([c["cambio"]] if c.get("cambio") else [])
-        cenas = [dict(abertura, dur=3.0, destaque="", titulo=nome, detalhe="O que você leva:")]
-        for i, d in enumerate(difs):
-            cenas.append({"tipo": "foto", "arquivo": fotos[(i + 1) % len(fotos)], "dur": 2.6, "titulo": "", "destaque": d})
-        if len(cenas) == 1:
-            cenas.append({"tipo": "foto", "arquivo": fotos[-1], "dur": 3, "destaque": fatos})
-        cenas.append(fim)
-        return cenas
-    # vitrine
-    destaques = [("Por fora", c.get("cor") or ""), ("Equipado", (_difs(c) or [""])[0]), ("Confira", (_difs(c) or ["", ""])[1] if len(_difs(c)) > 1 else fatos)]
-    cenas = [abertura]
-    for foto, (tit, det) in zip(meio_fotos[:3], destaques):
-        cenas.append({"tipo": "foto", "arquivo": foto, "dur": 3.0, "titulo": tit, "detalhe": det})
-    cenas.append(fim)
-    return cenas
+    takes = [dict(t, arquivo=pasta / t["proxy"]) for t in midias(pid)["takes"]
+             if t.get("proxy") and (pasta / t["proxy"]).exists() and t.get("status") in ("pronto", "analisado")]
+    fv = pj.get("ficha_versao") or {}
+    extras = list(fv.get("diferenciais") or []) + list(fv.get("itens_serie") or [])
+    return pj.get("carro") or {}, fotos, takes, extras
 
 
 def alterar_sugestao(sid, **campos):
@@ -2720,19 +2685,47 @@ def alterar_sugestao(sid, **campos):
         gravar_json(SUGESTOES, lst)
 
 
+def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, **extra):
+    marca = ler_json(MARCA, {})
+    ficha = ficha or next((f for f in fichas_ativas() if f["id"] == pid), None) or abort(404)
+    carro = ficha["carro"]
+    pj = ler_json(PROJETOS / pid / "projeto.json", {})
+    fv = pj.get("ficha_versao") or {}
+    ex = list(fv.get("diferenciais") or [])
+    nome = cont.nome_carro(carro)
+    return {"id": uid("s"), "data": data, "hora": hora, "formato": "reels" if tipo == "reels" else "story", "tipo": tipo, "projeto": pid, "carro": nome,
+            "crm_id": (pj.get("topcrm") or {}).get("id"),
+            "titulo": f"{cont.TITULO_TIPO[tipo]}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": motivo,
+            "legenda": cont.legenda(tipo, carro, marca, ex), "status": "sugerido", "criado": time.time(), "thumb": ficha["thumb"], **extra}
+
+
+def cenas_da_sugestao(s, marca):
+    carro, fotos, takes, extras = dados_do_carro(s["projeto"])
+    tipo = s["tipo"]
+    if tipo == "movimento" and len(takes) < 2:
+        tipo = "vitrine"  # sem takes suficientes, vira vitrine com as fotos
+    if tipo != "reels" and len(fotos) < 2 and not takes:
+        raise produtor.ErroProducao("Este carro ainda não tem fotos suficientes (precisa de ao menos 2) nem takes.")
+    try:
+        return cont.construir_cenas(tipo, carro, marca, fotos, takes, extras)
+    except ValueError as e:
+        raise produtor.ErroProducao(str(e)) from None
+
+
 def produzir_sugestao(sid):
-    """Roda na fila única de vídeo: monta as cenas, renderiza e agenda o Story de hoje com o arquivo pronto."""
+    """Roda na fila única de vídeo: monta as cenas, renderiza e agenda a peça com o arquivo pronto."""
     s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None)
     if not s or s.get("status") not in ("na fila", "produzindo"):
         return
     try:
         alterar_sugestao(sid, status="produzindo", etapa="preparando as cenas", erro="")
         marca = ler_json(MARCA, {})
-        cenas = cenas_da_sugestao(s["projeto"], s["tipo"], marca)
+        cenas = cenas_da_sugestao(s, marca)
         pasta = RENDERS / sid
         pasta.mkdir(parents=True, exist_ok=True)
-        destino = pasta / "story.mp4"
-        dur = produtor.produzir(cenas, destino, marca, progresso=lambda t: alterar_sugestao(sid, etapa=t))
+        musicas = midias(s["projeto"]).get("musicas") or []
+        musica = next((pasta_projeto(s["projeto"]) / m["arquivo"] for m in musicas if m.get("arquivo") and (pasta_projeto(s["projeto"]) / m["arquivo"]).exists()), None)
+        dur = produtor.produzir(cenas, pasta / "story.mp4", marca, musica=musica, progresso=lambda t: alterar_sugestao(sid, etapa=t), logo=logo_da_marca())
         arquivo = f"/studio/renders/{sid}/story.mp4"
         with trava:
             cal = ler_json(CALENDARIO, [])
@@ -2740,76 +2733,97 @@ def produzir_sugestao(sid):
             if not e:
                 e = {"id": uid("e"), "sugestao": sid, "criado": time.time()}
                 cal.append(e)
-            e.update(data=s["data"], tipo="Stories", titulo=s["titulo"], projeto=s["projeto"], legenda=s.get("legenda", ""), status="planejado",
-                     arquivo=arquivo, carro=s.get("carro", ""))
+            e.update(data=s["data"], hora=s.get("hora", ""), tipo="Reels" if s.get("formato") == "reels" else "Stories", titulo=s["titulo"], projeto=s["projeto"],
+                     legenda=s.get("legenda", ""), status="planejado", arquivo=arquivo, carro=s.get("carro", ""))
             gravar_json(CALENDARIO, cal)
-        alterar_sugestao(sid, status="pronto", etapa="", arquivo=arquivo, video=f"/studio/previa/{sid}/story.mp4", previa=f"/studio/previa/{sid}/story.jpg", dur=dur, produzido=time.time(), entrada=e["id"])
+        alterar_sugestao(sid, status="pronto", etapa="", arquivo=arquivo, video=f"/studio/previa/{sid}/story.mp4", previa=f"/studio/previa/{sid}/story.jpg",
+                         dur=dur, produzido=time.time(), entrada=e["id"])
     except Exception as ex:  # noqa: BLE001
         alterar_sugestao(sid, status="erro", etapa="", erro=str(ex)[-250:])
 
 
-def gerar_sugestoes_dia(n=3, forcar=False):
-    """Escolhe os carros do dia (mais tempo sem conteúdo e mais dias no pátio) e propõe um Story para cada um."""
+def _cartas_para_planejar():
+    cartas = []
+    for f in fichas_ativas():
+        if f["estoque"].get("status") != "disponivel" or f["etapa"] == "cadastrar":
+            continue
+        pj = ler_json(PROJETOS / f["id"] / "projeto.json", {})
+        fv = pj.get("ficha_versao") or {}
+        itens = [t for t, _, _ in cont.curiosidades_do_carro(f["carro"], list(fv.get("diferenciais") or []))]
+        cartas.append({"pid": f["id"], "nome": cont.nome_carro(f["carro"]), "dias": f["dias_no_estoque"],
+                       "fotos": max(len(pj.get("autocerto_fotos") or []), f["fotos"]), "takes": f["takes"]["analisados"], "itens": itens, "ficha": f})
+    return cartas
+
+
+def planejar_semana_auto(inicio=None, refazer=False):
+    """Cronograma da semana: Stories (2 por dia) e Reels (seg, qua, sex) com carros do estoque, sem repetir. Só cria o que falta."""
     import datetime as _dt
     hoje = _dt.date.today()
+    inicio = inicio or cont.inicio_da_semana(hoje)
+    fim = inicio + _dt.timedelta(days=6)
     marca = ler_json(MARCA, {})
     with trava:
         lst = ler_json(SUGESTOES, [])
-        de_hoje = [s for s in lst if s["data"] == hoje.isoformat() and s["status"] != "descartado"]
-        if len([s for s in de_hoje if s["status"] != "sugerido"] + [s for s in de_hoje if s["status"] == "sugerido"]) >= n and not forcar:
-            return de_hoje
-        if forcar:
-            lst = [s for s in lst if not (s["data"] == hoje.isoformat() and s["status"] == "sugerido")]
-        corte = (hoje - _dt.timedelta(days=4)).isoformat()
-        corte_descarte = (hoje - _dt.timedelta(days=14)).isoformat()
-        recentes = {s["projeto"] for s in lst if s["data"] >= corte and s["status"] != "descartado"}
-        descartados = {(s["projeto"], s["tipo"]) for s in lst if s["status"] == "descartado" and s["data"] >= corte_descarte}
-        usos = {}
-        for s in lst:
-            if s["status"] in ("pronto", "postado", "produzindo", "na fila"):
-                usos[s["projeto"]] = usos.get(s["projeto"], 0) + 1
-        candidatos = []
-        for f in fichas_ativas():
-            pid = f["id"]
-            if f["estoque"].get("status") != "disponivel" or pid in recentes or f["etapa"] == "cadastrar":
+        if refazer:  # recomeça a semana: descarta o que ainda é só sugestão
+            for s in lst:
+                if inicio.isoformat() <= s["data"] <= fim.isoformat() and s["status"] in ("sugerido", "gravar"):
+                    s["status"] = "descartado"
+        semana = [s for s in lst if inicio.isoformat() <= s["data"] <= fim.isoformat()]
+        cartas = _cartas_para_planejar()
+        por_pid = {c["pid"]: c for c in cartas}
+        evitar = {(x["projeto"], x["tipo"]) for x in lst if x["status"] == "descartado" and inicio.isoformat() <= x["data"] <= fim.isoformat()}
+        novas = cont.planejar_semana(inicio, cartas, semana, marca, evitar)
+        criadas = []
+        for n in novas:
+            if n["data"] < hoje.isoformat():
                 continue
-            pj = ler_json(PROJETOS / pid / "projeto.json", {})
-            n_fotos = max(len(pj.get("autocerto_fotos") or []), f["fotos"])
-            if n_fotos < 3 and not f["takes"]["analisados"]:
-                continue
-            candidatos.append((usos.get(pid, 0), -f["dias_no_estoque"], pid, f, n_fotos))
-        candidatos.sort(key=lambda x: (x[0], 0 if x[3]["takes"]["analisados"] >= 2 else 1, x[1]))
-        novas, ja = [], {s["projeto"] for s in de_hoje}
-        for _, _, pid, f, n_fotos in candidatos:
-            if len(de_hoje) + len(novas) >= n:
-                break
-            if pid in ja:
-                continue
-            ordem = ["movimento"] if f["takes"]["analisados"] >= 2 else []
-            ordem += [t for t in ("vitrine", "detalhes", "movimento") if t not in ordem and (t != "movimento" or f["takes"]["analisados"])]
-            ocupados = {s["tipo"] for s in de_hoje + novas}
-            tipo = next((t for t in ordem if t not in ocupados and (pid, t) not in descartados), None) or next((t for t in ordem if (pid, t) not in descartados), None)
-            if not tipo:
-                continue
-            c = f["carro"]
-            nome = " ".join(x for x in (c.get("marca"), c.get("modelo"), c.get("ano")) if x)
-            nome = nome.title() if nome.isupper() else nome
-            motivo = (f"Há {f['dias_no_estoque']} dias na loja" if f["dias_no_estoque"] >= 15 else "Entrou há pouco: bom para dar visibilidade") \
-                + ("; tem takes gravados" if f["takes"]["analisados"] else f"; {n_fotos} fotos disponíveis")
-            novas.append({"id": uid("s"), "data": hoje.isoformat(), "projeto": pid, "carro": nome, "tipo": tipo,
-                          "titulo": f"{TIPOS_SUGESTAO[tipo].split(' (')[0]}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": motivo,
-                          "legenda": legenda_sugestao(c, marca), "status": "sugerido", "criado": time.time(),
-                          "thumb": f["thumb"]})
-        gravar_json(SUGESTOES, lst + novas)
-        return de_hoje + novas
+            c = por_pid[n["projeto"]]
+            motivo = f"{c['dias']} dias no pátio" if c["dias"] >= 15 else "Carro novo no pátio"
+            if n["tipo"] == "reels":
+                motivo += "; roteiro de gravação pronto" + ("; já tem takes" if c["takes"] else "")
+            criadas.append(nova_peca(n["projeto"], n["tipo"], n["data"], n["hora"], motivo, ficha=c["ficha"]))
+        gravar_json(SUGESTOES, lst + criadas)
+    return criadas
+
+
+def gerar_sugestoes_dia(n=3, forcar=False):
+    """Peças de hoje (Stories e Reels). Planeja a semana se faltar; `forcar` troca os Stories ainda não aprovados por outros carros."""
+    import datetime as _dt
+    hoje = _dt.date.today().isoformat()
+    if forcar:
+        with trava:
+            lst = ler_json(SUGESTOES, [])
+            for s in lst:
+                if s["data"] == hoje and s["status"] == "sugerido" and s.get("formato", "story") == "story":
+                    s["status"] = "descartado"
+            gravar_json(SUGESTOES, lst)
+    planejar_semana_auto()
+    if _dt.date.today().weekday() >= 4:  # sexta a domingo: já deixa a semana seguinte pronta
+        planejar_semana_auto(cont.inicio_da_semana(_dt.date.today()) + _dt.timedelta(days=7))
+    return [s for s in ler_json(SUGESTOES, []) if s["data"] == hoje and s["status"] != "descartado"]
+
+
+def _com_crm(lst):
+    """Peças antigas não guardavam o id do carro no CRM: completa."""
+    mapa = None
+    for s in lst:
+        s.setdefault("formato", "reels" if s.get("tipo") == "reels" else "story")
+        s.setdefault("hora", "")
+        if not s.get("crm_id"):
+            mapa = mapa or {p.name: (ler_json(p / "projeto.json", {}).get("topcrm") or {}).get("id") for p in PROJETOS.iterdir()}
+            s["crm_id"] = mapa.get(s["projeto"])
+    return lst
 
 
 @app.get("/api/sugestoes")
 def listar_sugestoes():
     import datetime as _dt
-    corte = (_dt.date.today() - _dt.timedelta(days=7)).isoformat()
+    hoje = _dt.date.today()
+    de = request.args.get("de") or (hoje - _dt.timedelta(days=7)).isoformat()
+    ate = request.args.get("ate") or (hoje + _dt.timedelta(days=21)).isoformat()
     vivos = {p.name for p in PROJETOS.iterdir()}
-    return jsonify([s for s in ler_json(SUGESTOES, []) if s["data"] >= corte and s["status"] != "descartado" and s["projeto"] in vivos])
+    return jsonify(_com_crm(sorted([s for s in ler_json(SUGESTOES, []) if de <= s["data"] <= ate and s["status"] != "descartado" and s["projeto"] in vivos],
+                                   key=lambda s: (s["data"], s.get("hora", ""), s.get("formato", "story")))))
 
 
 @app.post("/api/sugestoes/gerar")
@@ -2818,14 +2832,45 @@ def rota_gerar_sugestoes():
     return jsonify(gerar_sugestoes_dia(int(d.get("quantidade") or 3), bool(d.get("forcar"))))
 
 
+@app.post("/api/semana/planejar")
+def rota_planejar_semana():
+    import datetime as _dt
+    d = request.get_json(silent=True) or {}
+    try:
+        inicio = cont.inicio_da_semana(_dt.date.fromisoformat(d["inicio"])) if d.get("inicio") else None
+    except ValueError:
+        return erro("Data inválida.")
+    return jsonify(criadas=len(planejar_semana_auto(inicio, bool(d.get("refazer")))))
+
+
+def _peca(sid):
+    return next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None) or abort(404)
+
+
+@app.get("/api/sugestoes/<sid>")
+def obter_sugestao(sid):
+    return jsonify(_com_crm([_peca(sid)])[0])
+
+
 @app.post("/api/sugestoes/<sid>/aprovar")
 def aprovar_sugestao(sid):
-    s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None) or abort(404)
+    s = _peca(sid)
     if s["status"] in ("na fila", "produzindo"):
         return jsonify(s)
+    if s["tipo"] == "reels":
+        _, _, takes, _ = dados_do_carro(s["projeto"], baixar_fotos=False)
+        if len(takes) < 3:
+            return erro("Este Reels é editado dos seus takes: grave os planos do roteiro (imprima na aba Roteiro) e envie ao menos 3 takes.")
     alterar_sugestao(sid, status="na fila", etapa="aguardando a vez na fila", erro="", aprovado=time.time())
     fila.put(lambda: produzir_sugestao(sid))
-    return jsonify(next(x for x in ler_json(SUGESTOES, []) if x["id"] == sid))
+    return jsonify(_peca(sid))
+
+
+@app.post("/api/sugestoes/<sid>/gravar")
+def sugestao_gravar(sid):
+    _peca(sid)
+    alterar_sugestao(sid, status="gravar")
+    return jsonify(_peca(sid))
 
 
 @app.post("/api/sugestoes/<sid>/descartar")
@@ -2837,14 +2882,16 @@ def descartar_sugestao(sid):
 @app.put("/api/sugestoes/<sid>")
 def editar_sugestao(sid):
     d = request.get_json(silent=True) or {}
-    campos = {k: d[k] for k in ("legenda", "tipo") if k in d and (k != "tipo" or d[k] in TIPOS_SUGESTAO)}
+    campos = {k: d[k] for k in ("legenda", "data", "hora") if k in d}
+    if d.get("tipo") in TIPOS_SUGESTAO and d["tipo"] != "reels":
+        campos["tipo"] = d["tipo"]
     alterar_sugestao(sid, **campos)
-    return jsonify(ok=True)
+    return jsonify(_peca(sid))
 
 
 @app.post("/api/sugestoes/<sid>/postado")
 def sugestao_postada(sid):
-    s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None) or abort(404)
+    s = _peca(sid)
     alterar_sugestao(sid, status="postado", postado=time.time())
     if s.get("entrada"):
         with trava:
@@ -2856,25 +2903,78 @@ def sugestao_postada(sid):
     return jsonify(ok=True)
 
 
-@app.post("/api/projetos/<pid>/story-automatico")
-def story_automatico(pid):
-    """Story pronto com os takes/fotos do carro, sem IA e sem passar pelo editor: entra direto na fila."""
+@app.post("/api/projetos/<pid>/peca")
+def criar_peca_do_carro(pid):
+    """Peça para hoje deste carro (oferta, curiosidade, vitrine, detalhes, movimento ou reels). `aprovar` já manda para a fila."""
     import datetime as _dt
+    d = request.get_json(silent=True) or {}
     pasta_projeto(pid)
+    tipo = d.get("tipo") or "auto"
     ficha = next((f for f in fichas_ativas() if f["id"] == pid), None) or abort(404)
-    c = ficha["carro"]
-    marca = ler_json(MARCA, {})
-    tipo = "movimento" if ficha["takes"]["analisados"] else "vitrine"
-    nome = " ".join(x for x in (c.get("marca"), c.get("modelo"), c.get("ano")) if x)
-    nome = nome.title() if nome.isupper() else nome
-    s = {"id": uid("s"), "data": _dt.date.today().isoformat(), "projeto": pid, "carro": nome, "tipo": tipo,
-         "titulo": f"{TIPOS_SUGESTAO[tipo].split(' (')[0]}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": "Pedido por você na aba Vídeos",
-         "legenda": legenda_sugestao(c, marca), "status": "na fila", "etapa": "aguardando a vez na fila", "criado": time.time(), "aprovado": time.time(),
-         "thumb": ficha["thumb"]}
+    if tipo == "auto":
+        tipo = "movimento" if ficha["takes"]["analisados"] >= 2 else "oferta"
+    if tipo not in TIPOS_SUGESTAO:
+        return erro("Tipo de conteúdo desconhecido.")
+    s = nova_peca(pid, tipo, _dt.date.today().isoformat(), "", "Pedido por você", ficha=ficha)
     with trava:
         gravar_json(SUGESTOES, ler_json(SUGESTOES, []) + [s])
-    fila.put(lambda: produzir_sugestao(s["id"]))
+    if d.get("aprovar", True):
+        return aprovar_sugestao(s["id"])
     return jsonify(s)
+
+
+@app.post("/api/projetos/<pid>/story-automatico")
+def story_automatico(pid):
+    """Compatível com a versão anterior: Story do carro, com takes se houver."""
+    return criar_peca_do_carro(pid)
+
+
+@app.get("/api/roteiro/<pid>")
+def roteiro_do_carro(pid):
+    """Roteiro de gravação (para imprimir) do carro, já mostrando quais planos os takes existentes cobrem."""
+    pasta_projeto(pid)
+    carro, fotos, takes, _ = dados_do_carro(pid, baixar_fotos=False)
+    r = cont.roteiro_gravacao(carro, ler_json(MARCA, {}), takes)
+    r["carro"] = {**carro, "nome": cont.nome_carro(carro, versao=True)}
+    r["takes"] = len(takes)
+    r["thumb"] = next((f["thumb"] for f in fichas_ativas() if f["id"] == pid), None)
+    r["ideias"] = ler_json(pasta_projeto(pid) / "projeto.json", {}).get("ideias_ia")
+    return jsonify(r)
+
+
+SCHEMA_IDEIAS = {"type": "object", "properties": {
+    "ganchos": {"type": "array", "items": {"type": "string"}},
+    "curiosidades": {"type": "array", "items": {"type": "string"}},
+    "ideias_reels": {"type": "array", "items": {"type": "object", "properties": {"titulo": {"type": "string"}, "conceito": {"type": "string"}}, "required": ["titulo", "conceito"]}},
+    "ideias_stories": {"type": "array", "items": {"type": "object", "properties": {"titulo": {"type": "string"}, "conceito": {"type": "string"}}, "required": ["titulo", "conceito"]}},
+}, "required": ["ganchos", "curiosidades", "ideias_reels", "ideias_stories"]}
+
+SISTEMA_IDEIAS = """Você é o social media de uma loja de seminovos em Olinda/PE (TopCar Veículos). Português do Brasil, jeito direto e de loja, sem exagero.
+Para o carro informado, entregue: 5 ganchos de abertura (a primeira fala de um Reels, SEM falar de preço), 3 curiosidades úteis sobre o carro (só o que está na ficha ou é
+conhecimento comum e verificável do modelo; se não tiver certeza, não inclua), 3 ideias de Reels e 3 ideias de Stories (com dinâmica: enquete, caixinha, quiz...) usando os takes e fotos que existem.
+Nunca invente estado de conservação, histórico ou número que não esteja nos dados. Nunca prometa aprovação de crédito. O CTA é sempre o WhatsApp."""
+
+
+NL = chr(10)
+
+
+@app.post("/api/roteiro/<pid>/ideias")
+def ideias_do_carro(pid):
+    """Ideias da IA para o carro (ganchos, curiosidades, Reels e Stories), respeitando as regras da loja. Guarda no projeto."""
+    pasta_projeto(pid)
+    carro, fotos, takes, extras = dados_do_carro(pid, baixar_fotos=False)
+    marca = ler_json(MARCA, {})
+    resumos = NL.join('- ' + str((t.get('analise') or {}).get('resumo', '')) for t in takes[:10])
+    dados = {k: carro.get(k) for k in ('marca', 'modelo', 'versao', 'ano', 'km', 'cambio', 'cor', 'preco', 'diferenciais')}
+    pedido = NL.join([sp.texto_marca(marca), '# CARRO', json.dumps(dados, ensure_ascii=False), '# ITENS DA VERSÃO', '; '.join(extras[:40]), '# TAKES JÁ GRAVADOS', resumos, f'# FOTOS: {len(fotos)}'])
+    r = ia.gerar_json(SISTEMA_IDEIAS, pedido, SCHEMA_IDEIAS, temperatura=0.9)
+    r.pop("_modelo", None)
+    r["quando"] = time.time()
+    with trava:
+        pj = ler_json(pasta_projeto(pid) / "projeto.json", {})
+        pj["ideias_ia"] = r
+        gravar_json(pasta_projeto(pid) / "projeto.json", pj)
+    return jsonify(r)
 
 
 @app.get("/previa/<jid>/<arquivo>")
@@ -3088,6 +3188,7 @@ if __name__ == "__main__":
     for r in ler_json(REFS / "refs.json", []):  # referências que estavam na fila de estudo
         if r.get("status") in ("na fila", "analisando"):
             fila_ia.put(lambda i=r["id"]: analisar_referencia(i))
+    garantir_logo()
     threading.Thread(target=_relogio_rotina, daemon=True).start()  # rotina diária automática
     threading.Thread(target=_relogio_topcrm, daemon=True).start()  # estoque sempre igual ao do TopCRM
     porta = int(os.environ.get("PORTA", "5000"))

@@ -1,0 +1,13 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Studio · Roteiros{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="estudio" ativa="roteiros" %}
+  <div class="titulo-pg"><div><h1>Roteiros de gravação</h1><small>Reels planejados para os próximos dias. Imprima, grave na loja e envie os takes no carro.</small></div>
+    <a class="btn sm" href="{% url 'captacao:estudio_roteiros_imprimir' %}" target="_blank">Imprimir todos da semana</a></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <div class="sv-grid">{% for s in reels %}{% include "captacao/_peca_card.html" %}
+    {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum Reels planejado. <a href="{% url 'captacao:conteudo_semana' %}">Planejar a semana</a>.</div>{% endif %}{% endfor %}</div>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Conteúdo{% endblock %}
+{% block titulo %}Conteúdo{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="conteudo" ativa="semana" %}
+  <div class="titulo-pg"><div><h1>Cronograma da semana</h1>
+    <small>{{ seg|date:"d/m" }} a {{ dom|date:"d/m" }} · {{ total }} peça{{ total|pluralize }}, {{ prontas }} pronta{{ prontas|pluralize }} · Stories todo dia, Reels segunda, quarta e sexta</small></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn sec sm" href="?s={{ desloc|add:'-1' }}">← Anterior</a>
+      <a class="btn sec sm" href="?s=0">Esta semana</a>
+      <a class="btn sec sm" href="?s={{ desloc|add:'1' }}">Próxima →</a>
+      <form method="post" action="{% url 'captacao:conteudo_planejar' %}">{% csrf_token %}<input type="hidden" name="inicio" value="{{ seg|date:'Y-m-d' }}"><input type="hidden" name="voltar" value="/conteudo/?s={{ desloc }}">
+        <button class="btn sm">Planejar semana</button></form></div></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <div class="sem-grade">
+    {% for dia in dias %}
+    <div class="sem-dia {% if dia.d == hoje %}hoje{% endif %}">
+      <div class="sem-cab"><b>{{ dia.nome|capfirst }}</b><small>{{ dia.d|date:"d/m" }}</small></div>
+      {% for p in dia.pecas %}
+        <button class="sem-peca st-{{ p.status|slugify }}" hx-get="{% url 'captacao:peca' p.id %}" hx-target="#sem-detalhe" hx-swap="innerHTML" onclick="document.getElementById('sem-detalhe').scrollIntoView({behavior:'smooth',block:'nearest'})">
+          <span>{{ p.icone }}</span><span class="sem-t"><b>{{ p.carro }}</b><small>{% if p.reels %}Reels{% else %}{{ p.tipo|capfirst }}{% endif %}{% if p.hora %} · {{ p.hora }}{% endif %}</small></span><i class="sem-ponto" title="{{ p.rotulo }}"></i></button>
+      {% empty %}<small style="color:var(--faint)">—</small>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <div id="sem-detalhe" style="margin-top:16px;max-width:420px"><p style="color:var(--mu)">Clique numa peça para ver, aprovar e produzir.</p></div>
+  {% if not total and not erro %}<div class="vazio-g" style="margin-top:14px">Semana ainda sem plano. Clique em <b>Planejar semana</b>: o Studio escolhe os carros do estoque (os mais tempo no pátio e com menos conteúdo primeiro).</div>{% endif %}
+</div>
+{% endblock %}

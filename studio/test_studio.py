@@ -58,13 +58,10 @@ def novo_carro(**extra):
 
 
 class Sugestoes(unittest.TestCase):
-    def test_gera_aprova_e_produz(self):
+    def test_peca_do_carro_aprova_e_produz(self):
         pid = novo_carro()
         c = cliente()
-        lst = c.post("/api/sugestoes/gerar", json={"quantidade": 3, "forcar": True}).get_json()
-        mine = [s for s in lst if s["projeto"] == pid]
-        self.assertTrue(mine, "o carro com 4 fotos deveria ser sugerido")
-        s = mine[0]
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False}).get_json()
         self.assertEqual(s["status"], "sugerido")
         self.assertIn("R$ 69.900", s["legenda"])
         c.post(f"/api/sugestoes/{s['id']}/aprovar")
@@ -75,12 +72,95 @@ class Sugestoes(unittest.TestCase):
         self.assertTrue(any(e.get("arquivo") for e in json.loads((studio.DADOS / "calendario.json").read_text(encoding="utf-8"))))
         self.assertEqual(c.post(f"/api/sugestoes/{s['id']}/postado").status_code, 200)
 
+    def test_todos_os_tipos_de_story_produzem(self):
+        pid = novo_carro()
+        c = cliente()
+        for tipo in ("curiosidade", "vitrine", "detalhes"):
+            s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": tipo, "aprovar": False}).get_json()
+            c.post(f"/api/sugestoes/{s['id']}/aprovar")
+            studio.produzir_sugestao(s["id"])
+            feito = next(x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"])
+            self.assertEqual(feito["status"], "pronto", (tipo, feito.get("erro")))
+
+    def test_reels_sem_takes_pede_para_gravar(self):
+        pid = novo_carro()
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "aprovar": False}).get_json()
+        r = c.post(f"/api/sugestoes/{s['id']}/aprovar")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("roteiro", r.get_json()["erro"].lower())
+
     def test_descartar_some_da_lista(self):
         pid = novo_carro()
         c = cliente()
-        s = next(x for x in c.post("/api/sugestoes/gerar", json={"forcar": True}).get_json() if x["projeto"] == pid)
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "vitrine", "aprovar": False}).get_json()
         c.post(f"/api/sugestoes/{s['id']}/descartar")
         self.assertFalse([x for x in c.get("/api/sugestoes").get_json() if x["id"] == s["id"]])
+
+    def test_roteiro_de_gravacao_do_carro(self):
+        pid = novo_carro()
+        r = cliente().get(f"/api/roteiro/{pid}").get_json()
+        self.assertGreaterEqual(len(r["planos"]), 5)
+        self.assertIn("Yaris", r["gancho"])
+        self.assertNotIn("R$", r["gancho"])
+        self.assertTrue(any("R$ 69.900" in p["fala"] for p in r["fechamento"]))
+
+    def test_logo_oficial_e_usada(self):
+        studio.garantir_logo()
+        self.assertTrue(studio.logo_da_marca().exists())
+        self.assertEqual(studio.ler_json(studio.MARCA, {}).get("logo"), "logo.png")
+
+
+class MotorDeConteudo(unittest.TestCase):
+    CARRO = {"marca": "TOYOTA", "modelo": "YARIS", "ano": "2019", "preco": "69.900", "km": "45000", "cambio": "Automático", "cor": "PRATA",
+             "diferenciais": "Câmera de ré\nApple CarPlay\nStart Stop\nAr condicionado"}
+    MARCA = {"cta": "Chama no WhatsApp da TopCar", "whatsapp": "81960002209", "condicoes_loja": ["Financiamento em até 60x em todos os bancos"]}
+
+    def test_preco_nunca_na_primeira_cena(self):
+        from pathlib import Path as P
+        fotos = [P(f"f{i}.jpg") for i in range(5)]
+        for tipo in ("oferta", "curiosidade", "vitrine", "detalhes"):
+            cenas = studio.cont.construir_cenas(tipo, self.CARRO, self.MARCA, fotos, [])
+            self.assertNotIn("R$", " ".join(str(v) for v in cenas[0].values() if isinstance(v, str)), tipo)
+            self.assertIn("WhatsApp", cenas[-1]["destaque"], tipo)
+        oferta = studio.cont.construir_cenas("oferta", self.CARRO, self.MARCA, fotos, [])
+        self.assertTrue(any("R$ 69.900" in str(c.get("destaque", "")) for c in oferta[1:]))
+
+    def test_curiosidades_so_do_que_o_carro_tem(self):
+        titulos = [t for t, _, _ in studio.cont.curiosidades_do_carro(self.CARRO)]
+        self.assertIn("Câmera de ré", titulos)
+        self.assertNotIn("Teto solar", titulos)
+
+    def test_categoria_do_take_pela_analise(self):
+        take = {"analise": {"resumo": "x", "segmentos": [{"plano": "Interior / Cockpit", "descricao": "volante e painel", "nota": 9}]}}
+        self.assertEqual(studio.cont.categoria_take(take), "painel")
+        self.assertEqual(studio.cont.categoria_take({"analise": {"resumo": "Travelling revelando a traseira do carro"}}), "traseira")
+
+    def test_reels_usa_takes_em_ordem_de_tour_e_preco_depois(self):
+        from pathlib import Path as P
+        def tk(i, plano):
+            return {"arquivo": P(f"t{i}.mp4"), "dur": 4, "analise": {"qualidade_geral": 8, "segmentos": [{"plano": plano, "descricao": plano, "nota": 8, "inicio": 0.5, "fim": 3.5}]}}
+        takes = [tk(1, "Painel central"), tk(2, "Frente do carro"), tk(3, "Traseira"), tk(4, "Bancos de couro")]
+        cenas = studio.cont.construir_cenas("reels", self.CARRO, self.MARCA, [P("f.jpg")], takes)
+        self.assertEqual(cenas[0]["arquivo"].name, "t2.mp4")           # abre pela frente
+        self.assertNotIn("R$", cenas[0]["titulo"] + cenas[0].get("detalhe", ""))
+        self.assertTrue(any("R$" in str(c.get("destaque", "")) for c in cenas[1:-1]))
+        with self.assertRaises(ValueError):
+            studio.cont.construir_cenas("reels", self.CARRO, self.MARCA, [], takes[:2])
+
+    def test_semana_sem_repetir_carro_no_dia_nem_tipo_no_carro(self):
+        import datetime as dt
+        carros = [{"pid": f"p{i}", "nome": f"Carro {i}", "dias": 10 * i, "fotos": 8, "takes": 4 if i % 2 else 0, "itens": ["Câmera de ré", "Start-Stop"]} for i in range(1, 9)]
+        seg = dt.date(2026, 11, 23)
+        plano = studio.cont.planejar_semana(seg, carros)
+        self.assertGreaterEqual(len([p for p in plano if p["formato"] == "story"]), 12)
+        self.assertEqual({p["data"] for p in plano if p["formato"] == "reels"}, {"2026-11-23", "2026-11-25", "2026-11-27"})
+        por_dia = {}
+        for p in plano:
+            por_dia.setdefault(p["data"], []).append(p["projeto"])
+        self.assertTrue(all(len(v) == len(set(v)) for v in por_dia.values()))
+        self.assertEqual(len({(p["projeto"], p["tipo"]) for p in plano}), len(plano))
+        self.assertEqual(studio.cont.planejar_semana(seg, carros, plano), [])  # idempotente
 
 
 class LiberarTakes(unittest.TestCase):

@@ -1,0 +1,22 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Studio{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+<div class="pg">
+  {% include "captacao/_abas.html" with grupo="estudio" ativa="hoje" %}
+  <div class="titulo-pg"><div><h1>Hoje no Studio</h1><small>{{ dia|capfirst }} · o Studio escolhe os carros do estoque; você aprova e a fila produz em segundo plano.</small></div>
+    <form method="post" action="{% url 'captacao:estudio_trocar' %}">{% csrf_token %}<button class="btn sec sm">Sugerir outros Stories</button></form></div>
+  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  {% if saude.alerta_disco %}<p class="err">⚠ Pouco espaço em disco ({{ saude.livre_gb }} GB livres). Apague os takes dos carros que já têm vídeo pronto.</p>{% endif %}
+  {% if reels %}
+    <h2 style="margin:6px 0 10px">Reels do dia</h2>
+    <p style="color:var(--mu);margin:0 0 10px;font-size:13px">Imprima o roteiro, grave os planos na loja, envie os takes no carro e o Studio edita o Reels.</p>
+    <div class="sv-grid">{% for s in reels %}{% include "captacao/_peca_card.html" %}{% endfor %}</div>
+  {% endif %}
+  {% if stories %}
+    <h2 style="margin:22px 0 10px">Stories do dia</h2>
+    <div class="sv-grid">{% for s in stories %}{% include "captacao/_peca_card.html" %}{% endfor %}</div>
+  {% endif %}
+  {% if not reels and not stories and not erro %}<div class="vazio-g">Nada planejado para hoje (a semana ainda não tem carros com fotos). <a href="{% url 'captacao:conteudo_semana' %}">Planejar a semana</a>.</div>{% endif %}
+</div>
+{% endblock %}

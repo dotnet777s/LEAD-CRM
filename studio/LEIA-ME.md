@@ -1,14 +1,14 @@
-# Studio (vídeos e conteúdo)
+# Studio (motor de vídeo e conteúdo)
 
-Serviço Flask (waitress) que roda ao lado do CRM e abre em `/studio/` (menu **Studio** do CRM).
-Veio do projeto ROUTE e foi adaptado: estoque e fotos vêm do CRM (AutoCerto), login é o do CRM, fila de vídeo única.
+Serviço Flask (waitress) em segundo plano. **As telas ficam no CRM**: menu **Studio** (Hoje, Carros e takes, Roteiros, Editor) e **Conteúdo** (Semana, Postagens).
+O editor de vídeo (canvas) abre dentro do CRM em `?embed=editor`; a UI antiga do Studio não tem mais menu próprio.
 
-- **Dados** ficam fora do git: `STUDIO_DADOS` (padrão `studio/dados`; no servidor `/var/lib/adcrm-studio`).
-- **Estoque**: `CRM_URL` + `STUDIO_TOKEN` → `GET /api/studio-estoque/` do CRM (a cada 15 min e no botão de sincronizar).
-- **Login**: o CRM (`/ir-studio/`) entrega o cookie `studio_login` (assinado com `STUDIO_TOKEN`, 12 h).
-- **Fila**: um take/vídeo por vez (FFmpeg); análises da IA em paralelo, sem travar a fila.
-- **Stories do dia**: `/api/sugestoes` (gerado pela rotina das 6h). Aprovar → fila → `produtor.py` gera o MP4.
-- **Takes**: depois do vídeo final pronto, "apagar os takes" (confirmação) libera o disco.
-- **Migrar os dados do ROUTE**: no ROUTE `python dados.py backup`; no servidor, com `STUDIO_DADOS` definido, `python dados.py restaurar arquivo.zip`.
-- **Testes**: dentro de `studio/`: `../.venv/Scripts/python -m unittest test_studio`.
-- Local: `python app.py` (porta 5000) com `STUDIO_URL=http://127.0.0.1:5000/studio/` no `.env`.
+- **Dados** fora do git: `STUDIO_DADOS` (padrão `studio/dados`; servidor `/var/lib/adcrm-studio`).
+- **Estoque/fotos**: do CRM (`CRM_URL` + `STUDIO_TOKEN` → `/api/studio-estoque/`). O CRM fala com o Studio de servidor a servidor (cabeçalho `X-Studio-Token`).
+- **Motor de conteúdo** (`conteudo.py`): Stories (oferta, curiosidade, vitrine, detalhes, movimento), Reels de tour guiado editado dos takes, roteiro de gravação
+  (imprimível) e cronograma semanal (Stories 2×/dia, Reels seg/qua/sex). Só dados reais do carro; preço nunca na 1ª cena; CTA sempre WhatsApp.
+- **Produção** (`produtor.py`): FFmpeg + Pillow, logo oficial (`static/studio/logo.png`, copiada para a Marca na 1ª vez), fila única (um vídeo por vez).
+- **IA (Gemini)**: ideias por carro, roteiros do editor e análise dos takes. Sem cota, tudo que é automático continua funcionando (regras fixas).
+- **Takes**: no disco do servidor; "apagar os takes" só com vídeo final pronto e confirmação.
+- **Migrar os dados do ROUTE**: no ROUTE `python dados.py backup`; no servidor, com `STUDIO_DADOS`, `python dados.py restaurar arquivo.zip`.
+- **Testes** (dentro de `studio/`): `../.venv/Scripts/python -m unittest test_studio`. Local: `python app.py` (porta 5000).

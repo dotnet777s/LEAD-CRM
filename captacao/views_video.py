@@ -1,11 +1,17 @@
-"""Vídeos dentro do CRM: Stories do dia, takes de cada carro, painel de conteúdo e editor.
+"""Studio e Conteúdo dentro do CRM.
 
-O processamento (fila de takes, FFmpeg, IA) roda em segundo plano no serviço do Studio; aqui ficam só as telas.
+- Studio: o que produzir hoje, os carros (takes, roteiro de gravação), os roteiros para imprimir e o editor.
+- Conteúdo: o cronograma semanal e as postagens (prontas / já postadas).
+
+O processamento pesado (fila de takes, FFmpeg, IA) roda em segundo plano no serviço do Studio; aqui ficam só as telas.
 """
+from datetime import date, timedelta
+
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -13,6 +19,12 @@ from catalogo.models import Veiculo
 
 from . import studio_cliente as st
 from .views_studio import VALIDADE_LOGIN, cookie_studio
+
+DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+ICONE_TIPO = {"oferta": "💰", "curiosidade": "💡", "vitrine": "🚘", "detalhes": "✨", "movimento": "🎞", "reels": "🎬"}
+OCUPADO = ("na fila", "produzindo")
+TIPOS_BTN = [("oferta", "💰 Oferta rápida"), ("curiosidade", "💡 Você sabia?"), ("vitrine", "🚘 Vitrine"), ("detalhes", "✨ O que você leva"), ("movimento", "🎞 Em movimento")]
+ROTULO = {"sugerido": "Sugerido", "gravar": "Gravando", "na fila": "Na fila", "produzindo": "Produzindo…", "pronto": "Pronto", "postado": "Postado", "erro": "Erro"}
 
 
 def _com_cookie(resp):
@@ -28,99 +40,131 @@ class CookieStudio(LoginRequiredMixin):
         return _com_cookie(resp) if request.user.is_authenticated else resp
 
 
-def _ocupado(story):
-    return story.get("status") in ("na fila", "produzindo")
+def _peca(s):
+    """Prepara uma peça para o cartão: links de mídia completos, rótulo, ícone e se está ocupada."""
+    st.com_urls(s)
+    d = date.fromisoformat(s["data"])
+    s.update(ocupado=s["status"] in OCUPADO, reels=s.get("formato") == "reels", icone=ICONE_TIPO.get(s["tipo"], "🎬"),
+             rotulo=ROTULO.get(s["status"], s["status"]), dia=f"{DIAS[d.weekday()]} {d.strftime('%d/%m')}", d=d)
+    return s
 
 
-# ---------------------------------------------------------------- Stories do dia
-def _contexto_stories(pedir_gerar=False):
-    ctx = {"erro": "", "stories": [], "hoje": [], "antigos": [], "saude": {}}
-    try:
-        lista = st.chamar("GET", "/api/sugestoes")
-        ctx["saude"] = st.chamar("GET", "/api/saude")
-    except st.StudioIndisponivel as e:
-        ctx["erro"] = str(e)
-        return ctx
-    from django.utils import timezone
-    hoje = timezone.localdate().isoformat()
-    lista = [st.com_urls(s) for s in lista]
-    ctx["hoje"] = [s for s in lista if s["data"] == hoje]
-    ctx["antigos"] = [s for s in lista if s["data"] != hoje and s["status"] in ("pronto", "postado")]
-    ctx["ocupado"] = any(_ocupado(s) for s in lista) or bool(ctx["saude"].get("processando") or ctx["saude"].get("na_fila"))
-    ctx["studio_base"] = settings.STUDIO_URL
-    return ctx
+def _pecas(de=None, ate=None):
+    q = []
+    if de:
+        q.append(f"de={de}")
+    if ate:
+        q.append(f"ate={ate}")
+    return [_peca(s) for s in st.chamar("GET", "/api/sugestoes" + ("?" + "&".join(q) if q else ""), timeout=60)]
 
 
-class VideoHojeView(CookieStudio, TemplateView):
-    template_name = "captacao/video_hoje.html"
+# ---------------------------------------------------------------- Studio · hoje
+class EstudioHojeView(CookieStudio, TemplateView):
+    template_name = "captacao/estudio_hoje.html"
 
     def get_context_data(self, **kw):
-        return {**super().get_context_data(**kw), **_contexto_stories()}
-
-
-class VideoStoriesParcialView(LoginRequiredMixin, View):
-    """Parcial (HTMX) com os Stories; atualiza sozinho enquanto algo está na fila."""
-
-    def get(self, request):
-        return render(request, "captacao/_video_stories.html", _contexto_stories())
-
-
-class VideoSugestaoAcaoView(LoginRequiredMixin, View):
-    def post(self, request, sid, acao):
-        corpo = None
-        if acao == "legenda":
-            corpo = {"legenda": request.POST.get("legenda", "")}
-            st.chamar("PUT", f"/api/sugestoes/{sid}", json=corpo)
-        elif acao in ("aprovar", "descartar", "postado"):
-            try:
-                st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
-            except st.StudioIndisponivel as e:
-                ctx = _contexto_stories()
-                ctx["erro"] = str(e)
-                return render(request, "captacao/_video_stories.html", ctx)
-        return render(request, "captacao/_video_stories.html", _contexto_stories())
-
-
-class VideoGerarView(LoginRequiredMixin, View):
-    def post(self, request):
+        ctx = super().get_context_data(**kw)
+        hoje = timezone.localdate()
+        ctx.update(erro="", pecas=[], saude={}, hoje=hoje, dia=f"{DIAS[hoje.weekday()]}, {hoje.strftime('%d/%m')}")
         try:
-            st.chamar("POST", "/api/sugestoes/gerar", json={"quantidade": 3, "forcar": request.POST.get("forcar") == "1"}, timeout=60)
+            pecas = [p for p in _pecas(hoje.isoformat(), hoje.isoformat())]
+            if not pecas:  # primeira visita do dia: o Studio monta a semana sozinho
+                st.chamar("POST", "/api/sugestoes/gerar", json={}, timeout=120)
+                pecas = _pecas(hoje.isoformat(), hoje.isoformat())
+            ctx["saude"] = st.chamar("GET", "/api/saude")
         except st.StudioIndisponivel as e:
-            ctx = _contexto_stories()
             ctx["erro"] = str(e)
-            return render(request, "captacao/_video_stories.html", ctx)
-        return render(request, "captacao/_video_stories.html", _contexto_stories())
+            return ctx
+        ctx["reels"] = [p for p in pecas if p["reels"]]
+        ctx["stories"] = [p for p in pecas if not p["reels"]]
+        return ctx
 
 
-# ---------------------------------------------------------------- painel de conteúdo e editor (Studio dentro do CRM)
-def _url_studio(params):
-    q = "&".join(f"{k}={v}" for k, v in params.items() if v)
-    base = settings.STUDIO_URL or "/studio/"
-    return base + ("&" if "?" in base else "?") + q
+class EstudioGerarView(LoginRequiredMixin, View):
+    """Troca os Stories de hoje que ainda não foram aprovados por outros carros."""
+
+    def post(self, request):
+        from django.shortcuts import redirect
+        try:
+            st.chamar("POST", "/api/sugestoes/gerar", json={"forcar": True}, timeout=120)
+        except st.StudioIndisponivel:
+            pass
+        return redirect("captacao:estudio_hoje")
 
 
-class VideoConteudoView(CookieStudio, TemplateView):
-    template_name = "captacao/video_painel.html"
+# ---------------------------------------------------------------- cartão de peça (HTMX)
+class PecaView(LoginRequiredMixin, View):
+    def get(self, request, sid):
+        try:
+            return render(request, "captacao/_peca_card.html", {"s": _peca(st.chamar("GET", f"/api/sugestoes/{sid}"))})
+        except st.StudioIndisponivel as e:
+            return HttpResponse(f'<div class="box err">{e}</div>')
+
+
+class PecaAcaoView(LoginRequiredMixin, View):
+    def post(self, request, sid, acao):
+        aviso = ""
+        try:
+            if acao == "legenda":
+                st.chamar("PUT", f"/api/sugestoes/{sid}", json={"legenda": request.POST.get("legenda", "")})
+                return HttpResponse(status=204)
+            if acao == "descartar":
+                st.chamar("POST", f"/api/sugestoes/{sid}/descartar", json={})
+                return HttpResponse("")
+            if acao == "data":
+                st.chamar("PUT", f"/api/sugestoes/{sid}", json={"data": request.POST.get("data", "")})
+            elif acao in ("aprovar", "gravar", "postado"):
+                st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
+        except st.StudioIndisponivel as e:
+            aviso = str(e)
+        try:
+            s = _peca(st.chamar("GET", f"/api/sugestoes/{sid}"))
+        except st.StudioIndisponivel as e:
+            return HttpResponse(f'<div class="box err">{e}</div>')
+        return render(request, "captacao/_peca_card.html", {"s": s, "aviso": aviso})
+
+
+# ---------------------------------------------------------------- Studio · carros
+class EstudioCarrosView(LoginRequiredMixin, TemplateView):
+    template_name = "captacao/estudio_carros.html"
 
     def get_context_data(self, **kw):
-        return {**super().get_context_data(**kw), "ativa": "conteudo", "titulo_painel": "Conteúdo", "src": _url_studio({"embed": "setor"})}
+        ctx = super().get_context_data(**kw)
+        ctx.update(erro="", carros=[], studio_origem=st.origem_publica())
+        try:
+            fichas = st.chamar("GET", "/api/estoque", timeout=60)
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = str(e)
+            return ctx
+        q = (self.request.GET.get("q") or "").strip().lower()
+        for f in fichas:
+            if f.get("etapa") == "vendido" or (f.get("estoque") or {}).get("status") != "disponivel" or not (f.get("topcrm") or {}).get("id"):
+                continue
+            c = f.get("carro") or {}
+            if q and q not in f"{c.get('marca', '')} {c.get('modelo', '')} {c.get('placa', '')} {c.get('ano', '')}".lower():
+                continue
+            t = f["takes"]
+            f["crm_id"] = f["topcrm"]["id"]
+            f["passo"] = ("Gravar" if not t["total"] else "Processando" if t["trabalhando"] else "Pronto para editar")
+            f["thumb_url"] = (f["thumb"] if (f.get("thumb") or "").startswith("http") else st.origem_publica() + f["thumb"]) if f.get("thumb") else ""
+            ctx["carros"].append(f)
+        filtro = self.request.GET.get("f", "")
+        if filtro == "takes":
+            ctx["carros"] = [c for c in ctx["carros"] if c["takes"]["total"]]
+        elif filtro == "sem":
+            ctx["carros"] = [c for c in ctx["carros"] if not c["takes"]["total"]]
+        ctx["carros"].sort(key=lambda c: (-c["dias_no_estoque"]))
+        ctx.update(q=q, filtro=filtro)
+        return ctx
+
+    def dispatch(self, request, *a, **kw):
+        resp = super().dispatch(request, *a, **kw)
+        return _com_cookie(resp) if request.user.is_authenticated else resp
 
 
-class VideoEditorView(CookieStudio, TemplateView):
-    template_name = "captacao/video_painel.html"
-
-    def get_context_data(self, **kw):
-        g = self.request.GET
-        carro = g.get("carro", "") if g.get("carro", "").isdigit() else ""
-        return {**super().get_context_data(**kw), "ativa": "editor", "titulo_painel": "Editor",
-                "src": _url_studio({"embed": "editor", "carro": carro, "projeto": g.get("projeto", "").strip()[:30], "conteudo": g.get("conteudo", "").strip()[:30]}),
-                "editor": True}
-
-
-# ---------------------------------------------------------------- vídeos na ficha do carro
 def _contexto_carro(pk, erro=""):
     v = get_object_or_404(Veiculo, pk=pk)
-    ctx = {"v": v, "erro": erro, "takes": [], "stories": [], "studio_base": settings.STUDIO_URL}
+    ctx = {"v": v, "erro": erro, "takes": [], "stories": [], "tipos": TIPOS_BTN}
     try:
         d = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)
     except st.StudioIndisponivel as e:
@@ -130,13 +174,28 @@ def _contexto_carro(pk, erro=""):
     for t in d["takes"]:
         t["thumb_url"] = f"{o}/studio/media/{d['pid']}/{t['thumb']}" if t.get("thumb") else ""
         t["ocupado"] = t.get("status") in ("na fila", "processando", "analisando")
-    ctx.update(pid=d["pid"], takes=d["takes"], stories=[st.com_urls(s) for s in d["stories"]], mb=round(d["bytes"] / 1048576), pode_liberar=d["pode_liberar"],
-               fotos=d["fotos"], ocupado=any(t["ocupado"] for t in d["takes"]) or any(_ocupado(s) for s in d["stories"]))
+    ctx.update(pid=d["pid"], takes=d["takes"], stories=[_peca(s) for s in d["stories"]], mb=round(d["bytes"] / 1048576), pode_liberar=d["pode_liberar"],
+               fotos=d["fotos"], ocupado=any(t["ocupado"] for t in d["takes"]) or any(s["ocupado"] for s in d["stories"]))
     return ctx
 
 
+class EstudioCarroView(CookieStudio, TemplateView):
+    template_name = "captacao/estudio_carro.html"
+
+    def get_context_data(self, pk, **kw):
+        ctx = super().get_context_data(**kw)
+        c = _contexto_carro(pk)
+        ctx.update(c)
+        if c.get("pid"):
+            try:
+                ctx["roteiro"] = st.chamar("GET", f"/api/roteiro/{c['pid']}", timeout=60)
+            except st.StudioIndisponivel:
+                pass
+        return ctx
+
+
 class CarroVideosView(LoginRequiredMixin, View):
-    """Parcial da ficha do carro: takes, fila e Stories."""
+    """Parcial (HTMX): takes, fila e peças do carro."""
 
     def get(self, request, pk):
         return render(request, "captacao/_video_carro.html", _contexto_carro(pk))
@@ -153,8 +212,11 @@ class CarroVideosAcaoView(LoginRequiredMixin, View):
                     erro = "Escolha ao menos um vídeo."
                 else:
                     st.chamar("POST", f"/api/projetos/{pid}/takes", files=arquivos, timeout=900)
-            elif acao == "story":
-                st.chamar("POST", f"/api/projetos/{pid}/story-automatico", json={}, timeout=60)
+            elif acao == "peca":
+                tipo = request.POST.get("tipo", "auto")
+                st.chamar("POST", f"/api/projetos/{pid}/peca", json={"tipo": tipo, "aprovar": tipo != "reels"}, timeout=60)
+            elif acao == "reels":
+                st.chamar("POST", f"/api/projetos/{pid}/peca", json={"tipo": "reels", "aprovar": True}, timeout=60)
             elif acao == "apagar-take":
                 st.chamar("DELETE", f"/api/projetos/{pid}/takes/{request.POST.get('take', '')[:30]}")
             elif acao == "liberar":
@@ -164,3 +226,144 @@ class CarroVideosAcaoView(LoginRequiredMixin, View):
         except st.StudioIndisponivel as e:
             erro = str(e)
         return render(request, "captacao/_video_carro.html", _contexto_carro(pk, erro))
+
+
+class EstudioIdeiasView(LoginRequiredMixin, View):
+    """Pede à IA ideias para o carro (ganchos, curiosidades, Reels e Stories) e mostra na própria página."""
+
+    def post(self, request, pk):
+        erro, ideias = "", None
+        try:
+            pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
+            ideias = st.chamar("POST", f"/api/roteiro/{pid}/ideias", json={}, timeout=180)
+        except st.StudioIndisponivel as e:
+            erro = str(e)
+        return render(request, "captacao/_ideias_ia.html", {"v": get_object_or_404(Veiculo, pk=pk), "ideias": ideias, "erro": erro})
+
+
+# ---------------------------------------------------------------- Studio · roteiros (para imprimir e gravar)
+def _roteiro_do_carro(pk):
+    pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
+    r = st.chamar("GET", f"/api/roteiro/{pid}", timeout=60)
+    r["crm_id"] = pk
+    return r
+
+
+class RoteiroImprimirView(LoginRequiredMixin, TemplateView):
+    template_name = "captacao/roteiro_imprimir.html"
+
+    def get_context_data(self, pk, **kw):
+        ctx = super().get_context_data(**kw)
+        try:
+            ctx["roteiros"] = [_roteiro_do_carro(pk)]
+        except st.StudioIndisponivel as e:
+            ctx.update(roteiros=[], erro=str(e))
+        return ctx
+
+
+class RoteirosView(CookieStudio, TemplateView):
+    template_name = "captacao/estudio_roteiros.html"
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        hoje = timezone.localdate()
+        ctx.update(erro="", reels=[])
+        try:
+            pecas = _pecas(hoje.isoformat(), (hoje + timedelta(days=14)).isoformat())
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = str(e)
+            return ctx
+        ctx["reels"] = [p for p in pecas if p["reels"] and p["status"] in ("sugerido", "gravar", "na fila", "produzindo", "erro")]
+        return ctx
+
+
+class RoteirosImprimirView(LoginRequiredMixin, TemplateView):
+    template_name = "captacao/roteiro_imprimir.html"
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        hoje = timezone.localdate()
+        ctx["roteiros"], ctx["erro"] = [], ""
+        try:
+            vistos = set()
+            for p in _pecas(hoje.isoformat(), (hoje + timedelta(days=7)).isoformat()):
+                if p["reels"] and p["status"] in ("sugerido", "gravar") and p.get("crm_id") and p["crm_id"] not in vistos:
+                    vistos.add(p["crm_id"])
+                    r = _roteiro_do_carro(p["crm_id"])
+                    r["quando"] = p["dia"]
+                    ctx["roteiros"].append(r)
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = str(e)
+        return ctx
+
+
+# ---------------------------------------------------------------- Studio · editor (o editor de vídeo do Studio, dentro do CRM)
+def _url_studio(params):
+    q = "&".join(f"{k}={v}" for k, v in params.items() if v)
+    base = settings.STUDIO_URL or "/studio/"
+    return base + ("&" if "?" in base else "?") + q
+
+
+class EstudioEditorView(CookieStudio, TemplateView):
+    template_name = "captacao/video_painel.html"
+
+    def get_context_data(self, **kw):
+        g = self.request.GET
+        carro = g.get("carro", "") if g.get("carro", "").isdigit() else ""
+        return {**super().get_context_data(**kw), "ativa": "editor", "titulo_painel": "Editor",
+                "src": _url_studio({"embed": "editor", "carro": carro, "projeto": g.get("projeto", "").strip()[:30], "conteudo": g.get("conteudo", "").strip()[:30]})}
+
+
+# ---------------------------------------------------------------- Conteúdo · semana e postagens
+class ConteudoSemanaView(CookieStudio, TemplateView):
+    template_name = "captacao/conteudo_semana.html"
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        try:
+            desloc = int(self.request.GET.get("s", 0))
+        except ValueError:
+            desloc = 0
+        hoje = timezone.localdate()
+        seg = hoje - timedelta(days=hoje.weekday()) + timedelta(weeks=desloc)
+        ctx.update(erro="", desloc=desloc, seg=seg, dom=seg + timedelta(days=6), hoje=hoje)
+        dias = [{"d": seg + timedelta(days=i), "nome": DIAS[i], "pecas": []} for i in range(7)]
+        ctx["dias"] = dias
+        try:
+            for p in _pecas(seg.isoformat(), (seg + timedelta(days=6)).isoformat()):
+                dias[p["d"].weekday()]["pecas"].append(p)
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = str(e)
+        ctx["total"] = sum(len(d["pecas"]) for d in dias)
+        ctx["prontas"] = sum(1 for d in dias for p in d["pecas"] if p["status"] in ("pronto", "postado"))
+        return ctx
+
+
+class ConteudoPlanejarView(LoginRequiredMixin, View):
+    def post(self, request):
+        from django.shortcuts import redirect
+        seg = request.POST.get("inicio") or ""
+        try:
+            st.chamar("POST", "/api/semana/planejar", json={"inicio": seg, "refazer": request.POST.get("refazer") == "1"}, timeout=120)
+        except st.StudioIndisponivel:
+            pass
+        voltar = request.POST.get("voltar") or "/conteudo/"
+        return redirect(voltar if voltar.startswith("/conteudo/") else "/conteudo/")
+
+
+class ConteudoPostagensView(CookieStudio, TemplateView):
+    template_name = "captacao/conteudo_postagens.html"
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        hoje = timezone.localdate()
+        ctx.update(erro="", aba=self.request.GET.get("a", "prontas"))
+        try:
+            todas = _pecas((hoje - timedelta(days=45)).isoformat(), (hoje + timedelta(days=21)).isoformat())
+        except st.StudioIndisponivel as e:
+            ctx.update(erro=str(e), pecas=[])
+            return ctx
+        prontas = [p for p in todas if p["status"] == "pronto"]
+        postadas = [p for p in todas if p["status"] == "postado"]
+        ctx.update(prontas=len(prontas), postadas=len(postadas), pecas=(postadas if ctx["aba"] == "postadas" else prontas)[::-1])
+        return ctx
