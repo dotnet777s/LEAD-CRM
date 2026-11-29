@@ -14,7 +14,8 @@ MODELOS = [
     ).split(",")
     if m.strip()
 ]
-MODELOS_TTS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+MODELOS_TTS = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]
+TTS_LE_ESTILO = {"gemini-2.5-flash-preview-tts"}  # só este segue a direção sem lê-la em voz alta; os outros recebem só o texto
 TENTATIVAS_POR_MODELO = 3
 
 _client = None
@@ -132,21 +133,58 @@ def apagar_arquivo(f):
         pass
 
 
+LIMITE_NARRACAO = 40  # segundos por chamada de voz
+
+
+def _wav(dados):
+    """A API devolve WAV em alguns modelos e PCM cru (24 kHz, mono, 16 bits) em outros: sempre entrega WAV."""
+    if dados[:4] == b"RIFF":
+        return dados
+    import io
+    import wave
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(dados)
+    return buf.getvalue()
+
+
 def narrar(texto, voz="Puck", estilo=""):
-    """Texto -> WAV (24 kHz, mono, 16 bits). Retorna os bytes do WAV."""
-    conteudo = {"type": "text", "text": texto}
-    if estilo:
-        conteudo["annotations"] = [{"type": "speech_metadata", "style": estilo}]
-
-    def chamada(modelo):
-        it = client_tts().interactions.create(
-            model=modelo,
-            input=[{"type": "user_input", "content": [conteudo]}],
-            response_format={"type": "audio"},
-            generation_config={"speech_config": [{"voice": voz}]},
-        )
-        return base64.b64decode(it.output_audio.data)
-
-    modelo, wav = _com_tentativas(MODELOS_TTS, chamada)
-    print(f"[{modelo}] narração gerada ({len(wav)} bytes)")
-    return wav
+    """Texto -> WAV (24 kHz, mono, 16 bits). Usa a API REST direta, com limite de tempo real por chamada:
+    o SDK novo (interactions) ficava tentando de novo sem fim quando a cota de um modelo acabava e travava a fila de vídeo."""
+    import urllib.error
+    import urllib.request
+    chave = os.environ.get("GEMINI_API_KEY") or ""
+    if not chave:
+        raise ErroIA("Chave do Gemini não configurada. Confira o GEMINI_API_KEY no .env.", 401)
+    def pedido(modelo):
+        fala = f"Diga {estilo.rstrip('. ')}: {texto}" if estilo and modelo in TTS_LE_ESTILO else texto
+        return json.dumps({"contents": [{"parts": [{"text": fala}]}],
+                           "generationConfig": {"responseModalities": ["AUDIO"],
+                                                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voz}}}}}).encode()
+    ultimo = "A voz da IA não respondeu. Tente de novo em alguns minutos."
+    for modelo in MODELOS_TTS:
+        for n in range(2):
+            req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={chave}", pedido(modelo),
+                                         {"Content-Type": "application/json"})
+            try:
+                r = json.load(urllib.request.urlopen(req, timeout=LIMITE_NARRACAO))
+                dados = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+                print(f"[{modelo}] narração gerada ({len(dados)} bytes)")
+                return _wav(dados)
+            except urllib.error.HTTPError as e:
+                print(f"[{modelo}] tentativa {n + 1}: erro {e.code}")
+                if e.code == 429:
+                    ultimo = "Limite gratuito da voz do Gemini atingido por agora. Tente de novo em alguns minutos."
+                    break  # cota deste modelo acabou: próximo modelo
+                if e.code in (400, 401, 403):
+                    ultimo = f"A voz do Gemini recusou o pedido ({e.code})."
+                    break
+                time.sleep(2)
+            except Exception as e:  # noqa: BLE001  (rede, timeout, resposta sem áudio)
+                print(f"[{modelo}] falha: {type(e).__name__} {str(e)[:120]}")
+                ultimo = "A voz da IA não respondeu a tempo. Tente de novo em alguns minutos."
+                time.sleep(2)
+    raise ErroIA(ultimo, 503)
