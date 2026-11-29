@@ -11,7 +11,7 @@
   {% for it in itens %}{% with s=it.peca r=it.r %}
   <article class="box rt-card">
     <header class="rt-cab">
-      <div><h2>{{ r.carro.nome }}</h2><small>{{ r.formato }} · cerca de {{ r.duracao }} s · gravar para {{ s.dia }}</small></div>
+      <div><h2><a href="{% url 'captacao:peca_pagina' s.id %}" style="color:inherit;text-decoration:none">{{ r.carro.nome }}</a></h2><small>{{ r.formato }} · cerca de {{ r.duracao }} s · gravar para {{ s.dia }}</small></div>
       <div class="rt-badges"><span class="badge {% if s.status == 'pronto' %}enviado{% else %}pendente{% endif %}">{{ s.rotulo }}</span><span class="badge {% if r.takes %}enviado{% endif %}">{{ r.takes }} take{{ r.takes|pluralize }}</span></div>
     </header>
     <p class="rt-gancho"><small>ABERTURA (sem falar de preço)</small>“{{ r.gancho }}”</p>
@@ -24,7 +24,7 @@
       <a class="btn sm" href="{% url 'captacao:estudio_roteiro' r.crm_id %}" target="_blank">🖨 Imprimir</a>
       <button class="btn sm sec" type="button" data-copiar="{{ r.texto_falas }}">📋 Copiar as falas</button>
       <a class="btn sm sec" href="{% url 'captacao:estudio_carro' r.crm_id %}#takes">📥 Enviar takes</a>
-      {% if s.status == 'takes_prontos' or s.status == 'editando' %}<a class="btn sm" href="{{ s.editor_url }}">✂ Montar no editor</a>{% endif %}
+      <a class="btn sm" href="{% url 'captacao:peca_pagina' s.id %}">{% if s.status == 'takes_prontos' %}Revisar e aprovar →{% else %}Abrir →{% endif %}</a>
       {% if s.status == 'pronto' %}<a class="btn sm" href="{% url 'captacao:estudio_esteira' %}">🎬 Ver vídeo pronto</a>{% endif %}
     </footer>
   </article>{% endwith %}

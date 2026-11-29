@@ -2918,10 +2918,27 @@ def avancar_pecas(pid=None):
             continue
         n, trabalhando = takes_prontos_do_carro(s["projeto"])
         if n >= 3 and not trabalhando:
-            if s.get("modo") == "editor":
-                alterar_sugestao(s["id"], status="takes_prontos")
-            else:
-                enfileirar(s["id"])
+            alterar_sugestao(s["id"], status="takes_prontos")   # os takes chegaram: agora é a sua revisão e aprovação
+
+
+@app.get("/api/sugestoes/<sid>/previa")
+def previa_sugestao(sid):
+    """Prévia para revisar antes de aprovar: as cenas (miniatura do take, texto na tela, fala da narração e tempo), o adesivo e a legenda."""
+    s = _peca(sid)
+    marca = ler_json(MARCA, {})
+    carro, _fotos, takes, extras = dados_do_carro(s["projeto"])
+    if not takes:
+        return erro("Este carro ainda não tem takes prontos.")
+    try:
+        cenas = cont.construir_cenas(s["tipo"], carro, marca, [], takes, extras, s.get("sub", ""))
+    except ValueError as e:
+        return erro(str(e))
+    thumbs = {str(x["arquivo"]): f"/studio/media/{s['projeto']}/{x['thumb']}" for x in takes if x.get("thumb")}
+    narrado = s["tipo"] != "reels"
+    saida = [{"n": i + 1, "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""), "dur": round(float(c.get("dur") or 3), 1),
+              "thumb": thumbs.get(str(c.get("arquivo")), ""), "fala": (c.get("fala") if "fala" in c else ed.fala_da_cena(c, carro, marca, i, len(cenas))) if narrado else ""}
+             for i, c in enumerate(cenas)]
+    return jsonify(cenas=saida, total=round(sum(x["dur"] for x in saida), 1), narrado=narrado, sticker=s.get("sticker"), pergunta=s.get("pergunta"), legenda=s.get("legenda", ""))
 
 
 @app.post("/api/sugestoes/<sid>/aprovar")
@@ -2932,10 +2949,13 @@ def aprovar_sugestao(sid):
         return jsonify(s)
     n, trabalhando = takes_prontos_do_carro(s["projeto"])
     if s["tipo"] == "reels":
-        if n >= 3 and not trabalhando:
-            enfileirar(sid)
+        if s["status"] in ("takes_prontos", "editando", "erro") and n >= 3 and not trabalhando:
+            enfileirar(sid)   # você revisou e aprovou: gera o Reels
+        elif s["status"] in ("takes_prontos", "editando", "erro"):
+            alterar_sugestao(sid, status="roteiro", erro="", roteiro_em=time.time())
         else:
             alterar_sugestao(sid, status="roteiro", modo="auto", erro="", roteiro_em=time.time())
+            avancar_pecas(s["projeto"])   # se os takes já existem, vai direto para a revisão
         return jsonify(_peca(sid))
     if n < 1:
         return erro("Os Stories usam os takes do carro. Grave e envie os takes antes (o roteiro de gravação está na aba Roteiros).")

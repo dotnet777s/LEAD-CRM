@@ -396,3 +396,4 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .sv-compacto .sv-media{aspect-ratio:16/9}.sv-compacto .sv-corpo{padding:10px 12px 12px}
 .sv-sticker{background:var(--brand-soft);border:1px solid var(--brand-line);border-radius:9px;padding:7px 10px;font-size:12.5px}
 .car-acoes{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.sv-capa{display:block}a.sv-media{display:block}

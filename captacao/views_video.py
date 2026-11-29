@@ -200,16 +200,16 @@ class NovoConteudoView(LoginRequiredMixin, View):
             return HttpResponse(status=404)
         p = request.POST
         story_tipo, _, story_sub = (p.get("story") or "oferta|").partition("|")
-        corpo = {"tipo": "reels" if tipo == "reels" else story_tipo[:20], "modo": p.get("modo", "auto"), "sub": story_sub[:20]}
+        corpo = {"tipo": "reels" if tipo == "reels" else story_tipo[:20], "modo": "auto", "sub": story_sub[:20], "aprovar": False}
         try:
             pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
-            st.chamar("POST", f"/api/projetos/{pid}/peca", json=corpo, timeout=60)
+            peca = st.chamar("POST", f"/api/projetos/{pid}/peca", json=corpo, timeout=60)
         except st.StudioIndisponivel as e:
             ctx = self._contexto(pk, tipo)
             ctx["erro"] = str(e)
             return render(request, "captacao/_novo_conteudo.html", ctx)
         resp = HttpResponse(status=204)
-        resp["HX-Redirect"] = "/estudio/esteira/"
+        resp["HX-Redirect"] = f"/estudio/peca/{peca['id']}/" if isinstance(peca, dict) and peca.get("id") else "/estudio/esteira/"
         return resp
 
 
@@ -226,6 +226,8 @@ class EstudioCarrosView(LoginRequiredMixin, TemplateView):
             ctx["erro"] = str(e)
             return ctx
         q = (self.request.GET.get("q") or "").strip().lower()
+        existentes = set(Veiculo.objects.values_list("pk", flat=True))   # projetos de carros que já saíram do CRM não aparecem
+        fichas = [f for f in fichas if (f.get("topcrm") or {}).get("id") in existentes]
         for f in fichas:
             if f.get("etapa") == "vendido" or (f.get("estoque") or {}).get("status") != "disponivel" or not (f.get("topcrm") or {}).get("id"):
                 continue
@@ -597,3 +599,103 @@ class EsteiraLimparView(LoginRequiredMixin, View):
         except st.StudioIndisponivel:
             pass
         return redirect("captacao:estudio_esteira")
+
+
+# ---------------------------------------------------------------- a página da peça: um lugar, um próximo passo
+PASSOS_STORY = ["Formato", "Revisar e aprovar", "Produzindo", "Pronto"]
+PASSOS_REELS = ["Copy", "Gravar e enviar takes", "Revisar e aprovar", "Produzindo", "Pronto"]
+PASSO_STORY = {"sugerido": 1, "editando": 1, "erro": 1, "na fila": 2, "produzindo": 2, "pronto": 3, "postado": 4}
+PASSO_REELS = {"sugerido": 0, "roteiro": 1, "gravar": 1, "takes_prontos": 2, "editando": 2, "erro": 2, "na fila": 3, "produzindo": 3, "pronto": 4, "postado": 5}
+
+
+def _contexto_peca(sid, aviso=""):
+    s = _peca(st.chamar("GET", f"/api/sugestoes/{sid[:30]}"))
+    reels = s["reels"]
+    passos = PASSOS_REELS if reels else PASSOS_STORY
+    atual = (PASSO_REELS if reels else PASSO_STORY).get(s["status"], 1)
+    ctx = {"s": s, "passos": [{"nome": n, "feito": i < atual, "atual": i == atual} for i, n in enumerate(passos)], "aviso": aviso, "previa": None, "roteiro": None, "takes": [], "takes_ocupado": False}
+    if s["status"] in ("sugerido", "takes_prontos", "editando", "erro") and not (reels and s["status"] == "sugerido"):
+        try:
+            pv = st.chamar("GET", f"/api/sugestoes/{s['id']}/previa", timeout=60)
+            o = st.origem_publica()
+            for c in pv["cenas"]:
+                c["thumb_url"] = (o + c["thumb"]) if c.get("thumb") else ""
+            ctx["previa"] = pv
+        except st.StudioIndisponivel as e:
+            ctx["previa_erro"] = str(e)
+    if s.get("crm_id"):
+        if reels:
+            try:
+                ctx["roteiro"] = _roteiro_do_carro(s["crm_id"])
+                ctx["roteiro"]["texto_falas"] = chr(10).join(f"{n}. {x['fala']}" for n, x in enumerate([x for x in ctx["roteiro"]["planos"] + ctx["roteiro"]["fechamento"] if x.get("fala")], 1))
+            except st.StudioIndisponivel:
+                pass
+        if reels or s["status"] in ("sugerido", "erro"):
+            try:
+                d = st.chamar("GET", f"/api/por-crm/{s['crm_id']}", timeout=60)
+                o = st.origem_publica()
+                for x in d["takes"]:
+                    x["thumb_url"] = f"{o}/studio/media/{d['pid']}/{x['thumb']}" if x.get("thumb") else ""
+                    x["ocupado"] = x.get("status") in ("na fila", "processando", "analisando")
+                ctx["takes"] = d["takes"]
+                ctx["takes_ocupado"] = any(x["ocupado"] for x in d["takes"])
+                ctx["prontos"] = sum(1 for x in d["takes"] if x.get("status") in ("pronto", "analisado"))
+            except st.StudioIndisponivel:
+                pass
+    ctx["ocupado"] = s["ocupado"] or ctx["takes_ocupado"]
+    return ctx
+
+
+class PecaPaginaView(CookieStudio, TemplateView):
+    template_name = "captacao/peca_pagina.html"
+
+    def get_context_data(self, sid, **kw):
+        ctx = super().get_context_data(**kw)
+        try:
+            ctx.update(_contexto_peca(sid), erro="")
+        except st.StudioIndisponivel as e:
+            ctx["erro"] = str(e)
+        return ctx
+
+
+class PecaPaginaParcialView(LoginRequiredMixin, View):
+    def get(self, request, sid):
+        try:
+            return render(request, "captacao/_peca_pagina.html", _contexto_peca(sid))
+        except st.StudioIndisponivel as e:
+            return HttpResponse(f'<div class="box err">{e}</div>')
+
+
+class PecaPaginaAcaoView(LoginRequiredMixin, View):
+    """Ações da página da peça: aprovar (gera o vídeo), editar, descartar, já postei, enviar takes."""
+
+    def post(self, request, sid, acao):
+        sid = sid[:30]
+        aviso = ""
+        try:
+            if acao == "descartar":
+                st.chamar("POST", f"/api/sugestoes/{sid}/descartar", json={})
+                resp = HttpResponse(status=204)
+                resp["HX-Redirect"] = "/estudio/esteira/"
+                return resp
+            if acao == "editar":
+                s = _peca(st.chamar("GET", f"/api/sugestoes/{sid}"))
+                st.chamar("POST", f"/api/sugestoes/{sid}/editar", json={})
+                resp = HttpResponse(status=204)
+                resp["HX-Redirect"] = s["editor_url"] or "/estudio/esteira/"
+                return resp
+            if acao in ("aprovar", "postado", "finalizar", "gravar"):
+                st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
+            elif acao == "takes":
+                s = st.chamar("GET", f"/api/sugestoes/{sid}")
+                arquivos = [("arquivos", (f.name, f.file, f.content_type or "video/mp4")) for f in request.FILES.getlist("arquivos")]
+                if not arquivos:
+                    aviso = "Escolha ao menos um vídeo."
+                else:
+                    st.chamar("POST", f"/api/projetos/{s['projeto']}/takes", files=arquivos, timeout=900)
+        except st.StudioIndisponivel as e:
+            aviso = str(e)
+        try:
+            return render(request, "captacao/_peca_pagina.html", _contexto_peca(sid, aviso))
+        except st.StudioIndisponivel as e:
+            return HttpResponse(f'<div class="box err">{e}</div>')

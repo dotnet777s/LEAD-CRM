@@ -158,23 +158,38 @@ class Sugestoes(unittest.TestCase):
         self.assertEqual(s["sticker"]["tipo"], "Quiz")
         self.assertIn("R$ 69.900", s["sticker"]["opcoes"])
 
-    def test_reels_espera_os_takes_e_edita_sozinho_quando_chegam(self):
+    def test_reels_espera_os_takes_e_so_gera_depois_da_sua_aprovacao(self):
         pid = novo_carro()
         c = cliente()
-        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "modo": "auto"}).get_json()
-        self.assertEqual(s["status"], "roteiro")              # roteiro pronto, esperando takes
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels"}).get_json()
+        self.assertEqual(s["status"], "roteiro")              # copy pronta, esperando takes
         com_takes(pid, 3)
         studio.avancar_pecas(pid)                              # o que o fim do processamento dos takes dispara
-        atual = c.get(f"/api/sugestoes/{s['id']}").get_json()
-        self.assertEqual(atual["status"], "na fila")           # modo automático: foi direto para a edição
+        self.assertEqual(c.get(f"/api/sugestoes/{s['id']}").get_json()["status"], "takes_prontos")   # para na sua revisão
+        previa = c.get(f"/api/sugestoes/{s['id']}/previa").get_json()
+        self.assertGreaterEqual(len(previa["cenas"]), 3)
+        self.assertFalse(previa["narrado"])                    # no Reels quem fala é você, nos takes
+        self.assertEqual(c.post(f"/api/sugestoes/{s['id']}/aprovar").get_json()["status"], "na fila")
         studio.produzir_sugestao(s["id"])
         feito = c.get(f"/api/sugestoes/{s['id']}").get_json()
         self.assertEqual(feito["status"], "pronto", feito.get("erro"))
 
+    def test_story_nasce_para_revisar_e_a_previa_mostra_cenas_e_falas(self):
+        pid = novo_carro()
+        com_takes(pid, 3)
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "dinamica", "sub": "item", "aprovar": False}).get_json()
+        self.assertEqual(s["status"], "sugerido")              # nada é produzido sem a sua aprovação
+        previa = c.get(f"/api/sugestoes/{s['id']}/previa").get_json()
+        self.assertTrue(previa["narrado"])
+        self.assertTrue(all(x["fala"] or x["n"] > 1 for x in previa["cenas"][:1]))
+        self.assertTrue(any("Opção 1" in x["titulo"] for x in previa["cenas"]))
+        self.assertEqual(previa["sticker"]["tipo"], "Enquete")
+
     def test_reels_modo_editor_para_em_takes_prontos(self):
         pid = novo_carro()
         c = cliente()
-        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels", "modo": "editor"}).get_json()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "reels"}).get_json()
         com_takes(pid, 3)
         studio.avancar_pecas(pid)
         self.assertEqual(c.get(f"/api/sugestoes/{s['id']}").get_json()["status"], "takes_prontos")

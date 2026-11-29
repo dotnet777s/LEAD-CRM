@@ -1,0 +1,90 @@
+{% comment %}Página da peça: etapas no topo, "o que fazer agora" em destaque e o conteúdo da etapa. Atualiza sozinha enquanto algo está sendo processado.{% endcomment %}
+<div id="pp" {% if ocupado %}hx-get="{% url 'captacao:peca_pagina_parcial' s.id %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <div class="pp-passos">{% for p in passos %}<div class="pp-passo {% if p.feito %}feito{% elif p.atual %}atual{% endif %}"><i>{% if p.feito %}✓{% else %}{{ forloop.counter }}{% endif %}</i><span>{{ p.nome }}</span></div>{% endfor %}</div>
+  <div class="pp-cab"><div><h1>{{ s.titulo }}</h1><small>{{ s.icone }} {% if s.reels %}Reels{% else %}Story{% endif %} · {{ s.dia }}{% if s.pergunta %} · “{{ s.pergunta }}”{% endif %}</small></div>
+    <span class="badge {% if s.status == 'pronto' or s.status == 'postado' %}enviado{% elif s.status == 'erro' %}erro{% else %}pendente{% endif %}">{{ s.rotulo }}</span></div>
+  {% if aviso %}<p class="err">⚠ {{ aviso }}</p>{% endif %}
+
+  {# ---------------- o que fazer agora #}
+  {% if s.status == 'sugerido' and not s.reels %}
+  <div class="pp-agora"><h2>Revise o Story e aprove</h2>
+    <p>Confira as cenas abaixo: o que aparece na tela e o que o locutor vai falar. Gostou? Aprove e o Studio grava a narração e gera o vídeo (leva alguns minutos, em segundo plano).</p>
+    <div class="pp-acoes"><button class="btn" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML">✔ Aprovar e gerar o vídeo</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'editar' %}" hx-swap="none">✂ Ajustar cenas e falas no editor</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'descartar' %}" hx-swap="none" hx-confirm="Descartar este Story?">Descartar</button></div></div>
+  {% elif s.status == 'sugerido' and s.reels %}
+  <div class="pp-agora"><h2>Prepare o roteiro de gravação</h2><p>O Reels começa pela copy: o Studio monta o roteiro, você grava com ele e envia os takes.</p>
+    <div class="pp-acoes"><button class="btn" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML">Gerar a copy do Reels</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'descartar' %}" hx-swap="none">Não quero</button></div></div>
+  {% elif s.status == 'roteiro' or s.status == 'gravar' %}
+  <div class="pp-agora"><h2>Grave os takes e envie aqui</h2>
+    <p>Imprima a copy, grave os planos na loja e envie os vídeos abaixo. Com <b>3 takes</b> tratados o Studio avisa e você revisa o Reels. {{ prontos|default:0 }} de 3 takes prontos.</p>
+    <div class="pp-acoes">
+      {% if s.crm_id %}<a class="btn sec" href="{% url 'captacao:estudio_roteiro' s.crm_id %}" target="_blank">🖨 Imprimir a copy</a>{% endif %}
+      {% if roteiro %}<button class="btn sec" type="button" data-copiar="{{ roteiro.texto_falas }}">📋 Copiar as falas</button>{% endif %}
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'descartar' %}" hx-swap="none" hx-confirm="Descartar este Reels?">Descartar</button></div>
+    <form hx-post="{% url 'captacao:peca_pagina_acao' s.id 'takes' %}" hx-target="#pp" hx-swap="outerHTML" hx-encoding="multipart/form-data" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">{% csrf_token %}
+      <input type="file" name="arquivos" accept="video/*" multiple required><button class="btn">⬆ Enviar takes</button></form></div>
+  {% elif s.status == 'takes_prontos' %}
+  <div class="pp-agora"><h2>Os takes chegaram: revise e aprove</h2>
+    <p>O Studio montou o Reels com os melhores trechos, na ordem de um tour. Gostou? Aprove para gerar o vídeo, ou ajuste no editor.</p>
+    <div class="pp-acoes"><button class="btn" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML">✔ Aprovar e gerar o Reels</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'editar' %}" hx-swap="none">✂ Ajustar no editor</button></div></div>
+  {% elif s.status == 'editando' %}
+  <div class="pp-agora"><h2>Você está editando</h2><p>Termine no editor e use <b>Exportar MP4</b>: o vídeo volta para cá. Ou deixe o Studio gerar o vídeo.</p>
+    <div class="pp-acoes">{% if s.editor_url %}<a class="btn" href="{{ s.editor_url }}">Abrir no editor</a>{% endif %}
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'finalizar' %}" hx-target="#pp" hx-swap="outerHTML">Finalizar com o último vídeo exportado</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML">Deixar o Studio gerar</button></div></div>
+  {% elif s.status == 'na fila' or s.status == 'produzindo' %}
+  <div class="pp-agora"><h2>⏳ {{ s.etapa|default:"Aguardando a vez na fila" }}</h2>
+    <p>O vídeo está sendo feito em segundo plano. Você pode sair desta página: ele aparece pronto na Esteira.</p></div>
+  {% elif s.status == 'erro' %}
+  <div class="pp-agora" style="border-color:var(--err,#e5484d)"><h2>Não deu certo</h2><p>{{ s.erro|default:"Algo falhou ao gerar o vídeo." }}</p>
+    <div class="pp-acoes"><button class="btn" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML">Tentar de novo</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'editar' %}" hx-swap="none">Ajustar no editor</button>
+      <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'descartar' %}" hx-swap="none">Descartar</button></div></div>
+  {% elif s.status == 'pronto' or s.status == 'postado' %}
+  <div class="pp-agora"><h2>{% if s.status == 'postado' %}✔ Postado{% else %}🎉 Vídeo pronto{% endif %}</h2>
+    <p>{% if s.status == 'postado' %}Este vídeo já foi postado.{% else %}Baixe o vídeo, poste no Instagram com a legenda abaixo{% if s.sticker %} e coloque o adesivo indicado{% endif %}, e marque como postado.{% endif %}</p></div>
+  <div class="pp-video">
+    <video src="{{ s.video_url }}" poster="{{ s.previa_url }}" controls playsinline preload="metadata"></video>
+    <div style="display:grid;gap:10px">
+      <div class="pp-acoes"><a class="btn" href="{{ s.arquivo_url }}" download>⬇ Baixar vídeo</a>
+        {% if s.status == 'pronto' %}<button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'postado' %}" hx-target="#pp" hx-swap="outerHTML">Já postei</button>{% endif %}
+        <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML" hx-confirm="Gerar o vídeo de novo?">Refazer</button></div>
+      {% if s.sticker %}<div class="pp-sticker">📌 <b>Adesivo ao postar:</b> {{ s.sticker.tipo }} — “{{ s.pergunta }}”{% if s.sticker.opcoes %}<br><small>{{ s.sticker.opcoes|join:" · " }}</small>{% endif %}</div>{% endif %}
+      <label style="font-size:12px;color:var(--mu)">Legenda</label>
+      <form hx-post="{% url 'captacao:peca_acao' s.id 'legenda' %}" hx-trigger="change" hx-swap="none">{% csrf_token %}<textarea name="legenda" rows="7" style="font-size:13px">{{ s.legenda }}</textarea></form>
+      <button class="btn sec sm" style="justify-self:start" onclick="navigator.clipboard.writeText(this.previousElementSibling.querySelector('textarea').value);this.textContent='Copiado ✓'">Copiar legenda</button>
+    </div>
+  </div>
+  {% endif %}
+
+  {# ---------------- conteúdo da etapa #}
+  {% if previa and s.status != 'pronto' and s.status != 'postado' %}
+  <h3 class="pp-sec">{% if s.reels %}Cenas do Reels{% else %}Cenas do Story · {{ previa.total }} s{% endif %}</h3>
+  <div class="pp-cenas">{% for c in previa.cenas %}
+    <div class="pp-cena"><div class="pp-th" {% if c.thumb_url %}style="background-image:url('{{ c.thumb_url }}')"{% endif %}><b>{{ c.n }}</b><span>{{ c.dur }} s</span></div>
+      <div class="pp-tx">{% if c.titulo or c.destaque or c.detalhe %}<div class="pp-tela">{{ c.titulo }}{% if c.destaque %}{% if c.titulo %} · {% endif %}{{ c.destaque }}{% endif %}</div>{% if c.detalhe %}<small style="color:var(--mu)">{{ c.detalhe }}</small>{% endif %}{% endif %}
+        {% if c.fala %}<div class="pp-fala">{{ c.fala }}</div>{% endif %}</div></div>{% endfor %}</div>
+  {% if previa.sticker %}<div class="pp-sticker">📌 <b>Adesivo para colocar ao postar:</b> {{ previa.sticker.tipo }} — “{{ previa.pergunta }}”{% if previa.sticker.opcoes %}<br><small>{{ previa.sticker.opcoes|join:" · " }}</small>{% endif %}</div>{% endif %}
+  {% if previa.narrado %}<p style="color:var(--mu);font-size:12.5px">🎙 A narração é gravada com a voz de vinheta de venda quando você aprova. O preço é falado por extenso e nunca abre o vídeo.</p>{% endif %}
+  <h3 class="pp-sec">Legenda</h3>
+  <form hx-post="{% url 'captacao:peca_acao' s.id 'legenda' %}" hx-trigger="change" hx-swap="none">{% csrf_token %}<textarea name="legenda" rows="6" style="font-size:13px;width:100%">{{ s.legenda }}</textarea></form>
+  {% elif previa_erro %}<p class="err">{{ previa_erro }}</p>{% endif %}
+
+  {% if s.reels and roteiro and s.status == 'roteiro' or s.reels and roteiro and s.status == 'gravar' %}
+  <h3 class="pp-sec">Copy do Reels · {{ roteiro.duracao }} s</h3>
+  <p class="rt-gancho" style="background:var(--brand-soft);border-left:3px solid var(--brand);border-radius:6px;padding:8px 10px;margin:0 0 10px"><small style="display:block;color:var(--mu)">ABERTURA (sem falar de preço)</small>“{{ roteiro.gancho }}”</p>
+  <ol class="pp-planos">
+    {% for p in roteiro.planos %}<li class="{% if p.coberto %}ok{% endif %}"><b>{{ p.titulo }}</b>{% if p.coberto %} <span class="badge enviado">já gravado</span>{% endif %}<span class="pp-t">{{ p.dur }} s</span>
+      <div style="color:var(--tx2);font-size:13px">{{ p.filmar }}</div>{% if p.fala %}<div style="font-style:italic">🎙 “{{ p.fala }}”</div>{% endif %}</li>{% endfor %}
+    {% for p in roteiro.fechamento %}<li><b>{{ p.titulo }}</b><span class="pp-t">{{ p.dur }} s</span><div style="color:var(--tx2);font-size:13px">{{ p.filmar }}</div><div style="font-style:italic">🎙 “{{ p.fala }}”</div></li>{% endfor %}
+  </ol>
+  {% endif %}
+
+  {% if takes and s.status != 'pronto' and s.status != 'postado' and s.reels %}
+  <h3 class="pp-sec">Takes deste carro ({{ takes|length }})</h3>
+  <div class="pp-takes">{% for t in takes %}<div class="pp-take"><div {% if t.thumb_url %}style="background-image:url('{{ t.thumb_url }}')"{% endif %}></div>{% if t.ocupado %}⏳ {{ t.etapa|default:"tratando" }}{% elif t.status == 'erro' %}⚠ erro{% else %}✔ pronto{% endif %}</div>{% endfor %}</div>
+  {% endif %}
+</div>

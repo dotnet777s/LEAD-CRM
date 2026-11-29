@@ -214,6 +214,13 @@ class EsteiraNoCrmTests(TestCase):
 
         def falso(metodo, caminho, **kw):
             self.chamadas.append((metodo, caminho, kw.get("json")))
+            if caminho.endswith("/previa"):
+                return {"cenas": [{"n": 1, "titulo": "Tracker", "destaque": "", "detalhe": "", "dur": 3.0, "thumb": "/studio/media/p1/t.jpg", "fala": ""}], "total": 3.0, "narrado": False,
+                        "sticker": None, "pergunta": None, "legenda": "L"}
+            if caminho.startswith("/api/roteiro/"):
+                return {"titulo": "Tour", "formato": "Reels", "duracao": 30, "gancho": "Procurando um Tracker?", "ganchos_alternativos": [], "takes": 1,
+                        "planos": [{"titulo": "Abertura", "filmar": "f", "dica": "d", "fala": "oi", "dur": 5, "coberto": False}], "fechamento": [{"titulo": "CTA", "filmar": "f", "dica": "d", "fala": "chama no zap", "dur": 3}],
+                        "checklist": [], "regras": [], "carro": {}}
             if caminho.startswith("/api/sugestoes/") and metodo == "GET":
                 return next(p for p in self.pecas if caminho.endswith("/" + p["id"]))
             if caminho.startswith("/api/sugestoes"):
@@ -235,9 +242,8 @@ class EsteiraNoCrmTests(TestCase):
             self.assertIn(titulo, html)
         self.assertIn("Aguardando takes", html.replace("aguardando takes", "Aguardando takes"))
         self.assertContains(r, "Adesivo ao postar")
-        self.assertContains(r, "Editar automático")        # takes prontos: escolhe quem edita
-        self.assertContains(r, "Finalizar vídeo")          # em edição manual
-        self.assertContains(r, f"/estudio/editor/?carro={self.v.pk}&amp;peca=c")
+        self.assertContains(r, "Revisar e aprovar")        # takes prontos: você revisa antes de gerar
+        self.assertContains(r, "/estudio/peca/b/")         # cada cartão abre a página da peça
 
     def test_story_bloqueado_sem_takes_e_reels_liberado(self):
         self.takes = []
@@ -248,11 +254,11 @@ class EsteiraNoCrmTests(TestCase):
     def test_criar_conteudo_envia_tipo_e_modo_e_vai_para_a_esteira(self):
         r = self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "curiosidade", "modo": "editor"})
         self.assertEqual(r["HX-Redirect"], "/estudio/esteira/")
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "curiosidade", "modo": "editor", "sub": ""}), self.chamadas)
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "curiosidade", "modo": "auto", "sub": "", "aprovar": False}), self.chamadas)
         self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "dinamica|preco", "modo": "auto"})
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "dinamica", "modo": "auto", "sub": "preco"}), self.chamadas)
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "dinamica", "modo": "auto", "sub": "preco", "aprovar": False}), self.chamadas)
         self.client.post(f"/estudio/carro/{self.v.pk}/novo/reels/", {"modo": "auto"})
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "reels", "modo": "auto", "sub": ""}), self.chamadas)
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "reels", "modo": "auto", "sub": "", "aprovar": False}), self.chamadas)
 
     def test_dialogo_do_story_lista_as_dinamicas_do_catalogo(self):
         r = self.client.get(f"/estudio/carro/{self.v.pk}/novo/story/")
@@ -260,12 +266,28 @@ class EsteiraNoCrmTests(TestCase):
         self.assertContains(r, 'value="dinamica|adivinhe"')
 
     def test_acoes_da_esteira(self):
-        self.client.post("/pecas/b/editar/")
-        self.client.post("/pecas/c/finalizar/")
-        self.client.post("/pecas/a/modo/", {"modo": "editor"})
+        self.client.post("/estudio/peca/b/aprovar/")
+        r = self.client.post("/estudio/peca/b/editar/")
+        self.assertEqual(r["HX-Redirect"], f"/estudio/editor/?carro={self.v.pk}&peca=b")
+        r = self.client.post("/estudio/peca/b/descartar/")
+        self.assertEqual(r["HX-Redirect"], "/estudio/esteira/")
         chamadas = [(m, c) for m, c, _ in self.chamadas]
-        for esperado in (("POST", "/api/sugestoes/b/editar"), ("POST", "/api/sugestoes/c/finalizar"), ("POST", "/api/sugestoes/a/modo")):
+        for esperado in (("POST", "/api/sugestoes/b/aprovar"), ("POST", "/api/sugestoes/b/editar"), ("POST", "/api/sugestoes/b/descartar")):
             self.assertIn(esperado, chamadas)
+
+    def test_pagina_da_peca_guia_cada_etapa(self):
+        r = self.client.get("/estudio/peca/b/")                 # Reels com takes prontos
+        self.assertContains(r, "Os takes chegaram: revise e aprove")
+        self.assertContains(r, "Aprovar e gerar o Reels")
+        self.assertContains(r, "Cenas do Reels")
+        r = self.client.get("/estudio/peca/a/")                 # Reels aguardando takes
+        self.assertContains(r, "Grave os takes e envie aqui")
+        self.assertContains(r, "Enviar takes")
+        self.assertContains(r, "Copy do Reels")
+        self.assertContains(r, "chama")                         # as falas da copy
+        r = self.client.get("/estudio/peca/d/")                 # pronto
+        self.assertContains(r, "Vídeo pronto")
+        self.assertContains(r, "Já postei")
 
     def test_carros_com_botoes_de_conteudo(self):
         r = self.client.get("/estudio/carros/")
