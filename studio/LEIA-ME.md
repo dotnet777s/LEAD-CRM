@@ -43,3 +43,11 @@ Cadeia: **pesquisa → pauta → roteiro (pacote + variante) → trava de qualid
 
 Regras: a voz nunca recebe a direção de estilo no texto (os modelos leem em voz alta); a prévia aprovada e o vídeo gerado usam o mesmo roteiro (ritmo e abertura ficam gravados na peça); pesquisa e ranking tratam o que vem da internet como hipótese a testar.
 Pendente (precisa de autorização/serviços): coletores de anúncios e Shorts (Playwright), métricas automáticas do Instagram (API oficial), deploy.
+
+## Acabamento profissional (2026-12-01)
+- **Cinco desenhos de texto** em rodízio (cartão, faixa de TV, etiquetas, minimalista, topo) + botão de WhatsApp pulsante na chamada final (`movimento.LAYOUTS`); cada vídeo começa num ponto diferente do rodízio.
+- **Entradas animadas**: sobe, desliza, aparece, pop, zoom, revela; ficha do carro em chips que pulam em sequência; preço com contador + brilho que passa + flash.
+- **Legenda em pílula** na cor da marca (palavra falada), fora do centro do carro (abaixo do meio; no layout "topo" desce mais).
+- **Sem repetição**: nos cortes seguintes da mesma fala o cartão não volta (só uma etiqueta com o preço, se houver); títulos de tela de um vídeo nunca repetem (pools maiores, sorteio por variante).
+- **Câmera e cor (ffmpeg)**: push-in, pull-out e punch de zoom por corte, contraste/saturação, nitidez e vinheta; logo sobre plaquinha escura.
+- Bug conhecido do ffmpeg do Windows: `scale ... eval=frame` com expressão de subtração direta (`1.12-0.09*t`) derruba o processo (0xC0000005); usar `max(...)` (ver `_movimento_camera`).

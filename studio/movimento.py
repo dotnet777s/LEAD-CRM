@@ -1,11 +1,14 @@
 """Motor de movimento do Studio (a ideia do engine.js do Studio antigo, em Python/Pillow, sem navegador).
 
-Cada cena de take vira um trecho em que a camada de texto é ANIMADA quadro a quadro e entra por cima do vídeo:
-  • título, destaque e detalhe entram em sequência (sobe, desliza, aparece ou "pop" com overshoot), com a barra de marca crescendo;
-  • preço com CONTADOR (conta de zero até o valor) e flash de impacto;
+Cada cena de take vira um trecho em que a camada gráfica é ANIMADA quadro a quadro e entra por cima do vídeo:
+  • CINCO desenhos de texto (cartão, faixa de TV, etiquetas, minimalista, topo) em rodízio, mais o botão de WhatsApp pulsante na chamada final;
+  • entradas variadas (sobe, desliza, aparece, pop com overshoot, zoom, revela) e itens da ficha como "chips" que pulam em sequência;
+  • preço com CONTADOR (conta de zero até o valor), brilho que passa por cima e flash de impacto;
   • selo de garantia/vistoria que "pula" na tela;
-  • LEGENDA ANIMADA palavra por palavra, sincronizada com a voz (a palavra falada fica na cor da marca e dá um pulso).
+  • LEGENDA ANIMADA palavra por palavra, sincronizada com a voz (a palavra falada ganha uma pílula na cor da marca e dá um pulso);
+  • nos cortes seguintes da mesma fala o cartão não se repete: fica só uma etiqueta pequena com o destaque.
 Os quadros vão por um pipe direto para o ffmpeg (nada de arquivos temporários); quadros iguais são reaproveitados.
+O ffmpeg ainda aplica movimento de câmera (push-in, pull-out, punch), correção de cor, nitidez e vinheta.
 """
 import math
 import re
@@ -18,8 +21,10 @@ from PIL import Image, ImageDraw
 import produtor as P
 
 W, H, FPS = P.W, P.H, P.FPS
-GAP = 38  # espaço entre as palavras da legenda
-ENTRADAS = ("sobe", "esquerda", "pop", "direita", "aparece")
+GAP = 52  # espaço entre as palavras da legenda
+ENTRADAS = ("sobe", "esquerda", "pop", "direita", "aparece", "zoom", "revela")
+LAYOUTS = ("cartao", "faixa", "etiqueta", "minimo", "topo")
+ESCURO = (14, 14, 14)
 
 
 def _saida(x):  # desaceleração suave
@@ -45,6 +50,7 @@ def _com_alpha(img, a):
 
 def _colar(quadro, img, x, y):
     """Cola `img` em (x, y) mesmo quando parte dela sai da tela (o texto desliza de fora para dentro)."""
+    x, y = int(x), int(y)
     x0, y0 = max(x, 0), max(y, 0)
     corte = img.crop((x0 - x, y0 - y, min(img.width, W - x), min(img.height, H - y)))
     if corte.width > 0 and corte.height > 0:
@@ -60,54 +66,202 @@ def _fmt_preco(n):
     return "R$ " + f"{int(n):,}".replace(",", ".")
 
 
-# --------------------------------------------------------------------------- camadas estáticas
+def _medida(txt, f):
+    return ImageDraw.Draw(Image.new("RGBA", (10, 10))).textlength(txt, font=f)
+
+
+# --------------------------------------------------------------------------- camada fixa
 def _base(marca, logo, cor):
-    """Degradê da base e do topo + logo (nunca se mexem)."""
+    """Degradê da base e do topo + logo sobre uma plaquinha escura (a logo clara some em fundo branco)."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     for y in range(H - 1150, H):
-        d.line([(0, y), (W, y)], fill=(0, 0, 0, int(235 * ((y - (H - 1150)) / 1150) ** 1.25)))
-    for y in range(0, 330):
-        d.line([(0, y), (W, y)], fill=(0, 0, 0, int(120 * (1 - y / 330) ** 1.6)))
+        d.line([(0, y), (W, y)], fill=(0, 0, 0, int(215 * ((y - (H - 1150)) / 1150) ** 1.3)))
+    for y in range(0, 380):
+        d.line([(0, y), (W, y)], fill=(0, 0, 0, int(150 * (1 - y / 380) ** 1.5)))
     if logo and Path(logo).exists():
         lg = Image.open(logo).convert("RGBA")
-        lg = lg.resize((300, int(lg.height * 300 / lg.width)), Image.LANCZOS)
-        img.alpha_composite(lg, (50, P.ZONA_TOPO - 150))
+        lg = lg.resize((270, int(lg.height * 270 / lg.width)), Image.LANCZOS)
+        x, y = 50, P.ZONA_TOPO - 140
+        d.rounded_rectangle([x - 18, y - 12, x + lg.width + 18, y + lg.height + 12], 22, fill=(0, 0, 0, 150))
+        img.alpha_composite(lg, (x, y))
     else:
-        d.text((60, P.ZONA_TOPO - 120), "TOPCAR", font=P.fonte(64), fill=cor + (255,))
+        d.text((60, P.ZONA_TOPO - 120), "TOPCAR", font=P.fonte(64), fill=cor + (255,), stroke_width=4, stroke_fill=(0, 0, 0, 200))
     return img
 
 
-def _grupo(linhas):
-    """Imagem RGBA com as linhas de um bloco de texto (título, destaque ou detalhe)."""
-    if not linhas:
-        return None
-    alt = int(sum(f.size * 1.18 for _, f, _ in linhas)) + 16
-    img = Image.new("RGBA", (W, alt), (0, 0, 0, 0))
+# --------------------------------------------------------------------------- peças de texto
+def _linhas(txt, f, cor, largura, stroke=4, alinhar="e"):
+    """Imagem RGBA do texto quebrado em linhas (contorno escuro: lê sobre foto clara ou escura)."""
+    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+    ls = P.quebrar(tmp, txt, f, largura)
+    alt = int(len(ls) * f.size * 1.16) + 12
+    larg = int(max(_medida(x, f) for x in ls)) + 2 * stroke + 12
+    img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    y = 4
-    for ln, f, c in linhas:
-        d.text((60, y), ln, font=f, fill=c + (255,), stroke_width=4, stroke_fill=(0, 0, 0, 215))
-        y += f.size * 1.18
+    for i, ln in enumerate(ls):
+        x = 6 + stroke if alinhar == "e" else (larg - _medida(ln, f)) / 2
+        d.text((x, 4 + i * f.size * 1.16), ln, font=f, fill=cor + (255,), stroke_width=stroke, stroke_fill=(0, 0, 0, 215) if stroke else None)
     return img
 
 
-def _blocos(cena, cor, destaque_texto=None):
-    """[(imagem, altura)] para título, destaque e detalhe, na ordem em que entram."""
-    d = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    saida = []
-    tit, dest, det = cena.get("titulo"), destaque_texto if destaque_texto is not None else cena.get("destaque"), cena.get("detalhe")
+def _pilula(txt, f, fundo, cor_txt, px=34, py=14, borda=None):
+    larg = int(_medida(txt, f)) + 2 * px
+    alt = int(f.size * 1.2) + 2 * py
+    img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, larg - 1, alt - 1], alt // 2, fill=fundo, outline=borda, width=3 if borda else 0)
+    d.text((px, py - f.size * 0.02), txt, font=f, fill=cor_txt)
+    return img
+
+
+def _chips(detalhe, cor):
+    """Itens da ficha (separados por · ou vírgula) viram etiquetas; texto longo vira uma linha só."""
+    partes = [p.strip() for p in re.split(r"\s*[·•|]\s*", str(detalhe or "")) if p.strip()]
+    if len(partes) <= 1 and len(str(detalhe or "")) > 26:
+        return [_linhas(str(detalhe), P.fonte(44, False), (240, 240, 240), W - 200, stroke=3)]
+    f = P.fonte(42)
+    return [_pilula(p, f, (255, 255, 255, 235), ESCURO + (255,), 26, 10) for p in partes[:4]]
+
+
+def _tam_destaque(base):
+    return 112 if len(base) <= 12 else 84 if len(base) <= 24 else 66
+
+
+def _linha_de_chips(chips, gap=14, larg_max=W - 140):
+    """Quebra os chips em linhas; devolve [(imagem, x, y)] relativos ao canto da pilha e a altura total."""
+    pos, x, y, alt = [], 0, 0, 0
+    for c in chips:
+        if x and x + c.width > larg_max:
+            x, y = 0, y + alt + gap
+            alt = 0
+        pos.append((c, x, y))
+        x += c.width + gap
+        alt = max(alt, c.height)
+    return pos, y + alt
+
+
+def _montar(layout, cena, cor, dest):
+    """Elementos do bloco de texto: [{'img','x','y','ordem','modo'}] e a altura total (y relativo ao topo do bloco)."""
+    tit = cena.get("titulo")
+    base_dest = cena.get("destaque") or ""
+    el, y = [], 0
+    pad_x = 60
+    if layout == "mini":  # corte seguinte da mesma fala: só uma etiqueta pequena com o destaque
+        if not dest:
+            return [], 0
+        img = _pilula(dest, P.fonte(54), cor + (255,), ESCURO + (255,), 30, 10)
+        return [{"img": img, "x": pad_x, "y": 0, "ordem": 0, "modo": "pop"}], img.height
+    if layout == "cta":  # chamada final: botão que pulsa + telefone grande
+        txt = "CHAME NO WHATSAPP"
+        botao = _pilula(txt, P.fonte(66), cor + (255,), ESCURO + (255,), 52, 24)
+        el.append({"img": botao, "x": (W - botao.width) // 2, "y": 0, "ordem": 0, "modo": "pop", "pulsa": True})
+        y = botao.height + 22
+        if cena.get("detalhe"):
+            tel = _linhas(str(cena["detalhe"]), P.fonte(58), (255, 255, 255), W - 140, stroke=4, alinhar="c")
+            el.append({"img": tel, "x": (W - tel.width) // 2, "y": y, "ordem": 1, "modo": "aparece"})
+            y += tel.height
+        return el, y
+
+    chips = _chips(cena.get("detalhe"), cor) if cena.get("detalhe") else []
+    f_dest = P.fonte(_tam_destaque(base_dest))
+
+    def pilha_chips(x, y0, ordem0):
+        pos, alt = _linha_de_chips(chips, larg_max=W - 140 - (x - pad_x))
+        for k, (c, cx, cy) in enumerate(pos):
+            el.append({"img": c, "x": x + cx, "y": y0 + cy, "ordem": ordem0 + k, "modo": "pop"})
+        return alt
+
+    if layout == "cartao":
+        pad, x0 = 38, pad_x + 38 + 16
+        partes = []
+        if tit:
+            partes.append(("t", _linhas(tit, P.fonte(58), (255, 255, 255), W - 2 * x0 - 20)))
+        if dest:
+            partes.append(("d", _linhas(dest, f_dest, cor, W - 2 * x0 - 20)))
+        yy = pad
+        ordem = 1
+        maior = 0
+        for tipo, img in partes:
+            el.append({"img": img, "x": x0, "y": yy, "ordem": ordem, "modo": "revela" if tipo == "t" else "pop"})
+            yy += img.height
+            maior = max(maior, img.width)
+            ordem += 1
+        if chips:
+            yy += 4
+            alt = pilha_chips(x0, yy, ordem)
+            maior = max(maior, max(x["x"] - x0 + x["img"].width for x in el if x["ordem"] >= ordem))
+            yy += alt
+        yy += pad
+        larg_cartao = min(W - 2 * pad_x, maior + 2 * pad + 16 + 24)
+        fundo = Image.new("RGBA", (larg_cartao, yy), (0, 0, 0, 0))
+        d = ImageDraw.Draw(fundo)
+        d.rounded_rectangle([0, 0, larg_cartao - 1, yy - 1], 34, fill=(6, 6, 6, 190))
+        d.rounded_rectangle([0, 0, 18, yy - 1], 9, fill=cor + (255,))
+        el.insert(0, {"img": fundo, "x": pad_x, "y": 0, "ordem": 0, "modo": "revela"})
+        return el, yy
+
+    if layout == "faixa":
+        ordem = 0
+        if tit:
+            f = P.fonte(48)
+            pil = _pilula(tit.upper(), f, (0, 0, 0, 225), (255, 255, 255, 255), 30, 10)
+            el.append({"img": pil, "x": pad_x, "y": 0, "ordem": ordem, "modo": "esquerda"})
+            y += pil.height
+            ordem += 1
+        if dest:
+            ln = _linhas(dest, f_dest, ESCURO, W - 260, stroke=0)
+            band = Image.new("RGBA", (ln.width + 80, ln.height + 22), (0, 0, 0, 0))
+            ImageDraw.Draw(band).rounded_rectangle([0, 0, band.width - 1, band.height - 1], 14, fill=cor + (255,))
+            band.alpha_composite(ln, (40, 8))
+            el.append({"img": band, "x": pad_x, "y": y, "ordem": ordem, "modo": "revela"})
+            y += band.height
+            ordem += 1
+        if chips:
+            y += 16
+            y += pilha_chips(pad_x, y, ordem)
+        return el, y
+
+    if layout == "minimo":
+        ordem = 0
+        if tit:
+            t = _linhas(tit.upper(), P.fonte(44), cor, W - 140, stroke=4)
+            el.append({"img": t, "x": pad_x, "y": y, "ordem": ordem, "modo": "sobe"})
+            y += t.height
+            ordem += 1
+        if dest:
+            f = P.fonte(min(_tam_destaque(base_dest) + 24, 136))
+            dd = _linhas(dest, f, (255, 255, 255), W - 140, stroke=6)
+            el.append({"img": dd, "x": pad_x, "y": y, "ordem": ordem, "modo": "zoom"})
+            y += dd.height
+            ordem += 1
+            barra = Image.new("RGBA", (min(dd.width, 420), 12), cor + (255,))
+            el.append({"img": barra, "x": pad_x + 6, "y": y + 2, "ordem": ordem, "modo": "revela"})
+            y += 24
+            ordem += 1
+        if chips:
+            y += 8
+            y += pilha_chips(pad_x, y, ordem)
+        return el, y
+
+    # "etiqueta" e "topo": título branco grande + destaque dentro de uma pílula da marca + chips
+    ordem = 0
     if tit:
-        f = P.fonte(78)
-        saida.append(_grupo([(ln, f, (255, 255, 255)) for ln in P.quebrar(d, tit, f, W - 140)]))
+        t = _linhas(tit, P.fonte(74), (255, 255, 255), W - 140)
+        el.append({"img": t, "x": pad_x, "y": y, "ordem": ordem, "modo": "sobe"})
+        y += t.height
+        ordem += 1
     if dest:
-        base = cena.get("destaque") or dest
-        f = P.fonte(112 if len(base) <= 12 else 84 if len(base) <= 24 else 66)
-        saida.append(_grupo([(ln, f, cor) for ln in P.quebrar(d, dest, f, W - 140)]))
-    if det:
-        f = P.fonte(50, False)
-        saida.append(_grupo([(ln, f, (235, 235, 235)) for ln in P.quebrar(d, det, f, W - 140)]))
-    return [g for g in saida if g]
+        pil = _pilula(dest, f_dest, cor + (255,), ESCURO + (255,), 40, 12)
+        if pil.width > W - 120:
+            pil = pil.resize((W - 120, int(pil.height * (W - 120) / pil.width)), Image.LANCZOS)
+        el.append({"img": pil, "x": pad_x, "y": y + 6, "ordem": ordem, "modo": "pop"})
+        y += pil.height + 14
+        ordem += 1
+    if chips:
+        y += 6
+        y += pilha_chips(pad_x, y, ordem)
+    return el, y
 
 
 # --------------------------------------------------------------------------- legenda animada
@@ -136,127 +290,213 @@ def _pedacos(palavras, max_pal=3, max_car=20):
 
 
 def _desenhar_pedaco(pc, ativa, pulso, cor, tamanho=80):
-    """Imagem RGBA (W x altura) do pedaço de legenda, com a palavra `ativa` destacada. `pulso` (0-1) cresce a palavra falada."""
+    """Imagem RGBA (W x altura) do pedaço de legenda. A palavra `ativa` ganha uma pílula na cor da marca e cresce com o `pulso` (0-1)."""
     textos = [p[0].upper() for p in pc]
     tam = tamanho
     while tam > 44:
         f = P.fonte(tam)
-        tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-        larg = sum(tmp.textlength(t, font=f) for t in textos) + GAP * (len(textos) - 1)
-        if larg <= W - 150:
+        larg = sum(_medida(t, f) for t in textos) + GAP * (len(textos) - 1)
+        if larg <= W - 170:
             break
         tam -= 4
-    img = Image.new("RGBA", (W, int(tam * 1.9)), (0, 0, 0, 0))
+    alt = int(tam * 2.3)
+    img = Image.new("RGBA", (W, alt), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    ws = [d.textlength(t, font=P.fonte(tam)) for t in textos]
+    f0 = P.fonte(tam)
+    ws = [d.textlength(t, font=f0) for t in textos]
     x = (W - (sum(ws) + GAP * (len(ws) - 1))) / 2
+    cy = alt / 2
     for i, (t, w) in enumerate(zip(textos, ws)):
         e = i == ativa
-        escala = 1 + 0.16 * _overshoot(pulso) if e else 1.0
+        escala = 1 + 0.12 * _overshoot(pulso) if e else 1.0
         f = P.fonte(int(tam * escala))
         wy = d.textlength(t, font=f)
-        d.text((x + w / 2 - wy / 2, tam * 0.45 - (f.size - tam) / 2), t, font=f, fill=(cor if e else (255, 255, 255)) + (255,), stroke_width=7, stroke_fill=(0, 0, 0, 235))
+        cx = x + w / 2
+        if e:
+            d.rounded_rectangle([cx - wy / 2 - 20, cy - f.size * 0.62, cx + wy / 2 + 20, cy + f.size * 0.62], 24, fill=cor + (255,), outline=(0, 0, 0, 200), width=4)
+            d.text((cx - wy / 2, cy - f.size * 0.56), t, font=f, fill=ESCURO + (255,))
+        else:
+            d.text((cx - wy / 2, cy - f.size * 0.56), t, font=f, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 240))
         x += w + GAP
     return img
 
 
+# --------------------------------------------------------------------------- entradas
+def _animar(el, t, modo, estatica):
+    """(imagem, dx, dy) do elemento no instante t, ou None se ainda não entrou."""
+    img = el["img"]
+    if estatica:
+        return img, 0, 0
+    atraso = 0.075 * el["ordem"] + (0.1 if el.get("preco") else 0.0)
+    p = min(max((t - atraso) / 0.42, 0.0), 1.0)
+    if p <= 0:
+        return None
+    e = _saida(p)
+    a = min(1.0, p * 2.4)
+    dx = dy = 0
+    if p < 1.0:
+        if modo == "sobe":
+            dy = int((1 - e) * 90)
+        elif modo == "esquerda":
+            dx = int(-(1 - e) * 340)
+        elif modo == "direita":
+            dx = int((1 - e) * 340)
+        elif modo == "aparece":
+            dy = int((1 - e) * 24)
+        elif modo == "revela":
+            larg = max(int(img.width * e), 1)
+            img = img.crop((0, 0, larg, img.height))
+            a = 1.0
+        elif modo in ("pop", "zoom"):
+            esc = (0.55 + 0.45 * _overshoot(p)) if modo == "pop" else (1.45 - 0.45 * e)
+            novo = img.resize((max(int(img.width * esc), 1), max(int(img.height * esc), 1)), Image.BILINEAR)
+            dx, dy = int((img.width - novo.width) / 2), int((img.height - novo.height) / 2)
+            img = novo
+    if el.get("pulsa"):  # botão de WhatsApp respira
+        esc = 1 + 0.035 * math.sin(2 * math.pi * 1.7 * t)
+        novo = img.resize((max(int(img.width * esc), 1), max(int(img.height * esc), 1)), Image.BILINEAR)
+        dx, dy = dx + int((img.width - novo.width) / 2), dy + int((img.height - novo.height) / 2)
+        img = novo
+    img = _com_alpha(img, a)
+    return (img, dx, dy) if img is not None else None
+
+
+def _brilho(larg, alt, pos):
+    """Faixa diagonal clara que passa por cima do preço (pos 0..1)."""
+    img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx = -120 + (larg + 240) * pos
+    d.polygon([(cx - 40, 0), (cx + 40, 0), (cx - 10, alt), (cx - 90, alt)], fill=(255, 255, 255, 105))
+    return img
+
+
 # --------------------------------------------------------------------------- quadros
+def _layout_da_cena(cena):
+    if cena.get("layout") == "mini":
+        return "mini"
+    if re.search(r"whats", f"{cena.get('titulo', '')} {cena.get('destaque', '')}", re.I):
+        return "cta"
+    nome = cena.get("layout")
+    return nome if nome in LAYOUTS else "cartao"
+
+
 def quadros(cena, marca, logo, dur):
-    """Gera os quadros RGBA (bytes) da camada de texto animada, um por 1/FPS, com reaproveitamento dos iguais."""
+    """Gera os quadros RGBA (bytes) da camada gráfica animada, um por 1/FPS, com reaproveitamento dos iguais."""
     cor = P.cor_hex((marca.get("cores") or {}).get("primaria"))
     base = _base(marca, logo, cor)
-    entrada = cena.get("anim") if cena.get("anim") in ENTRADAS else "sobe"
     estatica = cena.get("anim") == "nenhuma"
+    layout = _layout_da_cena(cena)
+    if cena.get("sem_bloco"):
+        layout = "nenhum"
+    entrada = cena.get("anim") if cena.get("anim") in ENTRADAS else "sobe"
     preco = _preco_numero(cena.get("destaque"))
-    selo = bool(re.search(r"garantia|vistoria|revisad|laudo", f"{cena.get('titulo', '')} {cena.get('destaque', '')}", re.I))
+    selo = layout not in ("mini", "nenhum", "cta") and bool(re.search(r"garantia|vistoria|revisad|laudo", f"{cena.get('titulo', '')} {cena.get('destaque', '')}", re.I))
     pedacos = _pedacos(cena.get("palavras") or [])
     cache_blocos = {}
 
-    def blocos_para(texto_dest):
+    def bloco(texto_dest):
         if texto_dest not in cache_blocos:
-            cache_blocos[texto_dest] = _blocos(cena, cor, texto_dest)
+            if layout == "nenhum":
+                cache_blocos[texto_dest] = ([], 0)
+            else:
+                els, alt = _montar(layout, cena, cor, texto_dest)
+                for x in els:
+                    if x["modo"] in ("sobe", "esquerda", "direita", "aparece") and x["ordem"] == min(e["ordem"] for e in els):
+                        x["modo"] = entrada if entrada in ("sobe", "esquerda", "direita", "aparece", "zoom") else x["modo"]
+                    if preco is not None and x["modo"] in ("pop", "zoom") and x["img"].height > 60 and x["ordem"] <= 2:
+                        x["preco"] = True
+                cache_blocos[texto_dest] = (els, alt)
         return cache_blocos[texto_dest]
 
-    alturas = [g.height for g in blocos_para(None)]
-    y_base = H - P.ZONA_BASE - sum(alturas) - 20
+    _, alt_bloco = bloco(None)
+    no_topo = layout == "topo"
+    if no_topo:
+        y_base = P.ZONA_TOPO + 70
+    elif layout == "cta":
+        y_base = H - P.ZONA_BASE - alt_bloco - 60
+    else:
+        y_base = H - P.ZONA_BASE - alt_bloco - 20
+    y_leg = int(H * (0.66 if no_topo else 0.535))
     cache_leg, ultimo_chave, ultimo_bytes = {}, None, None
     n = max(int(round(dur * FPS)), 1)
     for k in range(n):
         t = k / FPS
-        # contador do preço
         texto_dest = None
         if preco is not None and not estatica:
             v = preco * _saida((t - 0.12) / 0.85)
             texto_dest = _fmt_preco(v if t < 0.97 else preco)
-        # entrada dos blocos (em sequência) e flash
-        prog = tuple(1.0 if estatica else round(min(max((t - 0.09 * i) / 0.42, 0), 1), 2) for i in range(4))
         flash = 0.0 if (estatica or preco is None) else max(0.0, 0.45 * (1 - t / 0.2)) if t < 0.2 else 0.0
-        # legenda
+        brilho_pos = None
+        if preco is not None and not estatica and 0.95 <= t < 1.55:
+            brilho_pos = round((t - 0.95) / 0.6, 2)
         leg = None
         for ini, fim, pc in pedacos:
             if ini <= t < fim:
                 ativa = max((i for i, p in enumerate(pc) if p[1] <= t), default=0)
                 leg = (id(pc), ativa, round(min((t - pc[ativa][1]) / 0.16, 1), 1))
                 break
-        chave = (prog, texto_dest, round(flash, 2), leg, selo and round(min(t / 0.5, 1), 1))
+        els, _ = bloco(texto_dest)
+        estado = tuple(None if estatica else round(min(max((t - 0.075 * e["ordem"]) / 0.42, 0), 1), 2) for e in els)
+        pulso = round(math.sin(2 * math.pi * 1.7 * t), 2) if (not estatica and any(e.get("pulsa") for e in els)) else 0
+        chave = (estado, texto_dest, round(flash, 2), leg, brilho_pos, pulso, selo and round(min(t / 0.5, 1), 1))
         if chave == ultimo_chave:
             yield ultimo_bytes
             continue
         quadro = base.copy()
-        y = y_base
-        gs = blocos_para(texto_dest)
-        if gs:  # barra da marca crescendo, depois os blocos entrando em sequência
-            d = ImageDraw.Draw(quadro)
-            largura_barra = int(150 * (1.0 if estatica else _saida(t / 0.3)))
-            d.rectangle([60, y - 34, 60 + largura_barra, y - 24], fill=cor + (255,))
-        for i, g in enumerate(gs):
-            p = prog[min(i, 3)]
-            e = _saida(p)
-            dx = dy = 0
-            peca, a = g, min(1.0, p * 2.2)
-            if p < 1.0:
-                if entrada == "sobe":
-                    dy = int((1 - e) * 90)
-                elif entrada == "esquerda":
-                    dx = int(-(1 - e) * 320)
-                elif entrada == "direita":
-                    dx = int((1 - e) * 320)
-                elif entrada == "aparece":
-                    dy = int((1 - e) * 24)
-                elif entrada == "pop":
-                    esc = 0.82 + 0.18 * _overshoot(p)
-                    peca = g.resize((max(int(g.width * esc), 1), max(int(g.height * esc), 1)), Image.BILINEAR)
-                    dx, dy = int((g.width - peca.width) / 2 * 0), int((g.height - peca.height) / 2)
-            peca = _com_alpha(peca, a)
-            if peca is not None:
-                _colar(quadro, peca, dx, y + dy)
-            y += g.height
+        for e in els:
+            r = _animar(e, t, e["modo"], estatica)
+            if r:
+                img, dx, dy = r
+                _colar(quadro, img, e["x"] + dx, y_base + e["y"] + dy)
+        if brilho_pos is not None and els:  # brilho passando pelo destaque
+            alvo = max((e for e in els if e.get("preco")), key=lambda e: e["img"].width, default=None)
+            if alvo:
+                br = _brilho(alvo["img"].width, alvo["img"].height, brilho_pos)
+                mascara = alvo["img"].getchannel("A")
+                br.putalpha(Image.composite(br.getchannel("A"), Image.new("L", br.size, 0), mascara))
+                _colar(quadro, br, alvo["x"], y_base + alvo["y"])
         if selo:  # selo de garantia: círculo com o ✔ que "pula"
             e = _overshoot(min(t / 0.5, 1)) if not estatica else 1.0
             r = int(46 * max(e, 0.01))
-            cx, cy = W - 130, y_base - 70
+            cx, cy = W - 120, max(y_base - 60, P.ZONA_TOPO + 40)
             d = ImageDraw.Draw(quadro)
             d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=cor + (255,), outline=(0, 0, 0, 200), width=4)
             if r > 20:
                 d.line([(cx - r * 0.45, cy), (cx - r * 0.1, cy + r * 0.38), (cx + r * 0.5, cy - r * 0.38)], fill=(255, 255, 255, 255), width=max(int(r * 0.2), 4), joint="curve")
         if leg:
-            idp, ativa, pulso = leg
+            idp, ativa, p_leg = leg
             pc = next(x for ini, fim, x in pedacos if id(x) == idp)
-            lg = _desenhar_pedaco(pc, ativa, pulso, cor)
-            quadro.alpha_composite(lg, (0, int(H * 0.50)))
+            lg = _desenhar_pedaco(pc, ativa, p_leg, cor)
+            quadro.alpha_composite(lg, (0, y_leg))
         if flash > 0.01:
             quadro.alpha_composite(Image.new("RGBA", (W, H), (255, 255, 255, int(255 * flash))))
         ultimo_chave, ultimo_bytes = chave, quadro.tobytes()
         yield ultimo_bytes
 
 
+def _movimento_camera(cena, dur):
+    """Expressão do fator de zoom ao longo do tempo: push-in, pull-out ou punch (começa perto e assenta)."""
+    modo = cena.get("zoom")
+    if modo is True:
+        modo = "punch"
+    if modo == "in":
+        return f"(1.0+0.10*t/{max(dur, 0.5):.2f})"
+    if modo == "out":
+        return f"(1.02+0.10*max(1-t/{max(dur, 0.5):.2f},0))"
+    if modo == "punch":
+        return "(1.03+0.14*pow(max(1-t/0.5,0),2))"
+    return None
+
+
 def cena_take_animada(cena, marca, logo, destino):
-    """Renderiza o trecho do take com a camada animada (quadros enviados direto ao ffmpeg)."""
+    """Renderiza o trecho do take com a camada animada (quadros enviados direto ao ffmpeg), câmera em movimento e acabamento de cor."""
     dur = float(cena.get("dur") or 3)
     fades = ((",fade=t=in:d=0.12" if cena.get("fade_ini", True) else "") + (f",fade=t=out:st={max(dur - 0.12, 0):.2f}:d=0.12" if cena.get("fade_fim", True) else ""))
-    zoom = f",scale={int(W * 1.14)}:{int(H * 1.14)},crop={W}:{H}" if cena.get("zoom") else ""
+    z = _movimento_camera(cena, dur)
+    camera = f",scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame,crop={W}:{H}" if z else ""
+    acabamento = ",eq=contrast=1.07:saturation=1.16:gamma=0.98,unsharp=5:5:0.55:5:5:0.0,vignette=angle=PI/6"  # cor mais viva, nitidez e vinheta suave
     filtro = (f"[0:v]tpad=stop_mode=clone:stop_duration=8,split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
-              f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{zoom},fps={FPS}[v];"
+              f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{camera}{acabamento},fps={FPS}[v];"
               f"[v][1:v]overlay=0:0:format=auto{fades},format=yuv420p[o]")
     args = [P.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"]),
             "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",

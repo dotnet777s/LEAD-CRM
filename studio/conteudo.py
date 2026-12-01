@@ -5,6 +5,7 @@ preço nunca na primeira cena, CTA sempre para o WhatsApp, nada de promessa de c
 Funções puras (sem Flask, sem rede): recebem dicionários/listas e devolvem dicionários/listas. O app.py liga isso ao disco e à fila.
 """
 import datetime as dt
+import random
 import re
 import unicodedata
 
@@ -350,13 +351,13 @@ def frases_de_fato(carro):
 
 # Textos de tela e falas de apoio com mais de um jeito de dizer: cada vídeo sorteia (pela variante) para não repetir sempre o mesmo texto.
 TEXTOS = {
-    "equipado": ["Equipado", "O que ele tem", "Olha o que vem", "Tudo isso nele", "Itens que fazem diferença"],
-    "preco": ["Oportunidade", "O valor", "Fica por", "Quanto custa?", "Preço de hoje"],
-    "porfora": ["Por fora", "O visual", "Olha por fora", "Por fora é assim"],
-    "confira": ["Confira", "Repara nisso", "Detalhe", "Olha só"],
-    "confianca": ["Compra tranquila", "Segurança na compra", "Pode confiar", "Procedência"],
-    "agora": ["Agora é com você", "Sua vez", "Bora votar?", "Qual sua opinião?"],
-    "motivo": ["Motivo {i} de {n}", "{i}º motivo", "Razão {i}", "Número {i}"],
+    "equipado": ["Equipado", "O que ele tem", "Olha o que vem", "Tudo isso nele", "Itens que fazem diferença", "Tá completo", "Repara no conforto", "Recheado de item", "Vem com isso"],
+    "preco": ["Oportunidade", "O valor", "Fica por", "Quanto custa?", "Preço de hoje", "Esse é o preço", "Bora ao valor", "Olha o valor", "Condição da semana"],
+    "porfora": ["Por fora", "O visual", "Olha por fora", "Por fora é assim", "Que visual", "Pintura e lataria", "Bate o olho", "Esse porte"],
+    "confira": ["Confira", "Repara nisso", "Detalhe", "Olha só", "Presta atenção", "Olha esse detalhe", "Vale o zoom", "Bem aqui"],
+    "confianca": ["Compra tranquila", "Segurança na compra", "Pode confiar", "Procedência", "Sem susto", "Tudo conferido", "Compra segura", "Carro conferido"],
+    "agora": ["Agora é com você", "Sua vez", "Bora votar?", "Qual sua opinião?", "Me conta aí", "Qual você escolhe?"],
+    "motivo": ["Motivo {i} de {n}", "{i}º motivo", "Razão {i}", "Número {i}", "Ponto {i}", "Mais um: {i}"],
 }
 # Garantias que a loja confirmou (as mesmas dos selos do site). Nada além disso entra no vídeo.
 CONFIANCA = [
@@ -383,10 +384,16 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
     fatos_f = iter(frases_de_fato(carro))
     cta_fala = CHAMADAS[variante % len(CHAMADAS)] if variante < 100 else CHAMADAS[0]
 
+    estado_t = {}
+
     def T(chave, **f):
         """Texto de tela sorteado (pela variante) de um pool: o mesmo carro não sai sempre com os mesmos títulos."""
         opts = TEXTOS[chave]
-        return opts[(variante * 3 + len(chave)) % len(opts)].format(**f)
+        usados = estado_t.setdefault(chave, [])
+        livres = [o for o in opts if o not in usados] or opts  # dentro do mesmo vídeo nenhum título se repete
+        escolhido = random.Random(f"{variante}|{chave}|{len(usados)}").choice(livres)
+        usados.append(escolhido)
+        return escolhido.format(**f)
 
     def conf():
         return CONFIANCA[variante % len(CONFIANCA)]

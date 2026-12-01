@@ -149,9 +149,13 @@ def dinamizar(cenas, pool, corte=(1.2, 1.8)):
             if c.get("palavras"):  # a legenda continua na linha do tempo da fala, mesmo cortando a imagem
                 desloc = round(d * j, 3)
                 sub["palavras"] = [[w, round(a - desloc, 3), round(b - desloc, 3)] for w, a, b in c["palavras"]]
-            sub["zoom"] = j % 2 == 1
+            sub["zoom"] = ("in", "punch", "out")[j % 3]  # câmera: aproxima, soco de zoom que assenta, afasta
             if j:
-                sub["anim"] = "nenhuma"  # o texto da cena já entrou no 1º plano: nos cortes seguintes ele só continua
+                sub["anim"] = "nenhuma"  # o texto da cena já entrou no 1º plano: nos cortes seguintes ele não se repete:
+                if c.get("destaque"):    # fica só uma etiqueta pequena com o destaque (o preço continua na tela)
+                    sub["layout"] = "mini"
+                else:
+                    sub["sem_bloco"] = True
             sub["fade_ini"] = j == 0
             sub["fade_fim"] = j == n - 1
             out.append(sub)

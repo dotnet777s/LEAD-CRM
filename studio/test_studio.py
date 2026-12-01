@@ -796,6 +796,43 @@ class VozEMovimento(unittest.TestCase):
         qs = list(movimento.quadros(cena, {}, None, 0.5))
         self.assertEqual(qs[0], qs[-1])  # sem animação e sem fala: quadro estável
 
+    def test_todos_os_desenhos_de_texto_renderizam_e_diferem(self):
+        import movimento
+        cena = {"titulo": "Quanto custa?", "destaque": "R$ 91.990", "detalhe": "Automático · 74.000 km · Branco", "anim": "sobe", "dur": 1.0}
+        quadro = {}
+        for lay in movimento.LAYOUTS + ("mini",):
+            qs = list(movimento.quadros({**cena, "layout": lay}, {}, None, 1.0))
+            self.assertEqual(len(qs), movimento.FPS)
+            quadro[lay] = qs[-1]
+        self.assertEqual(len(set(quadro.values())), len(quadro))  # cada desenho é visualmente diferente
+        cta = list(movimento.quadros({"titulo": "Chama no WhatsApp da TopCar", "detalhe": "(81) 96000-2209", "anim": "pop", "dur": 1.0}, {}, None, 1.0))
+        self.assertNotEqual(cta[20], cta[29])  # o botão do WhatsApp pulsa
+
+    def test_cortes_seguintes_nao_repetem_o_cartao(self):
+        import edicao
+        cenas = [{"id": "c1", "tipo": "take", "arquivo": "a.mp4", "ini": 0, "dur": 5.0, "fala": "Oi.", "titulo": "T", "destaque": "R$ 90.000"},
+                 {"id": "c2", "tipo": "take", "arquivo": "a.mp4", "ini": 0, "dur": 5.0, "fala": "Oi.", "titulo": "Y"}]
+        out = edicao.dinamizar(cenas, [{"arquivo": "a.mp4", "dur": 6}, {"arquivo": "b.mp4", "dur": 6}], (1.0, 1.6))
+        c1 = [x for x in out if x["id"].startswith("c1")]
+        self.assertTrue(all(x.get("layout") == "mini" for x in c1[1:]))      # preço continua, só como etiqueta pequena
+        c2 = [x for x in out if x["id"].startswith("c2")]
+        self.assertTrue(all(x.get("sem_bloco") for x in c2[1:]))             # sem destaque: o texto não volta
+        self.assertGreaterEqual(len({x["zoom"] for x in out}), 3)            # câmera: aproxima, soco e afasta
+
+    def test_camera_em_movimento_renderiza_nos_tres_modos(self):
+        import movimento
+        import produtor
+        self.assertEqual({movimento._movimento_camera({"zoom": z}, 2) is not None for z in ("in", "out", "punch")}, {True})
+        self.assertIsNone(movimento._movimento_camera({}, 2))
+
+    def test_titulos_de_tela_nao_se_repetem_no_mesmo_video(self):
+        import conteudo as c
+        carro = {"marca": "Chevrolet", "modelo": "Tracker", "ano": "2024", "preco": 91990, "km": 74000, "cor": "Branco", "cambio": "Automático", "opcionais": ["Alarme", "Android Auto"]}
+        for v in range(8):
+            cenas = c.construir_cenas("motivos", carro, {}, [], [{"arquivo": "a.mp4", "dur": 5, "analise": {"categoria": "frente"}}] * 3, variante=v)
+            titulos = [x["titulo"] for x in cenas if x.get("titulo")]
+            self.assertEqual(len(titulos), len(set(titulos)), titulos)
+
     def test_checagem_do_video_pronto(self):
         import tempfile
         import qualidade

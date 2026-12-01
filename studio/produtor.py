@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -147,7 +148,7 @@ def cena_foto(cena, camada, destino, sentido=1):
     fundo.unlink(missing_ok=True)
 
 
-ANIMACOES = ("sobe", "esquerda", "aparece", "direita", "sobe", "aparece")  # entradas do texto na tela, em rodízio (o texto não fica sempre parado)
+ANIMACOES = ("sobe", "esquerda", "zoom", "direita", "aparece", "revela")  # entradas do texto na tela, em rodízio (o texto não fica sempre parado)
 
 
 def entrada_do_texto(anim):
@@ -180,6 +181,8 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
     with tempfile.TemporaryDirectory(prefix="prod_") as tmp:
         tmp = Path(tmp)
         trechos = []
+        sorteio = zlib.crc32(destino.stem.encode())  # desenho do texto em rodízio, começando num ponto diferente a cada vídeo
+        n_bloco = 0
         for i, cena in enumerate(cenas, 1):
             if progresso:
                 progresso(f"cena {i} de {len(cenas)}")
@@ -187,6 +190,12 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
             camada_texto(cena, marca, camada, logo)
             trecho = tmp / f"c{i}.mp4"
             if cena["tipo"] == "take":
+                if not cena.get("corte") and "layout" not in cena:
+                    import movimento
+                    cena = {**cena, "layout": movimento.LAYOUTS[(sorteio + n_bloco) % len(movimento.LAYOUTS)]}
+                    n_bloco += 1
+                if not cena.get("zoom") and not cena.get("corte"):
+                    cena = {**cena, "zoom": ("in", "out", "punch")[(sorteio + i) % 3]}
                 if "anim" not in cena:  # entrada do texto em rodízio, para cada cena chegar de um jeito
                     cena = {**cena, "anim": ANIMACOES[i % len(ANIMACOES)] if i % 3 else "pop"}
                 try:  # motor de movimento: texto animado, contador de preço, selo e legenda palavra por palavra
