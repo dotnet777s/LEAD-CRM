@@ -170,6 +170,20 @@ PARTES = {"frente": "Frente", "lateral": "Lateral", "traseira": "Traseira", "rod
 FORA, DENTRO = ("frente", "lateral", "traseira", "roda"), ("bancos", "painel", "interior")
 
 
+def partes_do_item(item):
+    """Que parte do carro mostrar quando a fala cita um equipamento (a imagem acompanha o que está sendo dito)."""
+    t = (item or "").lower()
+    if re.search(r"multim|android|carplay|tela|usb|bluetooth|\bsom\b|ar[- ]?cond|digital|volante|banco|couro|painel|c[aâ]mbio|dire[cç][aã]o|vidro|trava|piloto|computador|central", t):
+        return ("painel", "interior", "bancos")
+    if re.search(r"\broda|\bpneu|\bliga\b|\baro\b", t):
+        return ("roda", "lateral")
+    if re.search(r"farol|led|xen[oô]n|milha|drl", t):
+        return ("frente", "lateral")
+    if re.search(r"sensor|c[aâ]mera|r[eé]\b|traseir|estacion|porta[- ]?malas", t):
+        return ("traseira", "porta_malas")
+    return ("lateral", "frente", "traseira")
+
+
 def _take_da(takes, cats):
     """Melhor take (pela nota da IA) cuja parte do carro está em `cats`; None se não houver."""
     c = [t for t in takes if categoria_take(t) in cats]
@@ -406,7 +420,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             motivos = [x for x in (km_txt(carro), bonito(carro.get("cor")), bonito(carro.get("cambio"))) if x][:3]
         cenas.append(vis(2.6, titulo=nome, detalhe=f"{len(motivos)} motivos para levar", fala=f"{len(motivos)} motivos para você levar esse {bonito(carro.get('modelo'))}."))
         for i, m in enumerate(motivos, 1):
-            cenas.append(vis(2.8, titulo=f"Motivo {i} de {len(motivos)}", destaque=m, fala=f"Motivo {i}: {m}."))
+            cenas.append(take_de(partes_do_item(m), 2.8, titulo=f"Motivo {i} de {len(motivos)}", destaque=m, fala=f"Motivo {i}: {m}."))
         cenas.append(fecho())
         return cenas
     if tipo == "ficha":  # dados reais do cadastro, um por cena
@@ -430,7 +444,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         itens = difs(carro)[:4] or ([bonito(carro["cambio"])] if carro.get("cambio") else [])
         cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:", fala=abre))
         for d in itens:
-            cenas.append(vis(2.5, destaque=d, fala=f"{d}."))
+            cenas.append(take_de(partes_do_item(d), 2.5, destaque=d, fala=f"{d}."))
         cenas.append(fecho())
         return cenas
     if tipo == "oferta":  # apresenta, mostra o que tem, só então o preço e as condições
