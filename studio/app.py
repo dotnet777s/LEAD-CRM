@@ -2738,6 +2738,7 @@ def produzir_story_narrado(sid, s):
     try:
         alterar_sugestao(sid, status="produzindo", etapa="montando as cenas e as falas", erro="")
         e = nova_edicao(s["projeto"], s["tipo"], s.get("sub", ""), sid)
+        alterar_sugestao(sid, ritmo=e.get("ritmo"), variante=e.get("variante"))  # fica registrado para cruzar com o desempenho depois
         total = sum(1 for c in e["cenas"] if c.get("fala", "").strip())
         e["voz"].update(status="gravando", feitas=0, total=total, erro="")
         gravar_edicao(e)
@@ -3080,6 +3081,38 @@ def sugestao_postada(sid):
     return jsonify(ok=True)
 
 
+@app.post("/api/sugestoes/<sid>/desempenho")
+def sugestao_desempenho(sid):
+    """Métricas reais da peça depois de postada (views, reações, conversas no WhatsApp): é com isso que o Studio aprende o que repetir."""
+    _peca(sid)
+    d = request.get_json(silent=True) or {}
+
+    def num(k):
+        try:
+            return max(0, min(int(float(str(d.get(k, 0)).replace(".", "").replace(",", ".") or 0)), 10_000_000))
+        except ValueError:
+            return 0
+    alterar_sugestao(sid, desempenho={"views": num("views"), "reacoes": num("reacoes"), "conversas": num("conversas"), "medido": time.time()})
+    return jsonify(playbook.resumo(ler_json(SUGESTOES, [])))
+
+
+@app.get("/api/desempenho")
+def resumo_desempenho():
+    return jsonify({**playbook.resumo(ler_json(SUGESTOES, [])), "regras": playbook.REGRAS, "fontes": playbook.FONTES,
+                    "pesquisa": {k: v for k, v in playbook.carregar(DADOS).items() if k in ("atualizado", "tendencias", "ganchos", "fontes")}})
+
+
+@app.post("/api/playbook/atualizar")
+def atualizar_playbook():
+    """Pesquisa na web o que está funcionando e renova os ganchos de abertura (precisa de cota da IA)."""
+    try:
+        novo = playbook.atualizar_pesquisa(DADOS, os.environ.get("GEMINI_API_KEY") or "", ia.MODELOS)
+    except RuntimeError as e:
+        return erro(str(e))
+    cont.GANCHOS_EXTRAS[:] = novo["ganchos"]
+    return jsonify(novo)
+
+
 @app.get("/api/stories/catalogo")
 def catalogo_stories():
     """Os formatos de Story que o Studio sabe montar com os takes do carro (para a tela Criar story)."""
@@ -3361,7 +3394,8 @@ def saude():
 
 import biblioteca as bib  # noqa: E402
 import edicao as ed  # noqa: E402
-import locucao  # noqa: E402
+import locucao
+import playbook  # noqa: E402
 
 BIB = bib.Biblioteca(DADOS / "biblioteca")
 EDICOES = DADOS / "edicoes"
@@ -3506,13 +3540,13 @@ def nova_edicao(pid, tipo, sub="", peca=None):
     pasta = pasta_projeto(pid)
     carro, _fotos, takes, extras = dados_do_carro(pid)
     marca = ler_json(MARCA, {})
-    ritmo_k, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}")
+    ritmo_k, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}", playbook.pesos_por_ritmo(ler_json(SUGESTOES, [])))
     cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub, variante)
     musica, _, _ = usar_audio(tipo)
     e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": peca, "criado": time.time(), "status": "rascunho", "etapa": "",
          "titulo": f"{cont.TITULO_TIPO.get(tipo, tipo)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
          "voz": {"ligada": tipo != "reels", "estilo": ritmo["voz"], "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
-         "efeitos_auto": True, "ritmo": ritmo_k}
+         "efeitos_auto": True, "ritmo": ritmo_k, "variante": variante}
     gravar_edicao(e)
     return e
 
@@ -3749,6 +3783,7 @@ if __name__ == "__main__":
     for r in ler_json(REFS / "refs.json", []):  # referências que estavam na fila de estudo
         if r.get("status") in ("na fila", "analisando"):
             fila_ia.put(lambda i=r["id"]: analisar_referencia(i))
+    cont.GANCHOS_EXTRAS[:] = playbook.ganchos_extras(DADOS)
     threading.Thread(target=preparar_biblioteca, daemon=True).start()
     threading.Thread(target=ciclo_trilhas, daemon=True).start()
     garantir_logo()

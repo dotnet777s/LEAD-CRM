@@ -642,6 +642,11 @@ def _contexto_peca(sid, aviso=""):
                 ctx["prontos"] = sum(1 for x in d["takes"] if x.get("status") in ("pronto", "analisado"))
             except st.StudioIndisponivel:
                 pass
+    if s["status"] in ("pronto", "postado"):
+        try:
+            ctx["resumo"] = st.chamar("GET", "/api/desempenho", timeout=20)
+        except st.StudioIndisponivel:
+            pass
     ctx["ocupado"] = s["ocupado"] or ctx["takes_ocupado"]
     return ctx
 
@@ -684,7 +689,10 @@ class PecaPaginaAcaoView(LoginRequiredMixin, View):
                 resp = HttpResponse(status=204)
                 resp["HX-Redirect"] = s["editor_url"] or "/estudio/esteira/"
                 return resp
-            if acao in ("aprovar", "postado", "finalizar", "gravar"):
+            if acao == "desempenho":
+                st.chamar("POST", f"/api/sugestoes/{sid}/desempenho", json={k: request.POST.get(k, "0") for k in ("views", "reacoes", "conversas")})
+                aviso = "Métricas salvas: o Studio usa isso para escolher o que repetir."
+            elif acao in ("aprovar", "postado", "finalizar", "gravar"):
                 st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
             elif acao == "takes":
                 s = st.chamar("GET", f"/api/sugestoes/{sid}")

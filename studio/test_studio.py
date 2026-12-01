@@ -597,5 +597,68 @@ class RitmoDosVideos(unittest.TestCase):
         self.assertGreater(ia._dur_wav(ia._wav(b"\x00\x01" * 24000 * 20)), 15)  # 20 s de áudio: para "Oi." seria descartado pela trava
 
 
+class MotorDePerformance(unittest.TestCase):
+    """O Studio aprende com as métricas reais da loja e só aceita ganchos de pesquisa que respeitam as regras da loja."""
+
+    def test_ganchos_da_pesquisa_barram_preco_e_promessa_de_credito(self):
+        import playbook
+        ok = playbook.ganchos_validos([
+            "Esse {mod} {ano} chegou e vale a olhada.",         # ok
+            "{mod} {ano} por apenas R$ 50 mil.",                # preço
+            "Financie o {mod} em 60x sem entrada.",             # parcela/entrada
+            "Crédito aprovado para o {mod} {ano}, garantido.",  # promessa de crédito
+            "Olha o {mod} com {placa}.",                        # campo desconhecido
+            "Oi.",                                              # curto demais
+        ])
+        self.assertEqual(ok, ["Esse {mod} {ano} chegou e vale a olhada."])
+
+    def test_pontuacao_valoriza_conversa_no_whatsapp(self):
+        import playbook
+        self.assertGreater(playbook.pontuacao({"views": 100, "conversas": 3}), playbook.pontuacao({"views": 400, "conversas": 0}))
+
+    def test_so_aprende_com_amostra_minima(self):
+        import playbook
+        pecas = [{"ritmo": "relampago", "desempenho": {"views": 900}}, {"ritmo": "relampago", "desempenho": {"views": 1100}},
+                 {"ritmo": "premium", "desempenho": {"views": 5000}}]  # premium só tem 1 peça: é ruído
+        pesos = playbook.pesos_por_ritmo(pecas)
+        self.assertEqual(list(pesos), ["relampago"])
+        self.assertEqual(playbook.resumo(pecas)["medidas"], 3)
+        self.assertGreater(playbook.resumo(pecas)["falta"], 0)
+
+    def test_ritmo_repete_o_vencedor_na_maioria_e_ainda_explora(self):
+        import conteudo as c
+        pesos = {"vinheta": 100, "consultor": 9000}
+        escolhas = [c.ritmo_para("vitrine", f"peca{i}", pesos)[0] for i in range(60)]
+        self.assertGreater(escolhas.count("consultor"), 30)      # repete o que rendeu
+        self.assertTrue(set(escolhas) - {"consultor"})           # mas continua testando outros
+
+    def test_aberturas_novas_da_pesquisa(self):
+        import conteudo as c
+        carro = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMÁTICO", "km": "74000"}
+        self.assertTrue(c.abertura_falada(carro, 5).startswith("POV"))
+        self.assertIn("74.000", c.abertura_falada(carro, 6))
+        c.GANCHOS_EXTRAS[:] = ["Já viu um {mod} {cambio} assim?"]
+        try:
+            self.assertEqual(c.abertura_falada(carro, 100), "Já viu um Tracker automático assim?")
+        finally:
+            c.GANCHOS_EXTRAS[:] = []
+
+    def test_desempenho_da_peca_e_resumo(self):
+        cl = cliente()
+        lst = studio.ler_json(studio.SUGESTOES, [])
+        novas = [{"id": f"t{i}", "data": "2026-12-01", "formato": "story", "tipo": "oferta", "projeto": "p", "carro": "X", "status": "postado", "ritmo": "relampago"} for i in range(2)]
+        studio.gravar_json(studio.SUGESTOES, lst + novas)
+        try:
+            r = cl.post("/api/sugestoes/t0/desempenho", json={"views": "1.200", "reacoes": 30, "conversas": 2})
+            self.assertEqual(r.status_code, 200)
+            cl.post("/api/sugestoes/t1/desempenho", json={"views": 800, "reacoes": 10, "conversas": 1})
+            resumo = cl.get("/api/desempenho").get_json()
+            self.assertEqual(resumo["ritmos"][0]["nome"], "relampago")
+            self.assertEqual(resumo["ritmos"][0]["pecas"], 2)
+            self.assertTrue(resumo["regras"])
+        finally:
+            studio.gravar_json(studio.SUGESTOES, [x for x in studio.ler_json(studio.SUGESTOES, []) if not x["id"].startswith("t") or len(x["id"]) > 3])
+
+
 if __name__ == "__main__":
     unittest.main()

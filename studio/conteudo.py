@@ -229,22 +229,33 @@ CATALOGO_STORIES = [
 #  relâmpago = cortes de ~1s e fala acelerada, staccato; vinheta = locutor de loja, cortes médios; consultor = conversa calma de vendedor de confiança;
 #  premium = planos longos e voz elegante. `corte`: duração (min, máx) de cada plano dentro de uma fala; `tempo`: velocidade da voz.
 RITMOS = {
-    "relampago": {"nome": "Relâmpago", "corte": (0.9, 1.4), "tempo": 1.18, "voz": "animado", "variantes": (1, 3)},
+    "relampago": {"nome": "Relâmpago", "corte": (0.9, 1.4), "tempo": 1.18, "voz": "animado", "variantes": (1, 6)},
     "vinheta": {"nome": "Vinheta de loja", "corte": (1.2, 1.8), "tempo": 1.10, "voz": "vinheta", "variantes": (0, 3)},
-    "consultor": {"nome": "Consultor", "corte": (1.8, 2.6), "tempo": 1.04, "voz": "amigavel", "variantes": (2, 4)},
-    "premium": {"nome": "Premium", "corte": (2.2, 3.2), "tempo": 1.0, "voz": "premium", "variantes": (4, 0)},
+    "consultor": {"nome": "Consultor", "corte": (1.8, 2.6), "tempo": 1.04, "voz": "amigavel", "variantes": (2, 7)},
+    "premium": {"nome": "Premium", "corte": (2.2, 3.2), "tempo": 1.0, "voz": "premium", "variantes": (4, 5)},
 }
 TIPO_RITMOS = {"oferta": ("vinheta", "relampago"), "vitrine": ("consultor", "premium"), "detalhes": ("consultor", "vinheta"), "movimento": ("premium", "relampago"),
                "motivos": ("relampago", "vinheta"), "ficha": ("consultor", "relampago"), "curiosidade": ("consultor", "premium"), "dinamica": ("relampago", "vinheta")}
 
 
-def ritmo_para(tipo, seed=""):
-    """(chave, ritmo, variante_da_abertura): varia sozinho por tipo e por peça, sem repetir sempre o mesmo jeito de falar."""
+GANCHOS_EXTRAS = []  # modelos de abertura vindos da pesquisa (playbook.json); o app preenche ao iniciar
+
+
+def ritmo_para(tipo, seed="", pesos=None):
+    """(chave, ritmo, variante_da_abertura): varia sozinho por tipo e por peça, sem repetir sempre o mesmo jeito de falar.
+    `pesos` ({ritmo: desempenho médio real}): em ~60% das peças repete o ritmo que mais rendeu; nas outras explora, para continuar aprendendo."""
     h = sum(ord(c) for c in f"{tipo}{seed}")
     opcoes = TIPO_RITMOS.get(tipo, ("vinheta", "relampago"))
     chave = opcoes[h % len(opcoes)]
+    if pesos and h % 10 < 6:
+        conhecidas = [o for o in RITMOS if o in pesos]
+        if conhecidas:
+            chave = max(conhecidas, key=lambda o: pesos[o])
     r = RITMOS[chave]
-    return chave, r, r["variantes"][(h // 2) % 2]
+    variante = r["variantes"][(h // 2) % 2]
+    if GANCHOS_EXTRAS and (h // 3) % 5 == 0:  # de vez em quando usa um gancho novo da pesquisa
+        variante = 100 + (h // 7) % len(GANCHOS_EXTRAS)
+    return chave, r, variante
 
 
 def _km_falado(carro):
@@ -258,6 +269,17 @@ def abertura_falada(carro, variante=0):
     ano = str(carro.get("ano") or "")
     cam = bonito(carro.get("cambio")).lower() if carro.get("cambio") else ""
     km = _km_falado(carro)
+    if variante >= 100 and GANCHOS_EXTRAS:  # gancho vindo da pesquisa de mercado (já validado: só {mod} {ano} {cambio} {km})
+        try:
+            return " ".join(GANCHOS_EXTRAS[(variante - 100) % len(GANCHOS_EXTRAS)].format(mod=mod, ano=ano, cambio=cam, km=km).split())
+        except (KeyError, IndexError):
+            variante = 0
+    if variante == 5:  # POV
+        return f"POV: você achou o {mod} {ano} que estava procurando.".replace("  ", " ")
+    if variante == 6 and km:  # contradição: o dado real surpreende
+        return f"Calma: esse {mod} {ano} só tem {km}."
+    if variante == 7:  # pede para ver antes de decidir
+        return f"Antes de decidir, olha esse {mod} {ano}."
     if variante == 1:  # staccato
         return " ".join(x for x in (f"{mod}.", f"{ano}." if ano else "", f"{cam.capitalize()}." if cam else "", f"{km}." if km else "") if x)
     if variante == 2:  # pergunta do cliente
