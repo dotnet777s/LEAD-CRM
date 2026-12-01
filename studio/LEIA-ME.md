@@ -27,3 +27,19 @@ O editor de vídeo (canvas) abre dentro do CRM em `?embed=editor`; a UI antiga d
 - **Locução** (`locucao.py`): 4 estilos (vinheta de venda, animado, premium, amigável), direção por papel da fala (abertura/corpo/preço/chamada) e tratamento de rádio. A voz roda em segundo plano
   (uma chamada por fala); a IA grátis é lenta e limitada, então falhas viram aviso e o vídeo ainda sai sem locução.
 - **Esteira**: botão "Limpar esteira" (só o que está em andamento; vídeos prontos e postados ficam).
+
+## Motor de conteúdo (2026-12-01)
+
+Cadeia: **pesquisa → pauta → roteiro (pacote + variante) → trava de qualidade → produção (takes + voz + movimento) → checagem do vídeo → postagem → métrica → aprendizado.**
+
+| Módulo | O que faz |
+|---|---|
+| `voz.py` | Voz **Edge TTS** (pt-BR neural, grátis, sem cota) com o **tempo de cada palavra**; estilos vinheta/animado/consultor/premium; reserva no Gemini TTS (`VOZ_MOTOR=gemini` força o Gemini). |
+| `movimento.py` | Camada de texto animada quadro a quadro (a ideia do `engine.js` do Studio antigo, em Pillow): entradas sobe/desliza/pop, contador de preço, selo de garantia, flash e **legenda palavra por palavra sincronizada com a voz**. |
+| `conteudo.py` | Roteiros com 6–7 cenas, 14 aberturas (cada uma com um tipo de gancho), textos de tela sorteados, garantia/vistoria antes do preço, 4 ritmos (relâmpago, vinheta, consultor, premium), imagem que acompanha o item falado. |
+| `avaliador.py` | **Trava de qualidade** do roteiro (do Studio antigo): nota 0–100; itens críticos bloqueiam (preço na abertura, promessa de crédito, cena muda, sem WhatsApp no fim). |
+| `qualidade.py` | **Checagem do vídeo pronto**: 1080x1920, áudio, duração, volume médio, sem estourar. |
+| `playbook.py` | Regras de mercado (hipóteses com fontes), ganchos da pesquisa (Gemini; precisa de cota), classificador de gancho e ranking por **ritmo, tipo de gancho, tipo de vídeo e faixa de duração** a partir das métricas reais. |
+
+Regras: a voz nunca recebe a direção de estilo no texto (os modelos leem em voz alta); a prévia aprovada e o vídeo gerado usam o mesmo roteiro (ritmo e abertura ficam gravados na peça); pesquisa e ranking tratam o que vem da internet como hipótese a testar.
+Pendente (precisa de autorização/serviços): coletores de anúncios e Shorts (Playwright), métricas automáticas do Instagram (API oficial), deploy.

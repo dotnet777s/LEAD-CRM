@@ -64,13 +64,40 @@ def pontuacao(d):
     return int(d.get("views") or 0) + 25 * int(d.get("reacoes") or 0) + 150 * int(d.get("conversas") or 0)
 
 
-def pesos_por_ritmo(pecas, minimo=2):
+def classificar_gancho(texto):
+    """Tipo do gancho de uma fala de abertura (heurística em pt-BR, adaptada do Studio antigo)."""
+    t = (texto or "").lower()
+    if "?" in t:
+        return "pergunta"
+    if re.search(r"\bpov\b", t):
+        return "pov"
+    if re.search(r"\bcalma\b|\bn[aã]o acredit|\bsurpre", t):
+        return "contraste"
+    if re.search(r"acabou de chegar|novidade|chegou", t):
+        return "novidade"
+    if re.search(r"\b(tr[eê]s|\d+)\s+(coisas|motivos|raz[oõ]es|itens)", t):
+        return "lista"
+    if re.search(r"quer ver|antes de decidir|d[aá] uma olhada", t):
+        return "convite"
+    if re.search(r"tudo que voc[eê]", t):
+        return "promessa"
+    if re.search(r"\d", t):
+        return "dado"
+    return "convite"
+
+
+def faixa_duracao(seg):
+    seg = float(seg or 0)
+    return "até 15 s" if seg <= 15 else "16 a 22 s" if seg <= 22 else "23 a 30 s" if seg <= 30 else "mais de 30 s"
+
+
+def pesos_por_ritmo(pecas, minimo=2, campo="ritmo"):
     """{ritmo: pontuação média} só para ritmos com ao menos `minimo` peças medidas (menos que isso é ruído)."""
     soma, n = {}, {}
     for p in pecas:
-        if p.get("ritmo") and p.get("desempenho"):
-            soma[p["ritmo"]] = soma.get(p["ritmo"], 0) + pontuacao(p["desempenho"])
-            n[p["ritmo"]] = n.get(p["ritmo"], 0) + 1
+        if p.get(campo) and p.get("desempenho"):
+            soma[p[campo]] = soma.get(p[campo], 0) + pontuacao(p["desempenho"])
+            n[p[campo]] = n.get(p[campo], 0) + 1
     return {r: soma[r] / n[r] for r in soma if n[r] >= minimo}
 
 
@@ -84,7 +111,9 @@ def resumo(pecas):
             if p.get(campo):
                 g.setdefault(p[campo], []).append(pontuacao(p["desempenho"]))
         return sorted(({"nome": k, "media": round(sum(v) / len(v)), "pecas": len(v)} for k, v in g.items()), key=lambda x: -x["media"])
-    return {"medidas": len(medidas), "ritmos": rank("ritmo"), "tipos": rank("tipo"),
+    for x in medidas:  # faixa de duração do vídeo medido
+        x["faixa"] = faixa_duracao(x.get("dur"))
+    return {"medidas": len(medidas), "ritmos": rank("ritmo"), "tipos": rank("tipo"), "ganchos": rank("gancho_tipo"), "duracoes": rank("faixa"),
             "falta": max(0, 6 - len(medidas))}  # com menos de ~6 peças medidas o ranking ainda é só palpite
 
 

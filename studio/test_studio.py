@@ -13,6 +13,7 @@ os.environ.pop("STUDIO_SEM_LOGIN", None)
 os.environ["ESTOQUE_DATABASE_URL"] = ""
 
 import app as studio  # noqa: E402
+studio.voz.MOTOR = "gemini"  # os testes de fluxo não usam a internet: a voz de reserva (ia.narrar) é simulada em cada teste
 from PIL import Image  # noqa: E402
 
 
@@ -722,6 +723,123 @@ class TravaDeQualidade(unittest.TestCase):
         self.assertEqual(c.cor_falada({"cor": "PRATA"}), "prata")
         self.assertEqual(c.item_falado("Android Auto"), "Android Auto")
         self.assertEqual(c.item_falado("Ar digital"), "ar digital")
+
+
+class VozEMovimento(unittest.TestCase):
+    """Voz neural pt-BR com tempo das palavras, legenda animada, checagem do vídeo e classificação dos ganchos."""
+
+    PALAVRAS = [["Olha", 0.09, 0.3], ["esse", 0.36, 0.5], ["Tracker", 0.54, 0.9], ["dois", 0.95, 1.2], ["mil", 1.25, 1.4], ["e", 1.45, 1.5], ["vinte", 1.55, 1.9]]
+
+    def test_voz_edge_devolve_wav_e_tempo_das_palavras(self):
+        from unittest import mock
+        import voz
+        antes = voz.MOTOR
+        voz.MOTOR = "edge"
+        try:
+            async def falso(texto, cfg, rate, pitch):
+                falso.args = (texto, cfg["voz"], rate, pitch)
+                return b"mp3", self.PALAVRAS
+            with mock.patch.object(voz, "_edge", falso), mock.patch.object(voz, "_mp3_para_wav", return_value=voz_falsa()):
+                r = voz.falar("Olha *esse* Tracker", "vinheta", "preco", ajuste_ritmo=4)
+        finally:
+            voz.MOTOR = antes
+        self.assertEqual(r["motor"], "edge")
+        self.assertEqual(r["palavras"][2][0], "Tracker")
+        self.assertEqual(r["wav"][:4], b"RIFF")
+        texto, voz_nome, rate, pitch = falso.args
+        self.assertNotIn("*", texto)
+        self.assertEqual(voz_nome, "pt-BR-AntonioNeural")
+        self.assertEqual(rate, 12 + 4 - 9)  # base do estilo + ritmo + papel "preço" (mais lento)
+        self.assertEqual(pitch, -3 - 3)
+
+    def test_voz_cai_para_o_gemini_se_a_edge_falhar(self):
+        from unittest import mock
+        import voz
+        antes = voz.MOTOR
+        voz.MOTOR = "edge"
+        try:
+            async def quebra(*a, **k):
+                raise OSError("sem internet")
+            with mock.patch.object(voz, "_edge", quebra), mock.patch.object(studio.ia, "narrar", return_value=voz_falsa()):
+                r = voz.falar("Chama no WhatsApp!", "animado", "cta")
+        finally:
+            voz.MOTOR = antes
+        self.assertEqual(r["motor"], "gemini")
+        self.assertTrue(r["palavras"])  # tempos estimados
+
+    def test_estimar_palavras_cabe_na_duracao(self):
+        import voz
+        ps = voz.estimar_palavras("Chama no WhatsApp da TopCar", 2.0)
+        self.assertEqual(len(ps), 5)
+        self.assertLessEqual(ps[-1][2], 2.0)
+        self.assertTrue(all(ps[i][2] <= ps[i + 1][1] + 0.001 for i in range(4)))
+
+    def test_legenda_agrupa_em_pedacos_curtos(self):
+        import movimento
+        pedacos = movimento._pedacos(self.PALAVRAS)
+        self.assertGreaterEqual(len(pedacos), 2)
+        self.assertTrue(all(len(pc) <= 3 for _, _, pc in pedacos))
+        self.assertTrue(all(pedacos[i][1] <= pedacos[i + 1][0] for i in range(len(pedacos) - 1)))  # um pedaço some antes do próximo entrar
+
+    def test_quadros_animados_mudam_e_tem_o_tamanho_certo(self):
+        import movimento
+        cena = {"titulo": "Quanto custa?", "destaque": "R$ 91.990", "detalhe": "Financiamento", "anim": "sobe", "palavras": self.PALAVRAS, "dur": 1.0}
+        qs = list(movimento.quadros(cena, {}, None, 1.0))
+        self.assertEqual(len(qs), movimento.FPS)
+        self.assertTrue(all(len(q) == movimento.W * movimento.H * 4 for q in qs))
+        self.assertNotEqual(qs[0], qs[10])   # entrada animada + contador + legenda
+        self.assertNotEqual(qs[10], qs[25])  # a legenda troca de palavra
+
+    def test_texto_fixo_nos_cortes_internos(self):
+        import movimento
+        cena = {"titulo": "Compra tranquila", "destaque": "Garantia de 90 dias", "anim": "nenhuma", "dur": 0.5}
+        qs = list(movimento.quadros(cena, {}, None, 0.5))
+        self.assertEqual(qs[0], qs[-1])  # sem animação e sem fala: quadro estável
+
+    def test_checagem_do_video_pronto(self):
+        import tempfile
+        import qualidade
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            mp4 = Path(t) / "v.mp4"
+            subprocess.run([qualidade.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=1:r=30",
+                            "-f", "lavfi", "-i", "sine=frequency=300:duration=1", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4)], check=True)
+            r = qualidade.checar_video(mp4, 1.0)
+        por_nome = {}
+        for x in r:
+            por_nome.setdefault(x["nome"].split(" ")[0], x)  # o 1º item de cada tipo (há dois que começam com "Duração")
+        self.assertTrue(por_nome["Formato"]["ok"])
+        self.assertTrue(por_nome["Tem"]["ok"])
+        self.assertFalse(por_nome["Duração"]["ok"])  # 1 s é curto demais para um Story
+
+    def test_classifica_ganchos_e_faixas(self):
+        import playbook
+        casos = {"Você já viu um Tracker assim?": "pergunta", "POV: você achou o Tracker.": "pov", "Calma: esse Tracker só tem 74 mil.": "contraste",
+                 "Acabou de chegar: Tracker 2024.": "novidade", "Três coisas pra saber desse Tracker.": "lista", "Antes de decidir, olha esse Tracker.": "convite",
+                 "Olha esse Tracker 2024, 74 mil quilômetros.": "dado"}
+        for fala, tipo in casos.items():
+            self.assertEqual(playbook.classificar_gancho(fala), tipo, fala)
+        self.assertEqual(playbook.faixa_duracao(12), "até 15 s")
+        self.assertEqual(playbook.faixa_duracao(24), "23 a 30 s")
+
+    def test_ranking_por_gancho_e_duracao(self):
+        import playbook
+        pecas = [{"gancho_tipo": "pergunta", "dur": 20, "tipo": "oferta", "ritmo": "vinheta", "desempenho": {"views": 1000, "conversas": 3}},
+                 {"gancho_tipo": "dado", "dur": 28, "tipo": "oferta", "ritmo": "vinheta", "desempenho": {"views": 1000}}]
+        r = playbook.resumo(pecas)
+        self.assertEqual(r["ganchos"][0]["nome"], "pergunta")
+        self.assertEqual({x["nome"] for x in r["duracoes"]}, {"16 a 22 s", "23 a 30 s"})
+
+    def test_ritmo_escolhe_o_gancho_que_rende(self):
+        import conteudo as c
+        escolhas = [c.ritmo_para("oferta", f"p{i}", None, {"pergunta": 9000, "dado": 10})[2] for i in range(80)]
+        tipos = [c.VARIANTE_TIPO.get(v) for v in escolhas]
+        self.assertGreater(tipos.count("pergunta"), 15)
+
+    def test_quatorze_aberturas_diferentes(self):
+        import conteudo as c
+        carro = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMÁTICO", "km": "74000"}
+        self.assertEqual(len({c.abertura_falada(carro, v) for v in range(14)}), 14)
 
 
 if __name__ == "__main__":

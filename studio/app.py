@@ -918,9 +918,10 @@ def gerar_roteiro(pid, corpo):
 
 # ================================================================ narração
 
-def salvar_wav(pid, wav, tempo=1.0):
+def salvar_wav(pid, wav, tempo=1.0, tratado=False):
     import locucao
-    wav = locucao.tratar(wav, tempo=tempo)  # tratamento de rádio: presença, compressão e volume padrão
+    if not tratado:  # a voz do motor novo (voz.py) já vem com o tratamento de rádio
+        wav = locucao.tratar(wav, tempo=tempo)  # tratamento de rádio: presença, compressão e volume padrão
     nome = f"narracao/{uid('n')}.wav"
     (pasta_projeto(pid) / nome).write_bytes(wav)
     return {"url": nome, "dur": round(midia.duracao_wav(wav), 3)}
@@ -2738,7 +2739,8 @@ def produzir_story_narrado(sid, s):
     try:
         alterar_sugestao(sid, status="produzindo", etapa="montando as cenas e as falas", erro="")
         e = nova_edicao(s["projeto"], s["tipo"], s.get("sub", ""), sid)
-        alterar_sugestao(sid, ritmo=e.get("ritmo"), variante=e.get("variante"))  # fica registrado para cruzar com o desempenho depois
+        abertura = next((c.get("fala", "") for c in e["cenas"] if c.get("fala")), "")
+        alterar_sugestao(sid, ritmo=e.get("ritmo"), variante=e.get("variante"), gancho_tipo=playbook.classificar_gancho(abertura), gancho=abertura)  # registrado para cruzar com o desempenho depois
         total = sum(1 for c in e["cenas"] if c.get("fala", "").strip())
         e["voz"].update(status="gravando", feitas=0, total=total, erro="")
         gravar_edicao(e)
@@ -2937,7 +2939,8 @@ def previa_sugestao(sid):
         return erro(str(e))
     thumbs = {str(x["arquivo"]): f"/studio/media/{s['projeto']}/{x['thumb']}" for x in takes if x.get("thumb")}
     narrado = s["tipo"] != "reels"
-    saida = [{"n": i + 1, "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""), "dur": round(float(c.get("dur") or 3), 1),
+    saida = [{"n": i + 1, "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""),
+              "dur": (round(max(1.4, len(str(c.get("fala") or "")) / 12.5 + 0.4), 1) if narrado and c.get("fala") else round(float(c.get("dur") or 3), 1)),  # no Story a cena dura o que a fala dura (estimado: ~12 letras/s)
               "thumb": thumbs.get(str(c.get("arquivo")), ""), "fala": (c.get("fala") if "fala" in c else ed.fala_da_cena(c, carro, marca, i, len(cenas))) if narrado else ""}
              for i, c in enumerate(cenas)]
     avaliacao = avaliador.avaliar(saida, s["tipo"]) if narrado else None
@@ -3408,6 +3411,8 @@ import biblioteca as bib  # noqa: E402
 import edicao as ed  # noqa: E402
 import locucao
 import avaliador
+import qualidade
+import voz
 import playbook  # noqa: E402
 
 BIB = bib.Biblioteca(DADOS / "biblioteca")
@@ -3553,7 +3558,8 @@ def ritmo_da_peca(tipo, pid, sub="", peca=None):
     s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == peca), None) if peca else None
     if s and s.get("ritmo") in cont.RITMOS and s.get("variante") is not None:
         return s["ritmo"], cont.RITMOS[s["ritmo"]], int(s["variante"])
-    chave, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}", playbook.pesos_por_ritmo(ler_json(SUGESTOES, [])))
+    todas = ler_json(SUGESTOES, [])
+    chave, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}", playbook.pesos_por_ritmo(todas), playbook.pesos_por_ritmo(todas, campo="gancho_tipo"))
     if s:
         alterar_sugestao(peca, ritmo=chave, variante=variante)
     return chave, ritmo, variante
@@ -3657,18 +3663,19 @@ def narrar_edicao_job(eid, ids):
     estado = {"feitas": 0, "erro": ""}
 
     ritmo = cont.RITMOS.get(e.get("ritmo")) or cont.RITMOS["vinheta"]
-    fixo = {}  # modelo de voz usado na 1ª fala: as demais seguem o mesmo
 
     def tempo_da(c):
         """Cada fala tem a sua velocidade: abertura mais viva, preço mais firme e devagar, final calmo, com pequena variação para não soar em esteira."""
         k = falantes.index(c)
         return ritmo["tempo"] + {"gancho": 0.04, "preco": -0.08, "cta": -0.03}.get(papel[c["id"]], 0) + (0, 0.025, -0.02)[k % 3]
 
-    def guardar(c, wav):
-        r = salvar_wav(e["projeto"], wav, tempo_da(c))
+    def guardar(c, wav, palavras=None, motor="gemini", tratado=False):
+        r = salvar_wav(e["projeto"], wav, 1.0 if tratado else tempo_da(c), tratado)
+        if not palavras:
+            palavras = voz.estimar_palavras(c["fala"], r["dur"])
         with trava:
             atual = ler_edicao(eid)
-            atual["voz"]["arquivos"][c["id"]] = {**r, "texto": c["fala"]}
+            atual["voz"]["arquivos"][c["id"]] = {**r, "texto": c["fala"], "palavras": palavras, "motor": motor}
             estado["feitas"] += 1
             atual["voz"].update(status="gravando", feitas=estado["feitas"])
             gravar_edicao(atual)
@@ -3676,18 +3683,11 @@ def narrar_edicao_job(eid, ids):
     def grupo(item):
         (pap, _), cenas = item
         try:
-            voz, direcao = locucao.direcao(estilo, pap)
-            textos = [c["fala"].replace("*", "") for c in cenas]
-            if len(cenas) == 1:
-                guardar(cenas[0], ia.narrar(textos[0], voz, direcao, fixo.get("m")))
-                fixo["m"] = fixo.get("m") or getattr(ia.narrar, "ultimo_modelo", None)
-                return
-            wav = ia.narrar((NL * 2).join(textos), voz, direcao + ". Faça uma pausa clara de meio segundo entre cada frase.")
-            partes = midia.dividir_por_silencio(wav, [len(t) + 4 for t in textos])
-            if partes is None:  # não achou as pausas: frase por frase
-                partes = [ia.narrar(t, voz, direcao) for t in textos]
-            for c, parte in zip(cenas, partes):
-                guardar(c, parte)
+            c = cenas[0]  # uma fala por chamada
+            k = falantes.index(c)
+            ajuste = round((ritmo["tempo"] - 1.10) * 50) + (0, 2, -2)[k % 3]  # cada ritmo fala numa velocidade; pequena variação entre as falas
+            res = voz.falar(c["fala"], estilo, pap, ajuste, locucao.direcao(estilo, pap)[0])
+            guardar(c, res["wav"], res["palavras"], res["motor"], tratado=True)
         except Exception as ex:  # noqa: BLE001
             estado["erro"] = estado["erro"] or str(ex)[-200:]
     with ThreadPoolExecutor(1) as pool:  # uma fala por vez, todas no mesmo modelo de voz (voz consistente e sem estourar o limite por minuto)
@@ -3725,6 +3725,10 @@ def renderizar_edicao(eid):
         pid, pasta, marca = e["projeto"], pasta_projeto(e["projeto"]), ler_json(MARCA, {})
         vozes = {cid: v["dur"] for cid, v in (e["voz"]["arquivos"] if e["voz"]["ligada"] else {}).items() if any(c["id"] == cid and c.get("fala", "").strip() for c in e["cenas"])}
         cenas = ed.ajustar_duracoes(e["cenas"], vozes)
+        for c in cenas:  # tempo de cada palavra falada (a voz entra 0,1 s depois do início da cena): vira a legenda animada
+            arq = (e["voz"]["arquivos"].get(c["id"]) if e["voz"]["ligada"] else None) or {}
+            if arq.get("palavras") and c.get("fala", "").strip():
+                c["palavras"] = [[w, round(x + 0.1, 3), round(y + 0.1, 3)] for w, x, y in arq["palavras"]]
         if e.get("tipo") != "reels":  # Story: a imagem corta no ritmo do vídeo (nada de plano parado durante a fala toda)
             pool = [{"arquivo": t["arquivo"], "dur": t.get("dur")} for t in midias_da_edicao(pid)[0]]
             cenas = ed.dinamizar(cenas, pool, cont.RITMOS.get(e.get("ritmo"), cont.RITMOS["vinheta"])["corte"])
@@ -3744,14 +3748,16 @@ def renderizar_edicao(eid):
         efeitos = [(BIB.caminho(x["id"]), x["t"], x["vol"]) for x in efs if BIB.caminho(x["id"])]
         produtor.mixar_audio(mudo, saida / "video.mp4", total, narr, musica_arq, efeitos)
         mudo.unlink(missing_ok=True)
+        checagem = qualidade.checar_video(saida / "video.mp4", total, narrado=bool(narr))  # portão de qualidade do vídeo pronto
         produtor.rodar(["-ss", "1", "-i", str(saida / "video.mp4"), "-frames:v", "1", "-vf", "scale=360:-2", str(saida / "video.jpg")])
         lembrar_audio(rec, musica_item if not m else next((i for i in BIB.itens() if i["id"] == m["id"]), None))
         e = ler_edicao(eid)
         e.update(status="pronto", etapa="", saida={"arquivo": f"/studio/renders/{e['id']}/video.mp4", "video": f"/studio/previa/{e['id']}/video.mp4", "previa": f"/studio/previa/{e['id']}/video.jpg",
-                                                     "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq)})
+                                                     "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq), "checagem": checagem})
         gravar_edicao(e)
         if e.get("peca"):
             try:
+                alterar_sugestao(e["peca"], checagem=checagem)
                 anexar_video(e["peca"], e["saida"]["arquivo"])
                 mi = musica_item if not m else next((i for i in BIB.itens() if i["id"] == m["id"]), None)
                 if mi and mi.get("credito"):

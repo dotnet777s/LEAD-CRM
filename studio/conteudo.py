@@ -255,19 +255,22 @@ CATALOGO_STORIES = [
 #  relâmpago = cortes de ~1s e fala acelerada, staccato; vinheta = locutor de loja, cortes médios; consultor = conversa calma de vendedor de confiança;
 #  premium = planos longos e voz elegante. `corte`: duração (min, máx) de cada plano dentro de uma fala; `tempo`: velocidade da voz.
 RITMOS = {
-    "relampago": {"nome": "Relâmpago", "corte": (0.9, 1.4), "tempo": 1.18, "voz": "animado", "variantes": (1, 6)},
-    "vinheta": {"nome": "Vinheta de loja", "corte": (1.2, 1.8), "tempo": 1.10, "voz": "vinheta", "variantes": (0, 3)},
-    "consultor": {"nome": "Consultor", "corte": (1.8, 2.6), "tempo": 1.04, "voz": "amigavel", "variantes": (2, 7)},
-    "premium": {"nome": "Premium", "corte": (2.2, 3.2), "tempo": 1.0, "voz": "premium", "variantes": (4, 5)},
+    "relampago": {"nome": "Relâmpago", "corte": (0.9, 1.4), "tempo": 1.18, "voz": "animado", "variantes": (1, 6, 9, 11)},
+    "vinheta": {"nome": "Vinheta de loja", "corte": (1.2, 1.8), "tempo": 1.10, "voz": "vinheta", "variantes": (0, 3, 12, 10)},
+    "consultor": {"nome": "Consultor", "corte": (1.8, 2.6), "tempo": 1.04, "voz": "amigavel", "variantes": (2, 7, 8, 13)},
+    "premium": {"nome": "Premium", "corte": (2.2, 3.2), "tempo": 1.0, "voz": "premium", "variantes": (4, 5, 10, 11)},
 }
 TIPO_RITMOS = {"oferta": ("vinheta", "relampago"), "vitrine": ("consultor", "premium"), "detalhes": ("consultor", "vinheta"), "movimento": ("premium", "relampago"),
                "motivos": ("relampago", "vinheta"), "ficha": ("consultor", "relampago"), "curiosidade": ("consultor", "premium"), "dinamica": ("relampago", "vinheta")}
 
 
+# Tipo de gancho de cada abertura (a taxonomia do Studio antigo: o aprendizado mede qual tipo gera mais resultado)
+VARIANTE_TIPO = {0: "dado", 1: "dado", 2: "pergunta", 3: "novidade", 4: "pergunta", 5: "pov", 6: "contraste", 7: "convite",
+                 8: "pergunta", 9: "dado", 10: "promessa", 11: "novidade", 12: "pergunta", 13: "lista"}
 GANCHOS_EXTRAS = []  # modelos de abertura vindos da pesquisa (playbook.json); o app preenche ao iniciar
 
 
-def ritmo_para(tipo, seed="", pesos=None):
+def ritmo_para(tipo, seed="", pesos=None, pesos_gancho=None):
     """(chave, ritmo, variante_da_abertura): varia sozinho por tipo e por peça, sem repetir sempre o mesmo jeito de falar.
     `pesos` ({ritmo: desempenho médio real}): em ~60% das peças repete o ritmo que mais rendeu; nas outras explora, para continuar aprendendo."""
     h = sum(ord(c) for c in f"{tipo}{seed}")
@@ -278,7 +281,11 @@ def ritmo_para(tipo, seed="", pesos=None):
         if conhecidas:
             chave = max(conhecidas, key=lambda o: pesos[o])
     r = RITMOS[chave]
-    variante = r["variantes"][(h // 2) % 2]
+    variante = r["variantes"][(h // 2) % len(r["variantes"])]
+    if pesos_gancho and (h // 5) % 10 < 6:  # na maioria das vezes, o tipo de gancho que mais rendeu; nas outras explora
+        melhores = sorted((v for v in r["variantes"] if VARIANTE_TIPO.get(v) in pesos_gancho), key=lambda v: -pesos_gancho[VARIANTE_TIPO[v]])
+        if melhores:
+            variante = melhores[0]
     if GANCHOS_EXTRAS and (h // 3) % 5 == 0:  # de vez em quando usa um gancho novo da pesquisa
         variante = 100 + (h // 7) % len(GANCHOS_EXTRAS)
     return chave, r, variante
@@ -300,6 +307,18 @@ def abertura_falada(carro, variante=0):
             return " ".join(GANCHOS_EXTRAS[(variante - 100) % len(GANCHOS_EXTRAS)].format(mod=mod, ano=ano, cambio=cam, km=km).split())
         except (KeyError, IndexError):
             variante = 0
+    if variante == 8:  # pergunta
+        return f"Você já viu um {mod} {ano}{' ' + cam if cam else ''} assim?".replace("  ", " ")
+    if variante == 9 and km:  # o dado primeiro
+        return f"{km.capitalize()} rodados. É esse {mod} {ano}."
+    if variante == 10:  # promessa
+        return f"Tudo que você precisa saber sobre esse {mod}."
+    if variante == 11:  # novidade
+        return f"Novidade na loja: {mod} {ano}."
+    if variante == 12:  # procura
+        return f"Procurando {mod}? Olha esse {ano}."
+    if variante == 13:  # lista
+        return f"Três coisas pra saber desse {mod} {ano}."
     if variante == 5:  # POV
         return f"POV: você achou o {mod} {ano} que estava procurando.".replace("  ", " ")
     if variante == 6 and km:  # contradição: o dado real surpreende

@@ -16,7 +16,7 @@ def _texto(c):
 def avaliar(cenas, tipo):
     """cenas: lista de dicts (titulo, destaque, detalhe, fala, dur). Devolve {'nota': 0-100, 'bloqueia': bool, 'checks': [...]}."""
     falas = [str(c.get("fala") or "").strip() for c in cenas]
-    total = sum(float(c.get("dur") or 0) for c in cenas)
+    total = sum(max(1.4, len(f) / 12.5 + 0.4) if f else float(c.get("dur") or 0) for c, f in zip(cenas, falas))  # a cena dura o que a fala dura (~12 letras/s)
     idx_preco = next((i for i, c in enumerate(cenas) if PRECO.search(_texto(c))), None)
     idx_conf = next((i for i, c in enumerate(cenas) if re.search(r"garantia|vistoria|revisad|laudo", _texto(c), re.I)), None)
     titulos = {str(c.get("titulo") or "").strip().lower() for c in cenas[1:] if c.get("titulo")}

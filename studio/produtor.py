@@ -188,8 +188,13 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
             trecho = tmp / f"c{i}.mp4"
             if cena["tipo"] == "take":
                 if "anim" not in cena:  # entrada do texto em rodízio, para cada cena chegar de um jeito
-                    cena = {**cena, "anim": ANIMACOES[i % len(ANIMACOES)]}
-                cena_take(cena, camada, trecho)
+                    cena = {**cena, "anim": ANIMACOES[i % len(ANIMACOES)] if i % 3 else "pop"}
+                try:  # motor de movimento: texto animado, contador de preço, selo e legenda palavra por palavra
+                    import movimento
+                    movimento.cena_take_animada(cena, marca, logo, trecho)
+                except Exception as ex:  # noqa: BLE001  (se algo falhar, o vídeo sai com o texto simples em vez de não sair)
+                    print("[movimento] falhou, usando texto simples:", str(ex)[:160])
+                    cena_take(cena, camada, trecho)
             else:
                 cena_foto(cena, camada, trecho, sentido=1 if i % 2 else -1)
             trechos.append(trecho)

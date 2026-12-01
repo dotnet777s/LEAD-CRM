@@ -52,6 +52,8 @@
       <div class="pp-acoes"><a class="btn" href="{{ s.arquivo_url }}" download>⬇ Baixar vídeo</a>
         {% if s.status == 'pronto' %}<button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'postado' %}" hx-target="#pp" hx-swap="outerHTML">Já postei</button>{% endif %}
         <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML" hx-confirm="Gerar o vídeo de novo?">Refazer</button></div>
+      {% if s.checagem %}<div class="pp-sticker" style="border-style:solid;border-color:{% for c in s.checagem %}{% if not c.ok %}var(--err,#d33){% endif %}{% endfor %}">
+        <b>🔎 Checagem do vídeo</b><ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;list-style:none">{% for c in s.checagem %}<li>{% if c.ok %}✔{% else %}⚠{% endif %} {% if c.ok %}{{ c.nome }}{% else %}{{ c.msg }}{% endif %}</li>{% endfor %}</ul></div>{% endif %}
       {% if s.sticker %}<div class="pp-sticker">📌 <b>Adesivo ao postar:</b> {{ s.sticker.tipo }} — “{{ s.pergunta }}”{% if s.sticker.opcoes %}<br><small>{{ s.sticker.opcoes|join:" · " }}</small>{% endif %}</div>{% endif %}
       <label style="font-size:12px;color:var(--mu)">Legenda</label>
       <form hx-post="{% url 'captacao:peca_acao' s.id 'legenda' %}" hx-trigger="change" hx-swap="none">{% csrf_token %}<textarea name="legenda" rows="7" style="font-size:13px">{{ s.legenda }}</textarea></form>
@@ -66,7 +68,10 @@
       <label style="font-size:12px">Reações (curtir, responder, salvar, compartilhar)<br><input name="reacoes" type="number" min="0" value="{{ s.desempenho.reacoes|default:'' }}" style="width:150px"></label>
       <label style="font-size:12px">Conversas no WhatsApp<br><input name="conversas" type="number" min="0" value="{{ s.desempenho.conversas|default:'' }}" style="width:130px"></label>
       <button class="btn sm">Salvar</button></form>
-    {% if resumo and resumo.ritmos %}<p style="margin:8px 0 0;font-size:12.5px;color:var(--tx2)">Até agora: {% for r in resumo.ritmos|slice:":3" %}<b>{{ r.nome }}</b> ({{ r.pecas }} peça{{ r.pecas|pluralize }}, média {{ r.media }}){% if not forloop.last %} · {% endif %}{% endfor %}{% if resumo.falta %} · faltam {{ resumo.falta }} peças medidas para o ranking ser confiável{% endif %}.</p>{% endif %}
+    {% if resumo and resumo.ritmos %}<p style="margin:8px 0 0;font-size:12.5px;color:var(--tx2)"><b>Ritmos:</b> {% for r in resumo.ritmos|slice:":3" %}{{ r.nome }} ({{ r.pecas }}, média {{ r.media }}){% if not forloop.last %} · {% endif %}{% endfor %}
+      {% if resumo.ganchos %}<br><b>Ganchos:</b> {% for r in resumo.ganchos|slice:":3" %}{{ r.nome }} ({{ r.pecas }}, média {{ r.media }}){% if not forloop.last %} · {% endif %}{% endfor %}{% endif %}
+      {% if resumo.duracoes %}<br><b>Duração:</b> {% for r in resumo.duracoes|slice:":3" %}{{ r.nome }} ({{ r.pecas }}, média {{ r.media }}){% if not forloop.last %} · {% endif %}{% endfor %}{% endif %}
+      {% if resumo.falta %}<br>Faltam {{ resumo.falta }} peças medidas para o ranking ser confiável.{% endif %}</p>{% endif %}
   </div>
   {% endif %}
   {% endif %}

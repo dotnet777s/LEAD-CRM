@@ -146,6 +146,9 @@ def dinamizar(cenas, pool, corte=(1.2, 1.8)):
                 total = float(t.get("dur") or 0) or 4.0
                 sub.update(id=f"{c['id']}_{j}", arquivo=t["arquivo"], fala="", efeito="nenhum", corte=True,
                            ini=round(min((j * 1.1) % max(total - d, 0.1), max(total - d, 0)), 2))
+            if c.get("palavras"):  # a legenda continua na linha do tempo da fala, mesmo cortando a imagem
+                desloc = round(d * j, 3)
+                sub["palavras"] = [[w, round(a - desloc, 3), round(b - desloc, 3)] for w, a, b in c["palavras"]]
             sub["zoom"] = j % 2 == 1
             if j:
                 sub["anim"] = "nenhuma"  # o texto da cena já entrou no 1º plano: nos cortes seguintes ele só continua
