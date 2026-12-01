@@ -53,15 +53,25 @@ def uid(prefixo=""):
 
 
 def ler_json(caminho, padrao):
-    try:
-        return json.loads(Path(caminho).read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return padrao
+    for n in range(10):  # no Windows, abrir o arquivo no instante em que outra thread o troca dá "permissão negada": espera e tenta de novo
+        try:
+            return json.loads(Path(caminho).read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return padrao
+        except PermissionError:
+            time.sleep(0.02 * (n + 1))
+    return json.loads(Path(caminho).read_text(encoding="utf-8"))
 
 
 def gravar_json(caminho, dados):
-    tmp = Path(str(caminho) + ".tmp")
+    tmp = Path(f"{caminho}.{uuid.uuid4().hex[:8]}.tmp")  # um temporário por gravação: threads gravando o mesmo arquivo não pisam uma na outra
     tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    for n in range(10):  # no Windows a troca falha por instantes se outra thread está lendo/trocando o arquivo
+        try:
+            tmp.replace(caminho)
+            return
+        except PermissionError:
+            time.sleep(0.03 * (n + 1))
     tmp.replace(caminho)
 
 

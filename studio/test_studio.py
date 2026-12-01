@@ -836,6 +836,26 @@ class VozEMovimento(unittest.TestCase):
         tipos = [c.VARIANTE_TIPO.get(v) for v in escolhas]
         self.assertGreater(tipos.count("pergunta"), 15)
 
+    def test_gravar_json_aguenta_threads_simultaneas(self):
+        import tempfile
+        import threading
+        erros = []
+        with tempfile.TemporaryDirectory() as t:
+            arq = Path(t) / "dados.json"
+
+            def escrever(i):
+                try:
+                    for k in range(25):
+                        studio.gravar_json(arq, {"i": i, "k": k})
+                        studio.ler_json(arq, {})
+                except Exception as e:  # noqa: BLE001
+                    erros.append(repr(e))
+            ths = [threading.Thread(target=escrever, args=(i,)) for i in range(8)]
+            [x.start() for x in ths]
+            [x.join() for x in ths]
+            self.assertEqual(erros, [])
+            self.assertEqual(list(Path(t).glob("*.tmp")), [])  # nenhum temporário sobra
+
     def test_quatorze_aberturas_diferentes(self):
         import conteudo as c
         carro = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMÁTICO", "km": "74000"}
