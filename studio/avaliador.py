@@ -35,9 +35,9 @@ def avaliar(cenas, tipo):
         C("Fecha chamando no WhatsApp", bool(cenas) and bool(ZAP.search(_texto(cenas[-1]))), "A última cena precisa chamar no WhatsApp.", 3, True)
     C("Abertura curta (até 12 palavras)", 0 < len(primeira.split()) <= 12, "A fala de abertura está longa para prender nos 3 primeiros segundos.", 2)
     minimo = 8 if tipo in SEM_CTA_WHATSAPP else 14  # as dinâmicas são curtas por natureza
-    C(f"Duração entre {minimo} e 34 s", minimo <= total <= 34, f"O Story tem cerca de {total:.0f} s (o ideal é {minimo} a 34 s).", 2)
+    C(f"Duração entre {minimo} e 48 s", minimo <= total <= 48, f"O Story tem cerca de {total:.0f} s (o ideal é {minimo} a 48 s).", 2)
     C("Pelo menos 5 cenas" if tipo not in SEM_CTA_WHATSAPP else "Pelo menos 3 cenas", len(cenas) >= (3 if tipo in SEM_CTA_WHATSAPP else 5), "Poucas cenas: o vídeo fica parado.", 2)
-    C("Falas curtas (até 14 palavras)", all(len(f.split()) <= 14 for f in falas), "Há fala longa demais para um Story.", 1)
+    C("Falas curtas (até 18 palavras)", all(len(f.split()) <= 18 for f in falas), "Há fala longa demais para um Story.", 1)
     C("Textos de tela variados", len(titulos) >= 3 or len(cenas) < 5, "Os títulos de tela se repetem demais.", 1)
     if idx_preco is not None and tipo not in SEM_CTA_WHATSAPP:
         C("Segurança (garantia/vistoria) antes do preço", idx_conf is not None and idx_conf < idx_preco, "Mostre a garantia/vistoria antes de falar o preço.", 1)

@@ -271,6 +271,109 @@ VARIANTE_TIPO = {0: "dado", 1: "dado", 2: "pergunta", 3: "novidade", 4: "pergunt
 GANCHOS_EXTRAS = []  # modelos de abertura vindos da pesquisa (playbook.json); o app preenche ao iniciar
 
 
+# ---------------------------------------------------------------- itens do carro por VALOR (o vídeo fala dos que vendem, não do alarme)
+# (palavras, nome na tela, como se fala, benefício curto, nota 1-10)
+VALOR = [
+    (("teto solar",), "Teto solar", "teto solar", "Mais luz e ar quando você quiser.", 10),
+    (("bancos de couro", "banco de couro", "couro"), "Bancos de couro", "bancos de couro", "Mais acabamento e mais fácil de limpar.", 9),
+    (("chave presencial", "partida sem chave", "start button"), "Chave presencial", "chave presencial", "Abre e liga sem tirar a chave do bolso.", 9),
+    (("apple carplay", "android auto", "multimidia", "central multim"), "Multimídia com CarPlay e Android Auto", "multimídia com Android Auto e CarPlay", "Mapas, música e chamadas na tela.", 9),
+    (("camera de re",), "Câmera de ré", "câmera de ré", "Manobra e estaciona sem sufoco.", 8),
+    (("piloto automatico", "controle de velocidade"), "Piloto automático", "piloto automático", "Mais conforto na estrada.", 8),
+    (("farol de led", "luz diurna", "drl", "farois de led"), "Faróis de LED", "faróis de LED", "Iluminam melhor e deixam o visual moderno.", 8),
+    (("turbo",), "Motor turbo", "motor turbo", "Mais força nas retomadas.", 8),
+    (("rodas de liga",), "Rodas de liga leve", "rodas de liga leve", "Visual mais esportivo.", 7),
+    (("sensor de estacionamento", "sensor de re"), "Sensor de estacionamento", "sensor de estacionamento", "Avisa a distância dos obstáculos.", 7),
+    (("ar condicionado digital", "climatizador"), "Ar digital", "ar digital", "Você escolhe a temperatura exata.", 7),
+    (("controle de tracao", "controle de estabilidade"), "Controle de tração", "controle de tração", "Firmeza em piso molhado.", 6),
+    (("start stop", "start-stop"), "Start-Stop", "start-stop", "Economiza nas paradas.", 5),
+    (("airbag", "air bag"), "Airbags", "airbags", "Proteção extra pra quem vai na frente.", 5),
+    (("freios abs", "abs"), "Freios ABS", "freios ABS", "Evita o travamento das rodas na frenagem forte.", 5),
+    (("ar condicionado", "ar-condicionado"), "Ar-condicionado", "ar-condicionado", "Conforto no calor.", 4),
+    (("bluetooth",), "Bluetooth", "bluetooth", "Atende chamadas sem fio.", 4),
+    (("direcao eletrica",), "Direção elétrica", "direção elétrica", "", 3),
+    (("direcao hidraulica", "direcao assistida"), "Direção leve", "direção leve", "", 3),
+    (("retrovisores eletricos",), "Retrovisores elétricos", "retrovisores elétricos", "", 3),
+    (("vidros eletricos",), "Vidros elétricos", "vidros elétricos", "", 2),
+    (("travas eletricas", "trava eletrica"), "Travas elétricas", "travas elétricas", "", 2),
+    (("alarme",), "Alarme", "alarme", "", 2),
+]
+
+
+def itens_por_valor(carro, extras=()):
+    """(destaques, basicos): destaques = [{'nome','falado','beneficio','nota'}] do mais valioso ao menos; basicos = nomes dos itens simples (nota < 5).
+    Junta o cadastro, a ficha da versão e o motor; nunca inventa: só o que está nos dados do carro."""
+    fontes = difs(carro) + [str(x) for x in extras] + [str(carro.get("versao") or "")]
+    achados = {}
+    for item in fontes:
+        base = sem_acento(item)
+        melhor = None
+        for chaves, nome, falado, benef, nota in VALOR:
+            if any(re.search(r"(?<![a-z])" + re.escape(k) + r"(?![a-z])", base) for k in chaves):
+                if melhor is None or nota > melhor[4]:
+                    melhor = (chaves, nome, falado, benef, nota)
+        if melhor and melhor[1] not in achados:
+            achados[melhor[1]] = {"nome": melhor[1], "falado": melhor[2], "beneficio": melhor[3], "nota": melhor[4]}
+        elif not melhor and item.strip() and len(item.strip()) <= 40 and item.strip() not in achados and not re.search(r"\d\.\d", item):
+            achados[item.strip()] = {"nome": bonito(item), "falado": item_falado(item), "beneficio": "", "nota": 3}
+    todos = sorted(achados.values(), key=lambda x: -x["nota"])
+    return [x for x in todos if x["nota"] >= 5], [x["nome"] for x in todos if x["nota"] < 5]
+
+
+CONECTORES = ["Tem {x}.", "Vem com {x}.", "E olha: {x}.", "Ainda leva {x}.", "Pra completar: {x}.", "Não falta {x}.", "Conta com {x}.", "Olha só: {x}.", "Também tem {x}."]
+
+
+def fala_do_item(it, variante, i):
+    """Fala de um item: conector sorteado (muda a cada item) + o benefício em frase curta."""
+    ordem = list(CONECTORES)
+    random.Random(f"{variante}|conectores").shuffle(ordem)  # uma ordem por vídeo; dentro dele nenhum conector repete
+    fala = ordem[i % len(ordem)].format(x=it["falado"])
+    if it.get("beneficio") and i in (0, 2):
+        fala += " " + it["beneficio"]
+    return fala
+
+
+# ---------------------------------------------------------------- aberturas GERADAS (dezenas de jeitos × os dados reais do carro)
+# (tipo de gancho, modelo). Campos: {mod} {ano} {cam} (câmbio) {cor}. Sem preço, sem km, sem promessa de crédito.
+GERADOS = [
+    ("pergunta", "Você já viu um {mod} {ano} assim de perto?"), ("pergunta", "Tá procurando {mod}? Então olha esse aqui."),
+    ("pergunta", "E se o seu próximo carro fosse esse {mod}?"), ("pergunta", "Qual a primeira coisa que você olha num {mod}?"),
+    ("pergunta", "Dá pra imaginar você nesse {mod} {ano}?"), ("pergunta", "Já pensou em dirigir esse {mod} {cam}?"),
+    ("novidade", "Chegou na TopCar: {mod} {ano}."), ("novidade", "Acabou de entrar no pátio: {mod} {ano}."),
+    ("novidade", "Novidade quentinha: {mod} {cor_m}."), ("novidade", "Olha quem chegou hoje: {mod} {ano}."),
+    ("novidade", "Saiu do forno: {mod} {ano} na TopCar."),
+    ("pov", "POV: você acabou de achar o {mod} {ano}."), ("pov", "POV: o {mod} {cor_m} que você queria chegou."),
+    ("pov", "POV: hoje você sai de {mod}."), ("pov", "POV: sua semana com esse {mod} {ano}."),
+    ("convite", "Vem conhecer esse {mod} {ano} de pertinho."), ("convite", "Passa aqui na TopCar e vê esse {mod}."),
+    ("convite", "Bora dar uma volta nesse {mod} comigo?"), ("convite", "Me acompanha nesse tour pelo {mod} {ano}."),
+    ("promessa", "Em poucos segundos você conhece esse {mod} inteiro."), ("promessa", "Vou te mostrar tudo que esse {mod} {ano} tem."),
+    ("promessa", "Fica até o final e vê o que esse {mod} traz."), ("promessa", "Tudo que esse {mod} tem, sem enrolação."),
+    ("dado", "{mod}, {ano}, {cam}, na cor {cor}."), ("dado", "Ficha rápida: {mod} {ano}, {cam}."),
+    ("dado", "{ano}, {cam}, {cor_m}: esse é o {mod}."), ("dado", "{mod} {ano} {cam}. Olha o que ele tem."),
+    ("contraste", "Calma: dá uma olhada nesse {mod} {ano}."), ("contraste", "Antes de passar, olha esse {mod}."),
+    ("contraste", "Para tudo: {mod} {ano} na TopCar."), ("contraste", "Não rola o dedo: {mod} {cor_m}."),
+    ("lista", "Três motivos pra você olhar esse {mod}."), ("lista", "Três coisas pra saber desse {mod} {ano}."),
+    ("lista", "Cinco itens que esse {mod} traz."),
+]
+BASE_GERADOS = 200
+
+
+def abertura_gerada(carro, variante):
+    campos = {"mod": bonito(carro.get("modelo")), "ano": str(carro.get("ano") or ""), "cam": bonito(carro.get("cambio")).lower() if carro.get("cambio") else "",
+              "cor": cor_falada(carro) if carro.get("cor") else "", "cor_m": bonito(carro.get("cor")).lower() if carro.get("cor") else ""}
+    tipo, modelo = GERADOS[(variante - BASE_GERADOS) % len(GERADOS)]
+    faltando = [k for k in campos if "{" + k + "}" in modelo and not campos[k]]
+    if faltando:  # o modelo pede um dado que o carro não tem: cai no jeito mais simples
+        return f"Olha esse {campos['mod']} {campos['ano']}.".replace("  ", " ")
+    return " ".join(modelo.format(**campos).split())
+
+
+def tipo_do_gancho(variante):
+    if variante >= BASE_GERADOS:
+        return GERADOS[(variante - BASE_GERADOS) % len(GERADOS)][0]
+    return VARIANTE_TIPO.get(variante)
+
+
 def ritmo_para(tipo, seed="", pesos=None, pesos_gancho=None):
     """(chave, ritmo, variante_da_abertura): varia sozinho por tipo e por peça, sem repetir sempre o mesmo jeito de falar.
     `pesos` ({ritmo: desempenho médio real}): em ~60% das peças repete o ritmo que mais rendeu; nas outras explora, para continuar aprendendo."""
@@ -287,6 +390,13 @@ def ritmo_para(tipo, seed="", pesos=None, pesos_gancho=None):
         melhores = sorted((v for v in r["variantes"] if VARIANTE_TIPO.get(v) in pesos_gancho), key=lambda v: -pesos_gancho[VARIANTE_TIPO[v]])
         if melhores:
             variante = melhores[0]
+    if (h // 13) % 10 < 7:  # a maioria das aberturas é GERADA (dezenas de modelos x dados do carro), escolhida pelo tipo de gancho que mais rendeu
+        cands = list(range(BASE_GERADOS, BASE_GERADOS + len(GERADOS)))
+        if pesos_gancho and (h // 5) % 10 < 6:
+            ranque = sorted((t for t in {x[0] for x in GERADOS} if t in pesos_gancho), key=lambda t: -pesos_gancho[t])
+            if ranque:
+                cands = [v for v in cands if tipo_do_gancho(v) == ranque[0]] or cands
+        variante = cands[(h // 17) % len(cands)]
     if GANCHOS_EXTRAS and (h // 3) % 5 == 0:  # de vez em quando usa um gancho novo da pesquisa
         variante = 100 + (h // 7) % len(GANCHOS_EXTRAS)
     return chave, r, variante
@@ -303,6 +413,8 @@ def abertura_falada(carro, variante=0):
     ano = str(carro.get("ano") or "")
     cam = bonito(carro.get("cambio")).lower() if carro.get("cambio") else ""
     km = _km_falado(carro)
+    if variante >= BASE_GERADOS:
+        return abertura_gerada(carro, variante)
     if variante >= 100 and GANCHOS_EXTRAS:  # gancho vindo da pesquisa de mercado (já validado: só {mod} {ano} {cambio} {km})
         try:
             return " ".join(GANCHOS_EXTRAS[(variante - 100) % len(GANCHOS_EXTRAS)].format(mod=mod, ano=ano, cambio=cam, km=km).split())
@@ -486,7 +598,8 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             cenas.append(vis(3.4, titulo=T("agora"), destaque=pergunta, fala=f"Você ficaria com esse {bonito(carro.get('modelo'))}? Vota aí!"))
         return cenas
     if tipo == "motivos":  # 3 motivos reais (itens da ficha), um por cena
-        motivos = (difs(carro) + [bonito(carro["cambio"])] if carro.get("cambio") else difs(carro))[:3]
+        dest_m = [x["nome"] for x in itens_por_valor(carro, extras)[0]]
+        motivos = (dest_m + [bonito(carro["cambio"])] if carro.get("cambio") else dest_m)[:3]
         if len(motivos) < 2:
             motivos = [x for x in (km_txt(carro), bonito(carro.get("cor")), bonito(carro.get("cambio"))) if x][:3]
         cenas.append(vis(2.6, titulo=nome, detalhe=f"{len(motivos)} motivos para levar", fala=f"{len(motivos)} motivos para você levar esse {bonito(carro.get('modelo'))}."))
@@ -516,21 +629,36 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         cenas.append(fecho())
         return cenas
     if tipo == "detalhes":
-        itens = difs(carro)[:4] or ([bonito(carro["cambio"])] if carro.get("cambio") else [])
+        dest_, basic_ = itens_por_valor(carro, extras)
         cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:", fala=abre))
-        for d in itens:
-            cenas.append(take_de(partes_do_item(d), 2.5, titulo=T("equipado"), destaque=d, fala=f"{d}."))
+        for i, it in enumerate(dest_[:5]):
+            cenas.append(take_de(partes_do_item(it["nome"]), 2.6, titulo=T("equipado"), destaque=it["nome"], fala=fala_do_item(it, variante, i)))
+        if not dest_ and carro.get("cambio"):
+            cenas.append(vis(2.6, titulo=T("equipado"), destaque=bonito(carro["cambio"]), fala=f"Câmbio {bonito(carro['cambio']).lower()}."))
+        if basic_:
+            cenas.append(vis(2.8, titulo="E tem mais", destaque="O básico todo", detalhe=" · ".join(basic_[:3]), fala="E o básico todo: " + ", ".join(x.lower() for x in basic_[:3]) + "."))
         c_t, c_f = conf()
         cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         cenas.append(fecho())
         return cenas
-    if tipo == "oferta":  # apresenta, mostra o que tem, dá segurança, só então o preço e as condições
-        d = difs(carro)
+    destaques, basicos = itens_por_valor(carro, extras)
+
+    def cenas_dos_itens(n):
+        """Uma cena por item de valor (o mais valioso primeiro), cada uma com sua fala e a imagem da parte do carro; no fim, o básico numa cena só."""
+        for i, it in enumerate(destaques[:n]):
+            cenas.append(take_de(partes_do_item(it["nome"]), 2.7, titulo=T("equipado"), destaque=it["nome"], fala=fala_do_item(it, variante, i)))
+        sobra = [x["nome"] for x in destaques[n:n + 3]]
+        if len(sobra) >= 2:  # itens de valor que não ganharam cena própria entram juntos
+            cenas.append(vis(2.8, titulo="E ainda tem", destaque="Mais itens", detalhe=" · ".join(sobra), fala="E ainda: " + ", ".join(x[:1].lower() + x[1:] for x in sobra[:-1]) + " e " + sobra[-1][:1].lower() + sobra[-1][1:] + "."))
+        if basicos:
+            b = basicos[:3]
+            cenas.append(vis(2.8, titulo="E tem mais", destaque="O básico todo", detalhe=" · ".join(b), fala="E o básico todo: " + ", ".join(x.lower() for x in b) + "."))
+
+    if tipo == "oferta":  # apresenta, mostra o que tem (do mais valioso ao básico), dá segurança, só então o preço e as condições
         cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
         if carro.get("cor"):
             cenas.append(take_de(FORA, 2.6, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=f"Na cor {cor_falada(carro)}."))
-        for item in d[:2]:
-            cenas.append(take_de(partes_do_item(item), 2.6, titulo=T("equipado"), destaque=item, fala=f"Tem {item_falado(item)}."))
+        cenas_dos_itens(4)
         c_t, c_f = conf()
         cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         if preco_txt(carro):
@@ -539,11 +667,9 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         cenas.append(fecho())
         return cenas
     # vitrine (padrão): sem preço, só apresentação
-    d = difs(carro)
     cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
     cenas.append(take_de(FORA, 2.8, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=fato()))
-    for item in d[:3]:
-        cenas.append(take_de(partes_do_item(item), 2.6, titulo=T("equipado"), destaque=item, fala=f"Tem {item_falado(item)}."))
+    cenas_dos_itens(4)
     c_t, c_f = conf()
     cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
     cenas.append(fecho())

@@ -284,7 +284,7 @@ class MotorDeConteudo(unittest.TestCase):
         titulos = [x["titulo"] for x in m[1:4]]
         for n, t in enumerate(titulos, 1):  # o texto varia por vídeo
             self.assertIn(str(n), t)  # mas cada motivo sempre traz o seu número
-        self.assertEqual(m[1]["destaque"], "Câmera de ré")
+        self.assertIn("Câmera de ré", [x.get("destaque") for x in m])  # os motivos vêm ordenados por valor do item
         f = c.construir_cenas("ficha", self.CARRO, self.MARCA, [P("f.jpg")], self.takes_falsos())
         self.assertNotIn("45.000 km", [x.get("destaque") for x in f])  # regra da loja: km nunca aparece
         self.assertIn("Automático", [x.get("destaque") for x in f])
@@ -933,7 +933,7 @@ class VozEMovimento(unittest.TestCase):
     def test_ritmo_escolhe_o_gancho_que_rende(self):
         import conteudo as c
         escolhas = [c.ritmo_para("oferta", f"p{i}", None, {"pergunta": 9000, "dado": 10})[2] for i in range(80)]
-        tipos = [c.VARIANTE_TIPO.get(v) for v in escolhas]
+        tipos = [c.tipo_do_gancho(v) for v in escolhas]
         self.assertGreater(tipos.count("pergunta"), 15)
 
     def test_gravar_json_aguenta_threads_simultaneas(self):
