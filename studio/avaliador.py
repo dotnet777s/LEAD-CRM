@@ -5,6 +5,7 @@ import re
 PROMESSA = re.compile(r"cr[eé]dito\s+(aprovado|garantido|liberado)|aprova[cç][aã]o\s+(garantida|imediata|na hora)|sem\s+consulta|sem\s+an[aá]lise|"
                       r"100\s*%\s*aprovad|milagr|melhor\s+pre[cç]o\s+do|garantido\s+que|menor\s+pre[cç]o|n[aã]o\s+tem\s+risco", re.I)
 PRECO = re.compile(r"r\$|\breais\b|\bpre[cç]o\b|\bsai por\b|\bquanto custa\b", re.I)
+KM = re.compile(r"\bkm\b|quil[ôo]metr|\brodados\b", re.I)
 ZAP = re.compile(r"whats", re.I)
 SEM_CTA_WHATSAPP = ("dinamica",)  # as dinâmicas terminam na pergunta/adesivo, não no WhatsApp
 
@@ -27,6 +28,7 @@ def avaliar(cenas, tipo):
         lista.append({"nome": nome, "ok": bool(ok), "msg": "" if ok else msg, "peso": peso, "critico": critico})
 
     C("Todas as cenas têm fala", all(falas), "Há cena sem fala: o Story não pode sair mudo.", 3, True)
+    C("Sem quilometragem (regra da loja)", not KM.search(" ".join(_texto(c) for c in cenas)), "Há quilometragem (km) no vídeo: a loja não permite.", 3, True)
     C("Preço nunca na primeira cena", not PRECO.search(_texto(cenas[0])) if cenas else False, "O preço aparece na abertura. Apresente o carro antes.", 3, True)
     C("Sem promessa de crédito ou exagero", not PROMESSA.search(" ".join(_texto(c) for c in cenas)), "Há promessa de crédito/aprovação ou exagero (proibido).", 3, True)
     if tipo not in SEM_CTA_WHATSAPP:

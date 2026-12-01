@@ -16,10 +16,10 @@ MOTOR = (os.environ.get("VOZ_MOTOR") or "edge").lower()  # "edge" (padrão) | "g
 
 # estilo → voz Edge, velocidade base (%), tom (Hz) e volume (%). A velocidade final soma o ajuste do ritmo do vídeo e do papel da fala.
 ESTILOS = {
-    "vinheta":  {"voz": "pt-BR-AntonioNeural",            "rate": 12, "pitch": -3, "volume": 8},
-    "animado":  {"voz": "pt-BR-FranciscaNeural",          "rate": 16, "pitch": 3,  "volume": 6},
+    "vinheta":  {"voz": "pt-BR-AntonioNeural",            "rate": 18, "pitch": -2, "volume": 12},  # locutor de vinheta de vendas: grave, rápido, forte
+    "animado":  {"voz": "pt-BR-FranciscaNeural",          "rate": 20, "pitch": 3,  "volume": 10},
     "premium":  {"voz": "pt-BR-AntonioNeural",            "rate": -2, "pitch": -9, "volume": 0},
-    "amigavel": {"voz": "pt-BR-ThalitaMultilingualNeural", "rate": 6,  "pitch": 1,  "volume": 4},
+    "amigavel": {"voz": "pt-BR-FranciscaNeural",          "rate": 8,  "pitch": 1,  "volume": 4},  # nunca a voz "Multilingual": ela lê as palavras em inglês com sotaque inglês
 }
 # ajuste (pontos percentuais de velocidade, Hz de tom) por papel da fala: abertura viva, preço firme e mais lento, chamada final calma
 PAPEL = {"gancho": (4, 2), "corpo": (0, 0), "preco": (-9, -3), "cta": (-3, -2)}
@@ -27,6 +27,49 @@ PAPEL = {"gancho": (4, 2), "corpo": (0, 0), "preco": (-9, -3), "cta": (-3, -2)}
 
 class ErroVoz(Exception):
     pass
+
+
+# Palavras estrangeiras e siglas que as vozes pt-BR leriam com sotaque inglês: escrevemos como se fala em português (a legenda mantém a grafia original).
+PRONUNCIA = {
+    "android": "Andróide", "auto": "Áuto", "whatsapp": "Uótsapi", "zap": "Zápi", "carplay": "Car plêi", "bluetooth": "Blutuz", "usb": "U ésse bê", "led": "Léd",
+    "abs": "A bê ésse", "gps": "Gê pê ésse", "suv": "Ésse u vê", "sedan": "Sedã", "hatch": "Réti", "tracker": "Tráquer", "topcar": "Tópcar", "top": "Tóp",
+    "chevrolet": "Chevrolé", "hyundai": "Riundai", "volkswagen": "Fólksvagen", "jeep": "Djipe", "ford": "Fórdi", "renault": "Renô", "peugeot": "Pejô", "citroën": "Sitroén",
+    "kia": "Quia", "nissan": "Nissã", "kicks": "Quicks", "compass": "Cômpas", "onix": "Ônix", "t-cross": "Tê crós", "cross": "Crós", "highline": "Hailáin",
+    "comfortline": "Cômfortlain", "premier": "Premiê", "premium": "Prêmium", "style": "Estáil", "full": "Fúl", "turbo": "Túrbo", "flex": "Flécs", "multimídia": "Multimídia",
+    "start": "Istárti", "stop": "Istópi", "sport": "Isporti", "play": "Plêi", "air": "Ér", "bag": "Bégui", "airbag": "Érbégui", "smart": "Ismárti", "digital": "Digital",
+    "wifi": "Uai fai", "wi-fi": "Uai fai", "mp3": "Ême pê três", "cvt": "Cê vê tê", "tsi": "Tê ésse i", "gt": "Gê tê", "lt": "Él tê", "ltz": "Él tê zê", "rs": "Érre ésse",
+}
+
+
+def pronuncia(texto):
+    """(texto falado, grupos): `grupos[i]` = quantas palavras faladas saíram da palavra i do texto original (para a legenda voltar à grafia certa)."""
+    falado, grupos = [], []
+    for w in texto.split():
+        if not re.search(r"\w", w):  # '/', '-', '&' soltos não são falados
+            grupos.append(0)
+            continue
+        m = re.match(r"^(\W*)(.*?)(\W*)$", w, re.U)
+        pre, miolo, pos = m.group(1), m.group(2), m.group(3)
+        troca = PRONUNCIA.get(miolo.lower())
+        novo = (pre + troca + pos) if troca else w
+        falado.append(novo)
+        grupos.append(len(troca.split()) if troca else 1)
+    return " ".join(falado), grupos
+
+
+def alinhar_legenda(original, palavras, grupos):
+    """Junta de volta as palavras faladas que vieram de uma só palavra e devolve a grafia original; se as contas não fecham, deixa como veio."""
+    orig = original.split()
+    if len(orig) != len(grupos) or sum(grupos) != len(palavras):
+        return palavras
+    saida, k = [], 0
+    for w, g in zip(orig, grupos):
+        if g == 0:
+            continue
+        grupo = palavras[k:k + g]
+        k += g
+        saida.append([re.sub(r"^\W+|\W+$", "", w) or w, grupo[0][1], grupo[-1][2]])
+    return saida
 
 
 def _numero(valor, unidade):
@@ -77,6 +120,10 @@ def falar(texto, estilo="vinheta", papel="corpo", ajuste_ritmo=0, voz_gemini="Fe
     if not texto:
         raise ErroVoz("Fala vazia.")
     import locucao
+    original = texto
+    texto, grupos = pronuncia(texto)
+    if estilo in ("vinheta", "animado") and papel in ("gancho", "cta") and texto.endswith("."):
+        texto = texto[:-1] + "!"  # tom de vinheta: fecha a frase com força
     erro_edge = ""
     if MOTOR == "edge":
         cfg = ESTILOS.get(estilo) or ESTILOS["vinheta"]
@@ -84,7 +131,7 @@ def falar(texto, estilo="vinheta", papel="corpo", ajuste_ritmo=0, voz_gemini="Fe
         try:
             mp3, palavras = asyncio.run(_edge(texto, cfg, cfg["rate"] + ajuste_ritmo + dr, cfg["pitch"] + dp))
             wav = locucao.tratar(_mp3_para_wav(mp3), aparar=False)  # sem aparar: os tempos das palavras continuam exatos
-            return {"wav": wav, "palavras": palavras, "motor": "edge"}
+            return {"wav": wav, "palavras": alinhar_legenda(original, palavras, grupos), "motor": "edge"}
         except Exception as e:  # noqa: BLE001  (sem internet, serviço fora do ar...)
             erro_edge = f"{type(e).__name__}: {str(e)[:100]}"
             print(f"[voz] edge falhou ({erro_edge}); tentando o Gemini")
@@ -94,4 +141,4 @@ def falar(texto, estilo="vinheta", papel="corpo", ajuste_ritmo=0, voz_gemini="Fe
     except Exception as e:  # noqa: BLE001
         raise ErroVoz(f"Nenhuma voz respondeu (edge: {erro_edge or 'desligada'}; gemini: {str(e)[:100]}).") from e
     import midia
-    return {"wav": wav, "palavras": estimar_palavras(texto, midia.duracao_wav(wav)), "motor": "gemini"}
+    return {"wav": wav, "palavras": estimar_palavras(original, midia.duracao_wav(wav)), "motor": "gemini"}

@@ -81,12 +81,12 @@ def _base(marca, logo, cor):
         d.line([(0, y), (W, y)], fill=(0, 0, 0, int(150 * (1 - y / 380) ** 1.5)))
     if logo and Path(logo).exists():
         lg = Image.open(logo).convert("RGBA")
-        lg = lg.resize((270, int(lg.height * 270 / lg.width)), Image.LANCZOS)
-        x, y = 50, P.ZONA_TOPO - 140
-        d.rounded_rectangle([x - 18, y - 12, x + lg.width + 18, y + lg.height + 12], 22, fill=(0, 0, 0, 150))
+        lg = lg.resize((190, int(lg.height * 190 / lg.width)), Image.LANCZOS)  # pequena e colada no canto
+        x, y = 30, P.ZONA_TOPO - 70
+        d.rounded_rectangle([x - 12, y - 8, x + lg.width + 12, y + lg.height + 8], 16, fill=(0, 0, 0, 150))
         img.alpha_composite(lg, (x, y))
     else:
-        d.text((60, P.ZONA_TOPO - 120), "TOPCAR", font=P.fonte(64), fill=cor + (255,), stroke_width=4, stroke_fill=(0, 0, 0, 200))
+        d.text((34, P.ZONA_TOPO - 70), "TOPCAR", font=P.fonte(46), fill=cor + (255,), stroke_width=4, stroke_fill=(0, 0, 0, 200))
     return img
 
 
@@ -370,6 +370,69 @@ def _brilho(larg, alt, pos):
     return img
 
 
+# --------------------------------------------------------------------------- opcionais animados
+def _etiqueta_parte(nome, cor):
+    """Etiqueta de canto com a parte do carro em cena (FRENTE, PAINEL...), com um pontinho da marca."""
+    f = P.fonte(32)
+    txt = nome.upper()
+    larg = int(_medida(txt, f)) + 70
+    img = Image.new("RGBA", (larg, 58), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, larg - 1, 57], 29, fill=(0, 0, 0, 165))
+    d.ellipse([18, 21, 34, 37], fill=cor + (255,))
+    d.text((46, 8), txt, font=f, fill=(255, 255, 255, 255))
+    return img
+
+
+def _confete(quadro, t, cx, cy, cor):
+    """Explosão de confete (cor da marca, branco e dourado) que sobe e cai por ~1,1 s a partir do preço."""
+    rnd = [((i * 2654435761) % 1000) / 1000 for i in range(120)]
+    d = ImageDraw.Draw(quadro)
+    paleta = (cor, (255, 255, 255), (255, 200, 40))
+    for i in range(40):
+        a = rnd[i * 3] * math.pi * 2
+        v = 260 + rnd[i * 3 + 1] * 520
+        x = cx + math.cos(a) * v * t * 0.75
+        y = cy + math.sin(a) * v * t * 0.75 - 140 * t + 900 * t * t
+        vida = max(0.0, 1 - t / 1.1)
+        r = 5 + rnd[i * 3 + 2] * 7
+        d.rectangle([x - r, y - r / 2, x + r, y + r / 2], fill=paleta[i % 3] + (int(235 * vida),))
+
+
+def _linhas_de_velocidade(quadro, t):
+    """Riscos brancos que cortam as bordas no soco de zoom (primeiros 0,35 s)."""
+    a = int(150 * max(0.0, 1 - t / 0.35))
+    d = ImageDraw.Draw(quadro)
+    for i in range(16):
+        y = 140 + i * 105 + (i % 3) * 20
+        c = 90 + (i * 53) % 150
+        d.line([(0, y), (c, y - 34)], fill=(255, 255, 255, a), width=5)
+        d.line([(W, y + 40), (W - c, y + 6)], fill=(255, 255, 255, a), width=5)
+
+
+def _setas(quadro, t, cx, y, cor):
+    """Três setas para baixo que acendem em sequência: apontam o botão do WhatsApp."""
+    d = ImageDraw.Draw(quadro)
+    for i in range(3):
+        brilho = max(0.0, math.sin(2 * math.pi * (t * 1.4 - i * 0.16)))
+        a = int(60 + 195 * brilho)
+        yy = y + i * 30
+        d.polygon([(cx - 26, yy), (cx + 26, yy), (cx, yy + 22)], fill=cor + (a,))
+
+
+def _pino_cidade(cidade, cor):
+    f = P.fonte(38, False)
+    larg = int(_medida(cidade, f)) + 84
+    img = Image.new("RGBA", (larg, 62), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, larg - 1, 61], 31, fill=(0, 0, 0, 170))
+    d.ellipse([20, 14, 46, 40], fill=cor + (255,))
+    d.polygon([(21, 31), (45, 31), (33, 52)], fill=cor + (255,))
+    d.ellipse([28, 21, 38, 31], fill=(0, 0, 0, 255))
+    d.text((58, 9), cidade, font=f, fill=(255, 255, 255, 255))
+    return img
+
+
 # --------------------------------------------------------------------------- quadros
 def _layout_da_cena(cena):
     if cena.get("layout") == "mini":
@@ -399,7 +462,7 @@ def quadros(cena, marca, logo, dur):
             if layout == "nenhum":
                 cache_blocos[texto_dest] = ([], 0)
             else:
-                els, alt = _montar(layout, cena, cor, texto_dest)
+                els, alt = _montar(layout, cena, cor, texto_dest or cena.get("destaque"))
                 for x in els:
                     if x["modo"] in ("sobe", "esquerda", "direita", "aparece") and x["ordem"] == min(e["ordem"] for e in els):
                         x["modo"] = entrada if entrada in ("sobe", "esquerda", "direita", "aparece", "zoom") else x["modo"]
@@ -410,14 +473,22 @@ def quadros(cena, marca, logo, dur):
 
     _, alt_bloco = bloco(None)
     no_topo = layout == "topo"
+    tem_leg = bool(pedacos)
+    y_leg = H - P.ZONA_BASE - 175  # narração embaixo, logo acima da área que o Instagram cobre
     if no_topo:
         y_base = P.ZONA_TOPO + 70
+    elif tem_leg:
+        y_base = y_leg - alt_bloco - 8  # o bloco de texto fica logo acima da legenda
     elif layout == "cta":
         y_base = H - P.ZONA_BASE - alt_bloco - 60
     else:
         y_base = H - P.ZONA_BASE - alt_bloco - 20
-    y_leg = int(H * (0.66 if no_topo else 0.535))
     cache_leg, ultimo_chave, ultimo_bytes = {}, None, None
+    parte = str(cena.get("parte_nome") or "").strip()
+    etiqueta = _etiqueta_parte(parte, cor) if parte and layout not in ("mini", "cta") else None
+    cidade = str(marca.get("cidade") or "").strip()
+    pino = _pino_cidade(cidade, cor) if cidade and layout == "cta" else None
+    punch = cena.get("zoom") in ("punch", True) and not estatica
     n = max(int(round(dur * FPS)), 1)
     for k in range(n):
         t = k / FPS
@@ -438,7 +509,11 @@ def quadros(cena, marca, logo, dur):
         els, _ = bloco(texto_dest)
         estado = tuple(None if estatica else round(min(max((t - 0.075 * e["ordem"]) / 0.42, 0), 1), 2) for e in els)
         pulso = round(math.sin(2 * math.pi * 1.7 * t), 2) if (not estatica and any(e.get("pulsa") for e in els)) else 0
-        chave = (estado, texto_dest, round(flash, 2), leg, brilho_pos, pulso, selo and round(min(t / 0.5, 1), 1))
+        confete = preco is not None and not estatica and 0.9 <= t < 2.0
+        riscos = punch and t < 0.35
+        tag_p = None if (etiqueta is None or estatica) else round(min(max((t - 0.15) / 0.35, 0), 1), 2)
+        setas = layout == "cta" and not estatica
+        chave = (estado, texto_dest, round(flash, 2), leg, brilho_pos, pulso, selo and round(min(t / 0.5, 1), 1), k if (confete or riscos or setas) else None, tag_p)
         if chave == ultimo_chave:
             yield ultimo_bytes
             continue
@@ -463,6 +538,19 @@ def quadros(cena, marca, logo, dur):
             d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=cor + (255,), outline=(0, 0, 0, 200), width=4)
             if r > 20:
                 d.line([(cx - r * 0.45, cy), (cx - r * 0.1, cy + r * 0.38), (cx + r * 0.5, cy - r * 0.38)], fill=(255, 255, 255, 255), width=max(int(r * 0.2), 4), joint="curve")
+        if etiqueta is not None and (tag_p is None or tag_p > 0):
+            e_t = _saida(tag_p if tag_p is not None else 1.0)
+            _colar(quadro, etiqueta, W - 30 - etiqueta.width + int((1 - e_t) * 320), P.ZONA_TOPO - 66)
+        if pino is not None:
+            _colar(quadro, pino, W - 30 - pino.width, P.ZONA_TOPO - 66)
+        if setas:
+            _setas(quadro, t, W // 2, int(y_base - 112), cor)
+        if confete:
+            alvo = max((e for e in els if e.get("preco")), key=lambda e: e["img"].width, default=None)
+            if alvo:
+                _confete(quadro, t - 0.9, alvo["x"] + alvo["img"].width / 2, y_base + alvo["y"] + alvo["img"].height / 2, cor)
+        if riscos:
+            _linhas_de_velocidade(quadro, t)
         if leg:
             idp, ativa, p_leg = leg
             pc = next(x for ini, fim, x in pedacos if id(x) == idp)

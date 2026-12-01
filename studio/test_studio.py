@@ -286,7 +286,8 @@ class MotorDeConteudo(unittest.TestCase):
             self.assertIn(str(n), t)  # mas cada motivo sempre traz o seu número
         self.assertEqual(m[1]["destaque"], "Câmera de ré")
         f = c.construir_cenas("ficha", self.CARRO, self.MARCA, [P("f.jpg")], self.takes_falsos())
-        self.assertIn("45.000 km", [x.get("destaque") for x in f])
+        self.assertNotIn("45.000 km", [x.get("destaque") for x in f])  # regra da loja: km nunca aparece
+        self.assertIn("Automático", [x.get("destaque") for x in f])
         self.assertIn("WhatsApp", f[-1]["destaque"])
 
     def test_catalogo_de_stories_tem_variedade(self):
@@ -639,7 +640,7 @@ class MotorDePerformance(unittest.TestCase):
         import conteudo as c
         carro = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMÁTICO", "km": "74000"}
         self.assertTrue(c.abertura_falada(carro, 5).startswith("POV"))
-        self.assertIn("74.000", c.abertura_falada(carro, 6))
+        self.assertNotIn("74", c.abertura_falada(carro, 6))  # sem km
         c.GANCHOS_EXTRAS[:] = ["Já viu um {mod} {cambio} assim?"]
         try:
             self.assertEqual(c.abertura_falada(carro, 100), "Já viu um Tracker automático assim?")
@@ -749,8 +750,8 @@ class VozEMovimento(unittest.TestCase):
         texto, voz_nome, rate, pitch = falso.args
         self.assertNotIn("*", texto)
         self.assertEqual(voz_nome, "pt-BR-AntonioNeural")
-        self.assertEqual(rate, 12 + 4 - 9)  # base do estilo + ritmo + papel "preço" (mais lento)
-        self.assertEqual(pitch, -3 - 3)
+        self.assertEqual(rate, 18 + 4 - 9)  # base do estilo + ritmo + papel "preço" (mais lento)
+        self.assertEqual(pitch, -2 - 3)
 
     def test_voz_cai_para_o_gemini_se_a_edge_falhar(self):
         from unittest import mock
@@ -824,6 +825,51 @@ class VozEMovimento(unittest.TestCase):
             pool = [{"arquivo": "a.mp4", "dur": 6, "inicios": [4.0]}, {"arquivo": "b.mp4", "dur": 6, "inicios": [3.5]}]
             out = edicao.dinamizar([{"id": "c1", "tipo": "take", "arquivo": "a.mp4", "ini": 0, "dur": 5.0, "fala": "Oi."}], pool, (1.0, 1.6))
             self.assertTrue(all(x["ini"] in (3.5, 4.0) for x in out if x.get("corte")))
+
+    def test_quilometragem_nunca_aparece_nem_e_falada(self):
+        import re as _re
+        import conteudo as c
+        import avaliador
+        carro = {"marca": "Chevrolet", "modelo": "Tracker", "ano": "2024", "preco": "91.990", "km": "74000", "cor": "Branco", "cambio": "Automático", "opcionais": ["Alarme", "Android Auto"]}
+        takes = [{"arquivo": "a.mp4", "dur": 5, "analise": {"categoria": "frente"}}] * 3
+        for tipo in ("oferta", "vitrine", "motivos", "detalhes", "ficha", "curiosidade", "movimento"):
+            for v in range(14):
+                cenas = c.construir_cenas(tipo, carro, {}, [], takes, variante=v)
+                texto = " ".join(str(x.get(k) or "") for x in cenas for k in ("titulo", "destaque", "detalhe", "fala"))
+                self.assertIsNone(_re.search(r"\bkm\b|quil[ôo]metr|rodados|74\.?000", texto, _re.I), (tipo, v, texto))
+        ruim = [{"titulo": "T", "fala": "Só 74 mil km rodados."}] * 5
+        self.assertTrue(avaliador.avaliar(ruim, "oferta")["bloqueia"])
+
+    def test_pronuncia_em_portugues_e_legenda_com_grafia_original(self):
+        import voz
+        falado, grupos = voz.pronuncia("Tem Android Auto e WhatsApp, Tracker!")
+        self.assertNotIn("Android", falado)
+        self.assertNotIn("WhatsApp", falado)
+        palavras = [[w, i * 0.3, i * 0.3 + 0.25] for i, w in enumerate(falado.replace(",", "").replace("!", "").split())]
+        volta = voz.alinhar_legenda("Tem Android Auto e WhatsApp, Tracker!", palavras, grupos)
+        self.assertEqual([x[0] for x in volta], ["Tem", "Android", "Auto", "e", "WhatsApp", "Tracker"])
+        self.assertNotIn("Multilingual", str(voz.ESTILOS))
+
+    def test_coletores_leem_numeros_e_montam_exemplos(self):
+        import json as _j
+        import tempfile
+        import coletores
+        self.assertEqual(coletores._numero("1,2 mi de visualizações"), 1200000)
+        self.assertEqual(coletores._numero("34 mil visualizações"), 34000)
+        self.assertEqual(coletores._numero("5.230 visualizações"), 5230)
+        self.assertEqual(coletores._numero("141 visualizações"), 141)
+        self.assertEqual(coletores._segundos("1:05"), 65)
+        antigo = coletores.ARQUIVO
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                coletores.ARQUIVO = Path(d) / "m.json"
+                coletores.ARQUIVO.write_text(_j.dumps({"youtube": {"x": [{"titulo": "Gancho A", "views": 900, "dur": 20}, {"titulo": "Gancho B", "views": 5000, "dur": 30}]},
+                                                       "meta": {"x": [{"texto": "Oferta tal", "desde": "1 de mai de 2026"}]}}), encoding="utf-8")
+                txt = coletores.exemplos_para_pesquisa()
+                self.assertLess(txt.index("Gancho B"), txt.index("Gancho A"))  # o mais visto vem primeiro
+                self.assertIn("no ar desde 1 de mai de 2026", txt)
+        finally:
+            coletores.ARQUIVO = antigo
 
     def test_cortes_seguintes_nao_repetem_o_cartao(self):
         import edicao

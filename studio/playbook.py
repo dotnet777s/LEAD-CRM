@@ -122,7 +122,14 @@ def atualizar_pesquisa(dados, chave, modelos):
     Levanta RuntimeError com o motivo (cota, rede) se não conseguir: o app segue com o playbook de partida."""
     pedido = ("Pesquise na web, para o Brasil, os ganchos de abertura que mais funcionam em Reels e Stories de lojas de carros usados (Instagram/TikTok). "
               "Responda SOMENTE um JSON: {\"ganchos\": [\"...\"], \"tendencias\": [\"...\"]}. Cada gancho é uma frase falada curta (até 80 letras) em português, "
-              "usando apenas os campos {mod} (modelo), {ano}, {cambio} e {km}; sem preço, sem parcela, sem promessa de crédito. 8 ganchos e 5 tendências.")
+              "usando apenas os campos {mod} (modelo), {ano} e {cambio}; sem quilometragem, sem preço, sem parcela, sem promessa de crédito. 8 ganchos e 5 tendências.")
+    try:
+        import coletores
+        reais = coletores.exemplos_para_pesquisa()
+    except Exception:  # noqa: BLE001
+        reais = ""
+    if reais:  # dados reais coletados com o Playwright: o modelo aprende o padrão, não copia
+        pedido += "\n\nEXEMPLOS REAIS COLETADOS AGORA (use só para entender o padrão do que performa; nunca copie):\n" + reais
     ultimo = "sem resposta"
     # 1ª rodada com a busca do Google (precisa de conta com cobrança ativada); 2ª sem busca (só o conhecimento do modelo, marcado como tal)
     for m, com_busca in [(m, True) for m in modelos] + [(m, False) for m in modelos]:

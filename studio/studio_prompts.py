@@ -301,8 +301,8 @@ def texto_marca(m):
         if fb:
             linhas.append("- O que a equipe aprovou/reprovou nos roteiros antigos (repita o que deu certo, evite o que foi reprovado): "
                           + " | ".join(f"{f['avaliacao'] or 'no ar'}: {f.get('angulo') or ''} {f.get('motivo') or ''} {f.get('resultado_no_ar') or ''}".strip() for f in fb))
-    if m.get("regras_loja"):
-        linhas.append("- REGRAS DA LOJA (obrigatórias, valem MAIS que a inteligência de mercado): " + " | ".join(m["regras_loja"]))
+    regras = list(m.get("regras_loja") or []) + ["NUNCA fale nem escreva a quilometragem (km, mil km, rodados) em nenhum vídeo, roteiro, legenda ou texto de tela"]
+    linhas.append("- REGRAS DA LOJA (obrigatórias, valem MAIS que a inteligência de mercado): " + " | ".join(regras))
     for k, rot in (("nome", "Nome"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp"), ("cidade", "Cidade"), ("slogan", "Slogan"), ("cta", "CTA padrão")):
         if str(m.get(k, "")).strip():
             linhas.append(f"- {rot}: {m[k]}")

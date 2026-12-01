@@ -31,8 +31,8 @@ def modelo_ano(c):
 
 
 def km_txt(c):
-    k = int(re.sub(r"\D", "", str(c.get("km") or "")) or 0)
-    return f"{k:,} km".replace(",", ".") if k else ""
+    """REGRA DA LOJA: a quilometragem nunca aparece nem é falada nos vídeos. Fica aqui para que nenhum formato a use por engano."""
+    return ""
 
 
 def preco_txt(c):
@@ -246,7 +246,7 @@ CATALOGO_STORIES = [
     ("dinamica", "nota", "⭐", "Que nota você dá?", "Cortes rápidos e o público dá nota ao carro.", "Controle de emoji"),
     ("dinamica", "caixinha", "📩", "Pergunte o que quiser", "Convite para tirar dúvidas direto no WhatsApp.", "Caixinha de perguntas"),
     ("motivos", "", "3️⃣", "3 motivos para levar", "Três motivos reais (itens do carro), um por cena.", ""),
-    ("ficha", "", "📋", "Ficha rápida", "Ano, quilometragem, câmbio e cor, cada um em uma cena.", ""),
+    ("ficha", "", "📋", "Ficha rápida", "Ano, câmbio e cor, cada um em uma cena.", ""),
     ("curiosidade", "", "💡", "Você sabia?", "O que cada equipamento do carro faz, em linguagem simples.", ""),
     ("oferta", "", "💰", "Oferta rápida", "Apresenta, mostra o que tem e só então o preço.", ""),
 ]
@@ -298,7 +298,7 @@ def _km_falado(carro):
 
 
 def abertura_falada(carro, variante=0):
-    """Primeira fala de um Story: o carro e os dados reais (modelo, ano, câmbio, km). Curta, e com 5 jeitos diferentes de abrir."""
+    """Primeira fala de um Story: o carro e os dados reais (modelo, ano, câmbio; a quilometragem NUNCA entra: regra da loja). Curta, e com 5 jeitos diferentes de abrir."""
     mod = bonito(carro.get("modelo"))
     ano = str(carro.get("ano") or "")
     cam = bonito(carro.get("cambio")).lower() if carro.get("cambio") else ""
@@ -310,8 +310,8 @@ def abertura_falada(carro, variante=0):
             variante = 0
     if variante == 8:  # pergunta
         return f"Você já viu um {mod} {ano}{' ' + cam if cam else ''} assim?".replace("  ", " ")
-    if variante == 9 and km:  # o dado primeiro
-        return f"{km.capitalize()} rodados. É esse {mod} {ano}."
+    if variante == 9:  # o dado primeiro
+        return " ".join(x for x in (f"{mod} {ano}.", f"{cam.capitalize()}." if cam else "", "É esse aqui.") if x)
     if variante == 10:  # promessa
         return f"Tudo que você precisa saber sobre esse {mod}."
     if variante == 11:  # novidade
@@ -322,8 +322,8 @@ def abertura_falada(carro, variante=0):
         return f"Três coisas pra saber desse {mod} {ano}."
     if variante == 5:  # POV
         return f"POV: você achou o {mod} {ano} que estava procurando.".replace("  ", " ")
-    if variante == 6 and km:  # contradição: o dado real surpreende
-        return f"Calma: esse {mod} {ano} só tem {km}."
+    if variante == 6:  # freio: pede atenção antes de passar
+        return f"Calma: dá uma olhada nesse {mod} {ano}."
     if variante == 7:  # pede para ver antes de decidir
         return f"Antes de decidir, olha esse {mod} {ano}."
     if variante == 1:  # staccato
@@ -404,7 +404,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             t = ordem[cont["i"] % len(ordem)]
             cont["i"] += 1
             ini, d = melhor_trecho(t, dur)
-            return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, **txt}
+            return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, "parte_nome": PARTES.get(categoria_take(t), ""), **txt}
         f = fotos[cont["i"] % len(fotos)]
         cont["i"] += 1
         return cena_foto(f, dur, **txt)
@@ -427,7 +427,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         if not t:
             return vis(dur, **txt)
         ini, d = melhor_trecho(t, dur)
-        return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, **txt}
+        return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, "parte_nome": PARTES.get(categoria_take(t), ""), **txt}
 
     abre = abertura_falada(carro, variante)
     cenas = []

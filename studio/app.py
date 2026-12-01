@@ -793,7 +793,7 @@ SCHEMA_REVISAO = {"type": "object", "properties": {
 
 def revisar_roteiro(roteiro, proj, tipo):
     """Revisor exigente (método do TopCRM): nota 0–100 em 8 critérios + correções concretas. Falha da IA → None (não bloqueia)."""
-    entrada = {"tipo": tipo, "carro": {k: (proj.get("carro") or {}).get(k) for k in ("marca", "modelo", "versao", "ano", "preco", "km", "cor")},
+    entrada = {"tipo": tipo, "carro": {k: (proj.get("carro") or {}).get(k) for k in ("marca", "modelo", "versao", "ano", "preco", "cor")},
                "condicoes_da_loja": ler_json(MARCA, {}).get("condicoes_loja", []),
                "ganchos_recentes_para_nao_repetir": [h.get("gancho") for h in ler_json(HISTORICO, [])[-10:]],
                "roteiro": [{k: c.get(k) for k in ("narracao", "texto_tela")} for c in roteiro.get("cenas", [])],
@@ -3138,6 +3138,42 @@ def atualizar_playbook():
     return jsonify(novo)
 
 
+ESTADO_MERCADO = {"ocupado": False, "ultima": None, "resumo": None}
+
+
+@app.post("/api/mercado/coletar")
+def coletar_mercado():
+    """Coleta (Playwright, só leitura, sem login) Shorts e anúncios de lojas de carro. Roda em segundo plano."""
+    import coletores
+    if not coletores.disponivel():
+        return erro("O Playwright não está instalado neste computador.")
+    with trava:
+        if ESTADO_MERCADO["ocupado"]:
+            return jsonify(ESTADO_MERCADO)
+        ESTADO_MERCADO["ocupado"] = True
+    buscas = (request.get_json(silent=True) or {}).get("buscas") or None
+
+    def rodar():
+        try:
+            ESTADO_MERCADO.update(resumo=coletores.coletar(buscas), ultima=time.time())
+        except Exception as e:  # noqa: BLE001
+            ESTADO_MERCADO.update(resumo={"youtube": 0, "meta": 0, "erros": [f"{type(e).__name__}: {str(e)[:120]}"]}, ultima=time.time())
+        finally:
+            ESTADO_MERCADO["ocupado"] = False
+    threading.Thread(target=rodar, daemon=True).start()
+    return jsonify(ESTADO_MERCADO)
+
+
+@app.get("/api/mercado")
+def estado_mercado():
+    import coletores
+    try:
+        dados = json.loads(coletores.ARQUIVO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        dados = {}
+    return jsonify(estado=ESTADO_MERCADO, youtube=dados.get("youtube", {}), meta=dados.get("meta", {}), quando=dados.get("quando"))
+
+
 @app.get("/api/stories/catalogo")
 def catalogo_stories():
     """Os formatos de Story que o Studio sabe montar com os takes do carro (para a tela Criar story)."""
@@ -3217,7 +3253,7 @@ def ideias_do_carro(pid):
     carro, fotos, takes, extras = dados_do_carro(pid, baixar_fotos=False)
     marca = ler_json(MARCA, {})
     resumos = NL.join('- ' + str((t.get('analise') or {}).get('resumo', '')) for t in takes[:10])
-    dados = {k: carro.get(k) for k in ('marca', 'modelo', 'versao', 'ano', 'km', 'cambio', 'cor', 'preco', 'diferenciais')}
+    dados = {k: carro.get(k) for k in ('marca', 'modelo', 'versao', 'ano', 'cambio', 'cor', 'preco', 'diferenciais')}
     pedido = NL.join([sp.texto_marca(marca), '# CARRO', json.dumps(dados, ensure_ascii=False), '# ITENS DA VERSÃO', '; '.join(extras[:40]), '# TAKES JÁ GRAVADOS', resumos, f'# FOTOS: {len(fotos)}'])
     r = ia.gerar_json(SISTEMA_IDEIAS, pedido, SCHEMA_IDEIAS, temperatura=0.9)
     r.pop("_modelo", None)

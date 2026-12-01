@@ -146,7 +146,7 @@ def dinamizar(cenas, pool, corte=(1.2, 1.8)):
                 total = float(t.get("dur") or 0) or 4.0
                 bons = t.get("inicios") or []  # visão (OpenCV): começos de trecho com imagem nítida, bem exposta e sem tranco
                 ini = bons[(rodizio + j) % len(bons)] if bons else (j * 1.1) % max(total - d, 0.1)
-                sub.update(id=f"{c['id']}_{j}", arquivo=t["arquivo"], fala="", efeito="nenhum", corte=True, ini=round(min(max(ini, 0), max(total - d, 0)), 2))
+                sub.update(parte_nome="", id=f"{c['id']}_{j}", arquivo=t["arquivo"], fala="", efeito="nenhum", corte=True, ini=round(min(max(ini, 0), max(total - d, 0)), 2))
             if c.get("palavras"):  # a legenda continua na linha do tempo da fala, mesmo cortando a imagem
                 desloc = round(d * j, 3)
                 sub["palavras"] = [[w, round(a - desloc, 3), round(b - desloc, 3)] for w, a, b in c["palavras"]]
