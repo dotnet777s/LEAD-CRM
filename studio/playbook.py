@@ -48,7 +48,7 @@ def ganchos_validos(lista):
         usados = set(re.findall(r"\{(\w+)\}", g))
         if not (12 <= len(g) <= 90) or not usados or not usados <= set(CHAVES):
             continue
-        if re.search(r"r\$|reais|parcela|entrada|aprova|sem consulta|garantid|zero de entrada|\d+\s*x\b", g, re.I):
+        if re.search(r"r\$|reais|parcela|entrada|aprova|sem consulta|garantid|zero de entrada|\d+\s*x\b|impec|perfeit|ideal|perder|todo mundo|ningu[eé]m|melhor|barato|[uú]nic[oa]|imperd|corra|oportunidade", g, re.I):
             continue
         ok.append(g)
     return ok[:12]
@@ -95,8 +95,9 @@ def atualizar_pesquisa(dados, chave, modelos):
               "Responda SOMENTE um JSON: {\"ganchos\": [\"...\"], \"tendencias\": [\"...\"]}. Cada gancho é uma frase falada curta (até 80 letras) em português, "
               "usando apenas os campos {mod} (modelo), {ano}, {cambio} e {km}; sem preço, sem parcela, sem promessa de crédito. 8 ganchos e 5 tendências.")
     ultimo = "sem resposta"
-    for m in modelos:
-        corpo = json.dumps({"contents": [{"parts": [{"text": pedido}]}], "tools": [{"google_search": {}}]}).encode()
+    # 1ª rodada com a busca do Google (precisa de conta com cobrança ativada); 2ª sem busca (só o conhecimento do modelo, marcado como tal)
+    for m, com_busca in [(m, True) for m in modelos] + [(m, False) for m in modelos]:
+        corpo = json.dumps({"contents": [{"parts": [{"text": pedido}]}], **({"tools": [{"google_search": {}}]} if com_busca else {})}).encode()
         req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={chave}", corpo, {"Content-Type": "application/json"})
         try:
             r = json.load(urllib.request.urlopen(req, timeout=90))
@@ -105,7 +106,7 @@ def atualizar_pesquisa(dados, chave, modelos):
             achado = re.search(r"\{.*\}", texto, re.S)
             dado = json.loads(achado.group(0))
             fontes = [c.get("web", {}).get("uri") for c in cand.get("groundingMetadata", {}).get("groundingChunks", [])]
-            novo = {"atualizado": time.time(), "modelo": m, "ganchos": ganchos_validos(dado.get("ganchos")),
+            novo = {"atualizado": time.time(), "modelo": m, "com_busca_web": com_busca, "ganchos": ganchos_validos(dado.get("ganchos")),
                     "tendencias": [str(t)[:160] for t in (dado.get("tendencias") or [])][:8], "fontes": [f for f in fontes if f][:10]}
             _arquivo(dados).write_text(json.dumps(novo, ensure_ascii=False, indent=1), encoding="utf8")
             return novo
