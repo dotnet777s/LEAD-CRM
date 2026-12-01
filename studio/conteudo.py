@@ -50,6 +50,18 @@ def zap_txt(marca):
     return n
 
 
+def item_falado(item):
+    """'Ar digital' → 'ar digital', mas 'Android Auto' e 'Apple CarPlay' mantêm as maiúsculas (nomes próprios)."""
+    item = str(item).strip()
+    return item if any(ch.isupper() for ch in item[1:]) else item[:1].lower() + item[1:]
+
+
+def cor_falada(carro):
+    """'Branco' → 'branca': a fala diz 'na cor branca' (cor é feminino)."""
+    c = bonito(carro.get("cor")).lower()
+    return re.sub(r"\b(\w+?)o\b", lambda m: m.group(1) + "a", c) if c.endswith("o") else c
+
+
 def difs(c):
     return [x.strip() for x in re.split(r"[\n;]", str(c.get("diferenciais") or "")) if x.strip()]
 
@@ -309,12 +321,32 @@ def frases_de_fato(carro):
     """Frases curtas e verdadeiras sobre o carro (cada uma vira a fala de uma cena de transição)."""
     out = []
     if carro.get("cor"):
-        out.append(f"Na cor {bonito(carro['cor']).lower()}.")
+        out.append(f"Na cor {cor_falada(carro)}.")
     for d in difs(carro)[:6]:
         out.append(f"Tem {d.lower()}.")
     if carro.get("cambio"):
         out.append(f"Câmbio {bonito(carro['cambio']).lower()}.")
     return out
+
+
+# Textos de tela e falas de apoio com mais de um jeito de dizer: cada vídeo sorteia (pela variante) para não repetir sempre o mesmo texto.
+TEXTOS = {
+    "equipado": ["Equipado", "O que ele tem", "Olha o que vem", "Tudo isso nele", "Itens que fazem diferença"],
+    "preco": ["Oportunidade", "O valor", "Fica por", "Quanto custa?", "Preço de hoje"],
+    "porfora": ["Por fora", "O visual", "Olha por fora", "Por fora é assim"],
+    "confira": ["Confira", "Repara nisso", "Detalhe", "Olha só"],
+    "confianca": ["Compra tranquila", "Segurança na compra", "Pode confiar", "Procedência"],
+    "agora": ["Agora é com você", "Sua vez", "Bora votar?", "Qual sua opinião?"],
+    "motivo": ["Motivo {i} de {n}", "{i}º motivo", "Razão {i}", "Número {i}"],
+}
+# Garantias que a loja confirmou (as mesmas dos selos do site). Nada além disso entra no vídeo.
+CONFIANCA = [
+    ("Garantia de 90 dias", "Todo carro com garantia de 90 dias."),
+    ("Vistoria cautelar", "Vistoria cautelar com laudo aprovado."),
+    ("Revisado por completo", "Carro revisado e com garantia de 90 dias."),
+    ("Laudo aprovado", "Vistoria cautelar aprovada e garantia de 90 dias."),
+]
+CHAMADAS = ["Chama no WhatsApp da TopCar!", "Quer ver de perto? Chama no WhatsApp!", "Vem conhecer. Chama no WhatsApp!", "Agenda sua visita pelo WhatsApp!"]
 
 
 def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variante=0):
@@ -330,7 +362,15 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
     ordem = sorted(takes, key=lambda t: ORDEM_TOUR.index(categoria_take(t)) if categoria_take(t) in ORDEM_TOUR else 99)
     cont = {"i": 0}
     fatos_f = iter(frases_de_fato(carro))
-    cta_fala = (marca.get("cta") or "Chama no WhatsApp da TopCar") + "!"
+    cta_fala = CHAMADAS[variante % len(CHAMADAS)] if variante < 100 else CHAMADAS[0]
+
+    def T(chave, **f):
+        """Texto de tela sorteado (pela variante) de um pool: o mesmo carro não sai sempre com os mesmos títulos."""
+        opts = TEXTOS[chave]
+        return opts[(variante * 3 + len(chave)) % len(opts)].format(**f)
+
+    def conf():
+        return CONFIANCA[variante % len(CONFIANCA)]
 
     def vis(dur, **txt):
         """Próxima imagem do vídeo: take (melhor trecho) em rodízio; foto só se não existir nenhum take."""
@@ -346,8 +386,11 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
     def fecho(dur=2.6):
         return vis(dur, fala=cta_fala, **fim_txt)
 
+    neutras = iter(["Olha só esse detalhe.", "Mais um ângulo dele.", "Vem ver de perto.", "Repara nesse lado."])
+
     def fato():
-        return next(fatos_f, "")
+        """Próxima frase verdadeira sobre o carro; se os fatos acabarem, uma frase neutra (nunca deixa a cena sem fala)."""
+        return next(fatos_f, "") or next(neutras, "Olha só.")
 
     if tipo == "reels":
         return cenas_reels(carro, marca, fotos, takes)
@@ -368,9 +411,11 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         for i in sorted(melhores):
             t = takes[i]
             ini, dur = melhor_trecho(t, 2.6)
-            cenas.append({"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": dur, "titulo": CATEGORIAS.get(categoria_take(t), ""), "detalhe": "", "fala": fato()})
+            cenas.append({"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": dur, "titulo": CATEGORIAS.get(categoria_take(t), "") or T("confira"), "detalhe": "", "fala": fato()})
+        c_t, c_f = conf()
+        cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         if preco_txt(carro):
-            cenas.append(vis(2.6, destaque=preco_txt(carro), detalhe=condicao(marca)))
+            cenas.append(vis(2.8, titulo=T("preco"), destaque=preco_txt(carro), detalhe=condicao(marca), fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
         cenas.append(fecho())
         return cenas
     if tipo == "dinamica":
@@ -398,7 +443,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             cenas.append(vis(2.0, titulo=nome, detalhe=ft, fala=abre))
             for _ in range(3):
                 cenas.append(vis(1.7, fala=fato()))
-            cenas.append(vis(3.2, titulo="Agora é com você", destaque=pergunta, fala="Que nota você dá, de zero a dez?"))
+            cenas.append(vis(3.2, titulo=T("agora"), destaque=pergunta, fala="Que nota você dá, de zero a dez?"))
         elif sub == "preco":  # sem revelar o valor: só depois do palpite
             cenas.append(vis(2.6, titulo=nome, detalhe=ft, fala=abre))
             cenas.append(vis(2.6, titulo="Repare nos detalhes", fala=fato()))
@@ -412,7 +457,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             cenas.append(vis(2.6, titulo=nome, detalhe=ft, fala=abre))
             for _ in range(2):
                 cenas.append(vis(2.4, fala=fato()))
-            cenas.append(vis(3.4, titulo="Agora é com você", destaque=pergunta, fala=f"Você ficaria com esse {bonito(carro.get('modelo'))}? Vota aí!"))
+            cenas.append(vis(3.4, titulo=T("agora"), destaque=pergunta, fala=f"Você ficaria com esse {bonito(carro.get('modelo'))}? Vota aí!"))
         return cenas
     if tipo == "motivos":  # 3 motivos reais (itens da ficha), um por cena
         motivos = (difs(carro) + [bonito(carro["cambio"])] if carro.get("cambio") else difs(carro))[:3]
@@ -420,15 +465,19 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             motivos = [x for x in (km_txt(carro), bonito(carro.get("cor")), bonito(carro.get("cambio"))) if x][:3]
         cenas.append(vis(2.6, titulo=nome, detalhe=f"{len(motivos)} motivos para levar", fala=f"{len(motivos)} motivos para você levar esse {bonito(carro.get('modelo'))}."))
         for i, m in enumerate(motivos, 1):
-            cenas.append(take_de(partes_do_item(m), 2.8, titulo=f"Motivo {i} de {len(motivos)}", destaque=m, fala=f"Motivo {i}: {m}."))
+            cenas.append(take_de(partes_do_item(m), 2.8, titulo=T("motivo", i=i, n=len(motivos)), destaque=m, fala=f"Motivo {i}: {m}."))
+        c_t, c_f = conf()
+        cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=f"E tem mais: {c_f[0].lower() + c_f[1:]}"))
         cenas.append(fecho())
         return cenas
     if tipo == "ficha":  # dados reais do cadastro, um por cena
-        dados = [("Ano", str(carro.get("ano") or ""), f"Ano {carro.get('ano')}."), ("Quilometragem", km_txt(carro), f"{km_txt(carro)} rodados."),
-                 ("Câmbio", bonito(carro.get("cambio")), f"Câmbio {bonito(carro.get('cambio')).lower()}."), ("Cor", bonito(carro.get("cor")), f"Na cor {bonito(carro.get('cor')).lower()}.")]
+        dados = [("Ano", str(carro.get("ano") or ""), f"Ano {carro.get('ano')}."), ("Quilometragem", km_txt(carro), f"{_km_falado(carro)} rodados."),
+                 ("Câmbio", bonito(carro.get("cambio")), f"Câmbio {bonito(carro.get('cambio')).lower()}."), ("Cor", bonito(carro.get("cor")), f"Na cor {cor_falada(carro)}.")]
         cenas.append(vis(2.4, titulo=nome, fala=abre))
         for rot, val, fala in [x for x in dados if x[1]][:4]:
             cenas.append(vis(2.2, titulo=rot, destaque=val, fala=fala))
+        c_t, c_f = conf()
+        cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         cenas.append(fecho())
         return cenas
     if tipo == "curiosidade":
@@ -437,31 +486,40 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         for titulo, texto, _item in cur:
             cenas.append(vis(3.2, titulo=f"{mod} tem", destaque=titulo, detalhe=texto, fala=f"{titulo}. {str(texto).split(chr(46))[0][:90]}."))
         if not cur:
-            cenas.append(vis(3.0, titulo="Confira", detalhe=ft, fala=abre))
+            cenas.append(vis(3.0, titulo=T("confira"), detalhe=ft, fala=abre))
         cenas.append(fecho())
         return cenas
     if tipo == "detalhes":
         itens = difs(carro)[:4] or ([bonito(carro["cambio"])] if carro.get("cambio") else [])
         cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:", fala=abre))
         for d in itens:
-            cenas.append(take_de(partes_do_item(d), 2.5, destaque=d, fala=f"{d}."))
+            cenas.append(take_de(partes_do_item(d), 2.5, titulo=T("equipado"), destaque=d, fala=f"{d}."))
+        c_t, c_f = conf()
+        cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         cenas.append(fecho())
         return cenas
-    if tipo == "oferta":  # apresenta, mostra o que tem, só então o preço e as condições
+    if tipo == "oferta":  # apresenta, mostra o que tem, dá segurança, só então o preço e as condições
         d = difs(carro)
         cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
-        cenas.append(vis(3.0, titulo="Equipado", detalhe=" · ".join(d[:3]) or bonito(carro.get("cor")), fala=("Vem com " + ", ".join(x.lower() for x in d[:2]) + ".") if d else fato()))
+        if carro.get("cor"):
+            cenas.append(take_de(FORA, 2.6, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=f"Na cor {cor_falada(carro)}."))
+        for item in d[:2]:
+            cenas.append(take_de(partes_do_item(item), 2.6, titulo=T("equipado"), destaque=item, fala=f"Tem {item_falado(item)}."))
+        c_t, c_f = conf()
+        cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         if preco_txt(carro):
             cond = condicao(marca)
-            cenas.append(vis(3.4, titulo="Oportunidade", destaque=preco_txt(carro), detalhe=cond, fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
+            cenas.append(vis(3.4, titulo=T("preco"), destaque=preco_txt(carro), detalhe=cond, fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
         cenas.append(fecho())
         return cenas
     # vitrine (padrão): sem preço, só apresentação
     d = difs(carro)
     cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
-    cenas.append(vis(3.0, titulo="Por fora", detalhe=bonito(carro.get("cor")), fala=fato()))
-    cenas.append(vis(3.0, titulo="Equipado", detalhe=d[0] if d else "", fala=fato()))
-    cenas.append(vis(3.0, titulo="Confira", detalhe=d[1] if len(d) > 1 else ft, fala=fato()))
+    cenas.append(take_de(FORA, 2.8, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=fato()))
+    for item in d[:3]:
+        cenas.append(take_de(partes_do_item(item), 2.6, titulo=T("equipado"), destaque=item, fala=f"Tem {item_falado(item)}."))
+    c_t, c_f = conf()
+    cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
     cenas.append(fecho())
     return cenas
 

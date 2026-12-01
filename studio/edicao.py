@@ -147,6 +147,8 @@ def dinamizar(cenas, pool, corte=(1.2, 1.8)):
                 sub.update(id=f"{c['id']}_{j}", arquivo=t["arquivo"], fala="", efeito="nenhum", corte=True,
                            ini=round(min((j * 1.1) % max(total - d, 0.1), max(total - d, 0)), 2))
             sub["zoom"] = j % 2 == 1
+            if j:
+                sub["anim"] = "nenhuma"  # o texto da cena já entrou no 1º plano: nos cortes seguintes ele só continua
             sub["fade_ini"] = j == 0
             sub["fade_fim"] = j == n - 1
             out.append(sub)

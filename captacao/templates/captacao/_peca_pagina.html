@@ -78,6 +78,10 @@
     <div class="pp-cena"><div class="pp-th" {% if c.thumb_url %}style="background-image:url('{{ c.thumb_url }}')"{% endif %}><b>{{ c.n }}</b><span>{{ c.dur }} s</span></div>
       <div class="pp-tx">{% if c.titulo or c.destaque or c.detalhe %}<div class="pp-tela">{{ c.titulo }}{% if c.destaque %}{% if c.titulo %} · {% endif %}{{ c.destaque }}{% endif %}</div>{% if c.detalhe %}<small style="color:var(--mu)">{{ c.detalhe }}</small>{% endif %}{% endif %}
         {% if c.fala %}<div class="pp-fala">{{ c.fala }}</div>{% endif %}</div></div>{% endfor %}</div>
+  {% if previa.avaliacao %}<div class="pp-sticker" style="border-style:solid;border-color:{% if previa.avaliacao.bloqueia %}var(--err,#d33){% else %}var(--brand){% endif %}">
+    <b>{% if previa.avaliacao.bloqueia %}⛔ Roteiro bloqueado{% else %}✅ Roteiro aprovado na trava de qualidade{% endif %} · nota {{ previa.avaliacao.nota }}/100</b>
+    {% if previa.ritmo_nome %}<small style="color:var(--mu)"> · ritmo {{ previa.ritmo_nome }}</small>{% endif %}
+    <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">{% for c in previa.avaliacao.checks %}{% if not c.ok %}<li>{% if c.critico %}<b>Obrigatório:</b> {% endif %}{{ c.msg }}</li>{% endif %}{% endfor %}</ul></div>{% endif %}
   {% if previa.sticker %}<div class="pp-sticker">📌 <b>Adesivo para colocar ao postar:</b> {{ previa.sticker.tipo }} — “{{ previa.pergunta }}”{% if previa.sticker.opcoes %}<br><small>{{ previa.sticker.opcoes|join:" · " }}</small>{% endif %}</div>{% endif %}
   {% if previa.narrado %}<p style="color:var(--mu);font-size:12.5px">🎙 A narração é gravada com a voz de vinheta de venda quando você aprova. O preço é falado por extenso e nunca abre o vídeo.</p>{% endif %}
   <h3 class="pp-sec">Legenda</h3>

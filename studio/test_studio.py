@@ -280,7 +280,9 @@ class MotorDeConteudo(unittest.TestCase):
         from pathlib import Path as P
         c = studio.cont
         m = c.construir_cenas("motivos", self.CARRO, self.MARCA, [P("f.jpg")], self.takes_falsos())
-        self.assertEqual([x["titulo"] for x in m[1:4]], ["Motivo 1 de 3", "Motivo 2 de 3", "Motivo 3 de 3"])
+        titulos = [x["titulo"] for x in m[1:4]]
+        for n, t in enumerate(titulos, 1):  # o texto varia por vídeo
+            self.assertIn(str(n), t)  # mas cada motivo sempre traz o seu número
         self.assertEqual(m[1]["destaque"], "Câmera de ré")
         f = c.construir_cenas("ficha", self.CARRO, self.MARCA, [P("f.jpg")], self.takes_falsos())
         self.assertIn("45.000 km", [x.get("destaque") for x in f])
@@ -658,6 +660,68 @@ class MotorDePerformance(unittest.TestCase):
             self.assertTrue(resumo["regras"])
         finally:
             studio.gravar_json(studio.SUGESTOES, [x for x in studio.ler_json(studio.SUGESTOES, []) if not x["id"].startswith("t") or len(x["id"]) > 3])
+
+
+class TravaDeQualidade(unittest.TestCase):
+    """Avaliador do roteiro (ideia do Studio antigo): nota + itens críticos que bloqueiam a geração."""
+
+    CARRO = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMÁTICO", "km": "74000", "cor": "BRANCO", "preco": "R$ 91.990", "diferenciais": "Alarme\nAndroid Auto\nApple CarPlay"}
+    MARCA = {"cta": "Chama no WhatsApp da TopCar", "telefone": "(81) 96000-2209"}
+    TAKES = [{"arquivo": f"/x/{i}.mp4", "dur": 5, "analise": {"qualidade_geral": 5, "categoria": c}} for i, c in enumerate(["frente", "lateral", "painel", "traseira", "roda"])]
+
+    def cenas(self, tipo, variante=0):
+        import conteudo as c
+        return [{"titulo": x.get("titulo", ""), "destaque": x.get("destaque", ""), "detalhe": x.get("detalhe", ""), "fala": x.get("fala", ""), "dur": x["dur"]}
+                for x in c.construir_cenas(tipo, self.CARRO, self.MARCA, [], self.TAKES, (), "", variante)]
+
+    def test_todos_os_formatos_passam_na_trava(self):
+        import avaliador
+        for tipo in ("oferta", "vitrine", "motivos", "detalhes", "ficha", "curiosidade", "movimento"):
+            for v in range(8):
+                av = avaliador.avaliar(self.cenas(tipo, v), tipo)
+                self.assertFalse(av["bloqueia"], f"{tipo} v{v}: {[x['msg'] for x in av['checks'] if not x['ok']]}")
+
+    def test_preco_na_abertura_e_promessa_de_credito_bloqueiam(self):
+        import avaliador
+        cs = self.cenas("oferta")
+        cs[0]["fala"] = "Esse Tracker sai por noventa e um mil reais."
+        self.assertTrue(avaliador.avaliar(cs, "oferta")["bloqueia"])
+        cs = self.cenas("oferta")
+        cs[2]["fala"] = "Crédito aprovado na hora, sem consulta."
+        av = avaliador.avaliar(cs, "oferta")
+        self.assertTrue(av["bloqueia"])
+        self.assertTrue(any(not x["ok"] and "promessa" in x["nome"].lower() for x in av["checks"]))
+
+    def test_cena_muda_e_sem_whatsapp_bloqueiam(self):
+        import avaliador
+        cs = self.cenas("vitrine")
+        cs[2]["fala"] = ""
+        self.assertTrue(avaliador.avaliar(cs, "vitrine")["bloqueia"])
+        cs = self.cenas("vitrine")
+        cs[-1].update(fala="Até a próxima!", titulo="", destaque="", detalhe="")
+        self.assertTrue(avaliador.avaliar(cs, "vitrine")["bloqueia"])
+
+    def test_dinamica_nao_exige_whatsapp_no_fim(self):
+        import avaliador
+        cs = [{"titulo": "Adivinhe", "destaque": "Que parte é?", "fala": "Que parte é essa? Vota aí!", "dur": 3.4},
+              {"titulo": "Tracker", "fala": "Olha esse Tracker 2024.", "dur": 2.6}, {"titulo": "", "fala": "Na cor branca.", "dur": 2.4}]
+        self.assertFalse(avaliador.avaliar(cs, "dinamica")["bloqueia"])
+
+    def test_textos_de_tela_variam_entre_variantes(self):
+        titulos = {tuple(x["titulo"] for x in self.cenas("oferta", v)) for v in range(8)}
+        self.assertGreaterEqual(len(titulos), 4)
+
+    def test_aberturas_cenas_e_duracao_do_story_rico(self):
+        cs = self.cenas("oferta")
+        self.assertGreaterEqual(len(cs), 6)
+        self.assertGreaterEqual(sum(x["dur"] for x in cs), 16)
+
+    def test_cor_concorda_com_o_genero(self):
+        import conteudo as c
+        self.assertEqual(c.cor_falada({"cor": "BRANCO"}), "branca")
+        self.assertEqual(c.cor_falada({"cor": "PRATA"}), "prata")
+        self.assertEqual(c.item_falado("Android Auto"), "Android Auto")
+        self.assertEqual(c.item_falado("Ar digital"), "ar digital")
 
 
 if __name__ == "__main__":

@@ -2930,8 +2930,9 @@ def previa_sugestao(sid):
     carro, _fotos, takes, extras = dados_do_carro(s["projeto"])
     if not takes:
         return erro("Este carro ainda não tem takes prontos.")
+    _k, _r, variante = ritmo_da_peca(s["tipo"], s["projeto"], s.get("sub", ""), sid)
     try:
-        cenas = cont.construir_cenas(s["tipo"], carro, marca, [], takes, extras, s.get("sub", ""))
+        cenas = cont.construir_cenas(s["tipo"], carro, marca, [], takes, extras, s.get("sub", ""), variante)
     except ValueError as e:
         return erro(str(e))
     thumbs = {str(x["arquivo"]): f"/studio/media/{s['projeto']}/{x['thumb']}" for x in takes if x.get("thumb")}
@@ -2939,7 +2940,8 @@ def previa_sugestao(sid):
     saida = [{"n": i + 1, "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""), "dur": round(float(c.get("dur") or 3), 1),
               "thumb": thumbs.get(str(c.get("arquivo")), ""), "fala": (c.get("fala") if "fala" in c else ed.fala_da_cena(c, carro, marca, i, len(cenas))) if narrado else ""}
              for i, c in enumerate(cenas)]
-    return jsonify(cenas=saida, total=round(sum(x["dur"] for x in saida), 1), narrado=narrado, sticker=s.get("sticker"), pergunta=s.get("pergunta"), legenda=s.get("legenda", ""))
+    avaliacao = avaliador.avaliar(saida, s["tipo"]) if narrado else None
+    return jsonify(cenas=saida, total=round(sum(x["dur"] for x in saida), 1), narrado=narrado, avaliacao=avaliacao, ritmo=_k, ritmo_nome=_r["nome"], sticker=s.get("sticker"), pergunta=s.get("pergunta"), legenda=s.get("legenda", ""))
 
 
 @app.post("/api/sugestoes/<sid>/aprovar")
@@ -2960,6 +2962,16 @@ def aprovar_sugestao(sid):
         return jsonify(_peca(sid))
     if n < 1:
         return erro("Os Stories usam os takes do carro. Grave e envie os takes antes (o roteiro de gravação está na aba Roteiros).")
+    try:  # trava de qualidade: o roteiro precisa passar nos itens críticos (preço fora da abertura, WhatsApp no fim, sem promessa de crédito, sem cena muda)
+        carro, _f, takes, extras = dados_do_carro(s["projeto"], baixar_fotos=False)
+        _k, _r, variante = ritmo_da_peca(s["tipo"], s["projeto"], s.get("sub", ""), sid)
+        cenas = cont.construir_cenas(s["tipo"], carro, ler_json(MARCA, {}), [], takes, extras, s.get("sub", ""), variante)
+        av = avaliador.avaliar(cenas, s["tipo"])
+        if av["bloqueia"]:
+            falhas = "; ".join(x["msg"] for x in av["checks"] if x["critico"] and not x["ok"])
+            return erro("O roteiro não passou na trava de qualidade: " + falhas)
+    except ValueError as e:
+        return erro(str(e))
     enfileirar(sid)
     return jsonify(_peca(sid))
 
@@ -3395,6 +3407,7 @@ def saude():
 import biblioteca as bib  # noqa: E402
 import edicao as ed  # noqa: E402
 import locucao
+import avaliador
 import playbook  # noqa: E402
 
 BIB = bib.Biblioteca(DADOS / "biblioteca")
@@ -3535,12 +3548,23 @@ def midias_da_edicao(pid):
     return takes, fotos
 
 
+def ritmo_da_peca(tipo, pid, sub="", peca=None):
+    """(chave, ritmo, variante) da peça. Fica guardado na primeira vez (na prévia) para o vídeo gerado usar o MESMO roteiro que você aprovou."""
+    s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == peca), None) if peca else None
+    if s and s.get("ritmo") in cont.RITMOS and s.get("variante") is not None:
+        return s["ritmo"], cont.RITMOS[s["ritmo"]], int(s["variante"])
+    chave, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}", playbook.pesos_por_ritmo(ler_json(SUGESTOES, [])))
+    if s:
+        alterar_sugestao(peca, ritmo=chave, variante=variante)
+    return chave, ritmo, variante
+
+
 def nova_edicao(pid, tipo, sub="", peca=None):
     """O Studio monta o rascunho da edição: cenas só com takes, as falas da narração, música sugerida. Levanta ValueError se faltar take."""
     pasta = pasta_projeto(pid)
     carro, _fotos, takes, extras = dados_do_carro(pid)
     marca = ler_json(MARCA, {})
-    ritmo_k, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}", playbook.pesos_por_ritmo(ler_json(SUGESTOES, [])))
+    ritmo_k, ritmo, variante = ritmo_da_peca(tipo, pid, sub, peca)
     cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub, variante)
     musica, _, _ = usar_audio(tipo)
     e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": peca, "criado": time.time(), "status": "rascunho", "etapa": "",
@@ -3633,6 +3657,7 @@ def narrar_edicao_job(eid, ids):
     estado = {"feitas": 0, "erro": ""}
 
     ritmo = cont.RITMOS.get(e.get("ritmo")) or cont.RITMOS["vinheta"]
+    fixo = {}  # modelo de voz usado na 1ª fala: as demais seguem o mesmo
 
     def tempo_da(c):
         """Cada fala tem a sua velocidade: abertura mais viva, preço mais firme e devagar, final calmo, com pequena variação para não soar em esteira."""
@@ -3654,7 +3679,8 @@ def narrar_edicao_job(eid, ids):
             voz, direcao = locucao.direcao(estilo, pap)
             textos = [c["fala"].replace("*", "") for c in cenas]
             if len(cenas) == 1:
-                guardar(cenas[0], ia.narrar(textos[0], voz, direcao))
+                guardar(cenas[0], ia.narrar(textos[0], voz, direcao, fixo.get("m")))
+                fixo["m"] = fixo.get("m") or getattr(ia.narrar, "ultimo_modelo", None)
                 return
             wav = ia.narrar((NL * 2).join(textos), voz, direcao + ". Faça uma pausa clara de meio segundo entre cada frase.")
             partes = midia.dividir_por_silencio(wav, [len(t) + 4 for t in textos])
@@ -3664,7 +3690,7 @@ def narrar_edicao_job(eid, ids):
                 guardar(c, parte)
         except Exception as ex:  # noqa: BLE001
             estado["erro"] = estado["erro"] or str(ex)[-200:]
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(1) as pool:  # uma fala por vez, todas no mesmo modelo de voz (voz consistente e sem estourar o limite por minuto)
         list(pool.map(grupo, grupos.items()))
     with trava:
         atual = ler_edicao(eid)

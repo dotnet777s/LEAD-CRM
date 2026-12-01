@@ -14,7 +14,9 @@ MODELOS = [
     ).split(",")
     if m.strip()
 ]
-MODELOS_TTS = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]
+# o "lite" vem primeiro: respondeu pt-BR de forma consistente e sem estourar a cota; os outros só entram se ele falhar de vez
+MODELOS_TTS = ["gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts"]
+IDIOMA_TTS = "pt-BR"
 TENTATIVAS_POR_MODELO = 3
 
 _client = None
@@ -157,7 +159,7 @@ def _dur_wav(wav):
         return w.getnframes() / float(w.getframerate())
 
 
-def narrar(texto, voz="Puck", estilo=""):
+def narrar(texto, voz="Puck", estilo="", modelo_fixo=None):
     """Texto -> WAV (24 kHz, mono, 16 bits). Usa a API REST direta, com limite de tempo real por chamada:
     o SDK novo (interactions) ficava tentando de novo sem fim quando a cota de um modelo acabava e travava a fila de vídeo."""
     import urllib.error
@@ -170,10 +172,11 @@ def narrar(texto, voz="Puck", estilo=""):
         # O jeito de falar vem da voz escolhida e do ritmo aplicado depois (velocidade por fala).
         return json.dumps({"contents": [{"parts": [{"text": texto}]}],
                            "generationConfig": {"responseModalities": ["AUDIO"],
-                                                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voz}}}}}).encode()
+                                                "speechConfig": {"languageCode": IDIOMA_TTS, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voz}}}}}).encode()
     ultimo = "A voz da IA não respondeu. Tente de novo em alguns minutos."
-    for modelo in MODELOS_TTS:
-        for n in range(2):
+    ordem = ([modelo_fixo] if modelo_fixo else []) + [m for m in MODELOS_TTS if m != modelo_fixo]  # `modelo_fixo`: todas as falas de um vídeo com a mesma voz
+    for modelo in ordem:
+        for n in range(4):
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={chave}", pedido(modelo),
                                          {"Content-Type": "application/json"})
             try:
@@ -186,11 +189,15 @@ def narrar(texto, voz="Puck", estilo=""):
                     ultimo = "A voz da IA devolveu um áudio fora do normal. Tente de novo."
                     break
                 print(f"[{modelo}] narração gerada ({dur:.1f}s)")
+                narrar.ultimo_modelo = modelo
                 return wav
             except urllib.error.HTTPError as e:
                 print(f"[{modelo}] tentativa {n + 1}: erro {e.code}")
                 if e.code == 429:
                     ultimo = "Limite gratuito da voz do Gemini atingido por agora. Tente de novo em alguns minutos."
+                    if n < 2:
+                        time.sleep(6 * (n + 1))  # limite por minuto: espera e tenta o MESMO modelo (muda de modelo só em último caso, para a voz não mudar no meio do vídeo)
+                        continue
                     break  # cota deste modelo acabou: próximo modelo
                 if e.code in (400, 401, 403):
                     ultimo = f"A voz do Gemini recusou o pedido ({e.code})."

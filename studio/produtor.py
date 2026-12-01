@@ -147,15 +147,26 @@ def cena_foto(cena, camada, destino, sentido=1):
     fundo.unlink(missing_ok=True)
 
 
+ANIMACOES = ("sobe", "esquerda", "aparece", "direita", "sobe", "aparece")  # entradas do texto na tela, em rodízio (o texto não fica sempre parado)
+
+
+def entrada_do_texto(anim):
+    """Posição (x, y) da camada de texto nos primeiros 0,4 s: desliza com desaceleração e aparece junto (fade). 'nenhuma' = fixa."""
+    p = "pow(1-min(t/0.4,1),2)"
+    return {"sobe": ("0", f"80*{p}"), "esquerda": (f"-260*{p}", "0"), "direita": (f"260*{p}", "0"), "aparece": ("0", f"20*{p}")}.get(anim)
+
+
 def cena_take(cena, camada, destino):
     """Trecho do take no formato do Story. Se o take acabar antes da duração pedida, segura o último quadro (o áudio e as falas não desencontram)."""
     dur = float(cena.get("dur") or 3)
     fades = ((",fade=t=in:d=0.12" if cena.get("fade_ini", True) else "") + (f",fade=t=out:st={max(dur - 0.12, 0):.2f}:d=0.12" if cena.get("fade_fim", True) else ""))
+    pos = entrada_do_texto(cena.get("anim"))
     zoom = f",scale={int(W * 1.14)}:{int(H * 1.14)},crop={W}:{H}" if cena.get("zoom") else ""  # zoom de impacto nos cortes alternados
     filtro = (f"[0:v]tpad=stop_mode=clone:stop_duration=8,split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
               f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{zoom},fps={FPS}[v];"
-              f"[v][1:v]overlay=0:0{fades},format=yuv420p[o]")
-    rodar(["-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"]), "-i", str(camada),
+              + (f"[1:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1[tx];[v][tx]overlay=x='{pos[0]}':y='{pos[1]}'{fades},format=yuv420p[o]" if pos else f"[v][1:v]overlay=0:0{fades},format=yuv420p[o]"))
+    entrada = ["-loop", "1", "-framerate", str(FPS), "-t", f"{dur:.2f}"] if pos else []
+    rodar(["-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"]), *entrada, "-i", str(camada),
            "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)])
 
 
@@ -176,6 +187,8 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
             camada_texto(cena, marca, camada, logo)
             trecho = tmp / f"c{i}.mp4"
             if cena["tipo"] == "take":
+                if "anim" not in cena:  # entrada do texto em rodízio, para cada cena chegar de um jeito
+                    cena = {**cena, "anim": ANIMACOES[i % len(ANIMACOES)]}
                 cena_take(cena, camada, trecho)
             else:
                 cena_foto(cena, camada, trecho, sentido=1 if i % 2 else -1)
