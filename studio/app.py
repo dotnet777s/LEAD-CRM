@@ -3421,6 +3421,7 @@ import biblioteca as bib  # noqa: E402
 import edicao as ed  # noqa: E402
 import locucao
 import avaliador
+import visao
 import qualidade
 import voz
 import playbook  # noqa: E402
@@ -3492,7 +3493,7 @@ def renovar_trilhas():
 @app.get("/api/biblioteca/trilhas")
 def estado_trilhas():
     import trilhas
-    return jsonify(configurado=trilhas.configurado(), remotas=sum(1 for i in BIB.itens() if i.get("origem") == "jamendo"), **ESTADO_TRILHAS)
+    return jsonify(configurado=trilhas.configurado(), remotas=sum(1 for i in BIB.itens() if i.get("origem") in ("jamendo", "incompetech")), **ESTADO_TRILHAS)
 
 
 @app.post("/api/biblioteca/trilhas/renovar")
@@ -3740,7 +3741,9 @@ def renderizar_edicao(eid):
             if arq.get("palavras") and c.get("fala", "").strip():
                 c["palavras"] = [[w, round(x + 0.1, 3), round(y + 0.1, 3)] for w, x, y in arq["palavras"]]
         if e.get("tipo") != "reels":  # Story: a imagem corta no ritmo do vídeo (nada de plano parado durante a fala toda)
-            pool = [{"arquivo": t["arquivo"], "dur": t.get("dur")} for t in midias_da_edicao(pid)[0]]
+            pool = [{"arquivo": t["arquivo"], "dur": t.get("dur"), "inicios": visao.melhores_inicios(pasta / t["arquivo"], 1.6, 4)} for t in midias_da_edicao(pid)[0]]
+            melhor = {p_["arquivo"]: p_["inicios"] for p_ in pool if p_["inicios"]}
+            cenas = [{**c, "ini": melhor[c["arquivo"]][0]} if c.get("tipo") == "take" and not float(c.get("ini") or 0) and c.get("arquivo") in melhor else c for c in cenas]
             cenas = ed.dinamizar(cenas, pool, cont.RITMOS.get(e.get("ritmo"), cont.RITMOS["vinheta"])["corte"])
         reais = [{**c, "arquivo": pasta / c["arquivo"]} for c in cenas]
         inicios_s, total = ed.inicios(cenas)

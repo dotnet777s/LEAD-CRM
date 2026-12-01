@@ -577,15 +577,16 @@ class Biblioteca:
             codificar(bruto, destino, "atrim=0:90,afade=t=out:st=84:d=6,loudnorm=I=-16:TP=-1.5:LRA=11", mp3=True)
         finally:
             bruto.unlink(missing_ok=True)
-        item = {"id": ident, "tipo": "musica", "nome": c["nome"], "categoria": humor, "bpm": None, "dur": round(duracao(destino), 2), "arquivo": f"musicas/{destino.name}",
-                "origem": "jamendo", "jid": c["jid"], "artista": c["artista"], "licenca": c["licenca"], "pagina": c["pagina"], "baixado": time.time(),
-                "credito": f"Música: {c['nome']} — {c['artista']} ({c['licenca']}, Jamendo)"}
+        item = {"id": ident, "tipo": "musica", "nome": c["nome"], "categoria": humor, "bpm": c.get("bpm"), "dur": round(duracao(destino), 2), "arquivo": f"musicas/{destino.name}",
+                "origem": c.get("origem", "jamendo"), "jid": c["jid"], "artista": c["artista"], "licenca": c["licenca"], "pagina": c["pagina"], "baixado": time.time(),
+                "credito": (f"Música: \"{c['nome']}\" de Kevin MacLeod (incompetech.com), licença Creative Commons CC BY 4.0" if c.get("origem") == "incompetech"
+                            else f"Música: {c['nome']} — {c['artista']} ({c['licenca']}, Jamendo)")}
         self.salvar(self.itens() + [item])
         return item
 
     def remover(self, ident):
         itens = self.itens()
-        alvo = next((i for i in itens if i["id"] == ident and i.get("origem") in ("enviada", "jamendo")), None)
+        alvo = next((i for i in itens if i["id"] == ident and i.get("origem") in ("enviada", "jamendo", "incompetech")), None)
         if not alvo:
             return False
         (self.pasta / alvo["arquivo"]).unlink(missing_ok=True)
@@ -617,8 +618,11 @@ def escolher_musica(itens, tipo, recentes=(), semente=None):
         return None
     humores = HUMOR_POR_TIPO.get(tipo, ["energia"])
     pref = [m for m in musicas if m["categoria"] in humores or m.get("origem") == "enviada"] or musicas
-    livres = [m for m in pref if m["id"] not in list(recentes)[-4:]] or pref
     rnd = random.Random(semente if semente is not None else time.time())
+    reais = [m for m in pref if m.get("origem") in ("incompetech", "jamendo", "enviada")]  # música de verdade soa mais profissional que a sintetizada do pacote
+    if reais and rnd.random() < 0.8:
+        pref = reais
+    livres = [m for m in pref if m["id"] not in list(recentes)[-4:]] or pref
     return rnd.choice(livres)
 
 

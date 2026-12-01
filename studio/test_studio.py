@@ -808,6 +808,23 @@ class VozEMovimento(unittest.TestCase):
         cta = list(movimento.quadros({"titulo": "Chama no WhatsApp da TopCar", "detalhe": "(81) 96000-2209", "anim": "pop", "dur": 1.0}, {}, None, 1.0))
         self.assertNotEqual(cta[20], cta[29])  # o botão do WhatsApp pulsa
 
+    def test_visao_escolhe_trechos_nitidos_e_o_corte_usa(self):
+        import tempfile, numpy as np, cv2, visao, edicao
+        self.assertTrue(visao.disponivel())
+        with tempfile.TemporaryDirectory() as d:
+            arq = Path(d) / "v.mp4"
+            w = cv2.VideoWriter(str(arq), cv2.VideoWriter_fourcc(*"mp4v"), 10, (160, 90))
+            rng = np.random.default_rng(1)
+            for k in range(60):  # 0-3 s: quadro liso e escuro (ruim) · 3-6 s: textura nítida e bem exposta (boa)
+                q = np.full((90, 160, 3), 12, np.uint8) if k < 30 else rng.integers(60, 200, (90, 160, 3), dtype=np.uint8)
+                w.write(q)
+            w.release()
+            ini = visao.melhores_inicios(arq, 1.5, 2)
+            self.assertTrue(ini and ini[0] >= 2.6, ini)
+            pool = [{"arquivo": "a.mp4", "dur": 6, "inicios": [4.0]}, {"arquivo": "b.mp4", "dur": 6, "inicios": [3.5]}]
+            out = edicao.dinamizar([{"id": "c1", "tipo": "take", "arquivo": "a.mp4", "ini": 0, "dur": 5.0, "fala": "Oi."}], pool, (1.0, 1.6))
+            self.assertTrue(all(x["ini"] in (3.5, 4.0) for x in out if x.get("corte")))
+
     def test_cortes_seguintes_nao_repetem_o_cartao(self):
         import edicao
         cenas = [{"id": "c1", "tipo": "take", "arquivo": "a.mp4", "ini": 0, "dur": 5.0, "fala": "Oi.", "titulo": "T", "destaque": "R$ 90.000"},

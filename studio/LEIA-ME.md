@@ -51,3 +51,8 @@ Pendente (precisa de autorização/serviços): coletores de anúncios e Shorts (
 - **Sem repetição**: nos cortes seguintes da mesma fala o cartão não volta (só uma etiqueta com o preço, se houver); títulos de tela de um vídeo nunca repetem (pools maiores, sorteio por variante).
 - **Câmera e cor (ffmpeg)**: push-in, pull-out e punch de zoom por corte, contraste/saturação, nitidez e vinheta; logo sobre plaquinha escura.
 - Bug conhecido do ffmpeg do Windows: `scale ... eval=frame` com expressão de subtração direta (`1.12-0.09*t`) derruba o processo (0xC0000005); usar `max(...)` (ver `_movimento_camera`).
+
+## Música livre, visão e coletores (2026-12-01)
+- **Músicas sem direitos autorais**: `trilhas.py` agora baixa do catálogo do Incompetech (Kevin MacLeod, CC BY 4.0, sem chave): só faixas alegres/energéticas por humor e bpm, nada sombrio. A renovação roda a cada 24 h e em `/api/biblioteca/trilhas/renovar`. O crédito vai sozinho na legenda do post. YouTube não é usado: baixar de lá fere os termos do site e a Audio Library não tem API.
+- **OpenCV (`visao.py`)**: cada take é amostrado e recebe nota de nitidez/exposição/suavidade; os cortes usam os melhores trechos (cache em `dados/visao_cache.json`).
+- **Playwright** instalado (Chromium headless) para os coletores de mercado, ainda não ligados.
