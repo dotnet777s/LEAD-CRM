@@ -5,6 +5,7 @@ animada (karaoke) do vídeo. Reserva: Gemini TTS (ia.narrar), mais expressivo, m
 O jeito de falar (vinheta, animado, consultor, premium) vem da voz + velocidade + tom de cada estilo e do papel da fala (abertura, preço, chamada final).
 """
 import asyncio
+import difflib
 import os
 import re
 import subprocess
@@ -60,17 +61,45 @@ def pronuncia(texto):
 
 
 def alinhar_legenda(original, palavras, grupos):
-    """Junta de volta as palavras faladas que vieram de uma só palavra e devolve a grafia original; se as contas não fecham, deixa como veio."""
+    """Legenda SEMPRE com a grafia original: junta as palavras faladas que vieram de uma só ("Tê crós" → "T-Cross"). Quando a voz separa
+    as palavras de outro jeito, o tempo de cada uma é achado comparando letra por letra."""
     orig = original.split()
-    if len(orig) != len(grupos) or sum(grupos) != len(palavras):
+    if len(orig) != len(grupos) or not palavras:
         return palavras
-    saida, k = [], 0
-    for w, g in zip(orig, grupos):
-        if g == 0:
-            continue
-        grupo = palavras[k:k + g]
+    uteis = [(w, g) for w, g in zip(orig, grupos) if g]
+    limpa = lambda w: re.sub(r"^\W+|\W+$", "", w) or w
+    if sum(grupos) == len(palavras):
+        saida, k = [], 0
+        for w, g in uteis:
+            saida.append([limpa(w), palavras[k][1], palavras[k + g - 1][2]])
+            k += g
+        return saida
+    letras = lambda s: re.sub(r"\W", "", s.lower())
+    faladas = pronuncia(original)[0].split()
+    texto_a, dono, k = "", [], 0   # o que foi pedido para falar, com a palavra original dona de cada letra
+    for n, (_w, g) in enumerate(uteis):
+        pedaco = "".join(letras(x) for x in faladas[k:k + g])
         k += g
-        saida.append([re.sub(r"^\W+|\W+$", "", w) or w, grupo[0][1], grupo[-1][2]])
+        texto_a += pedaco
+        dono += [n] * len(pedaco)
+    texto_b, token = "", []        # o que a voz devolveu, com o tempo de cada letra
+    for m, (w, _ini, _fim) in enumerate(palavras):
+        texto_b += letras(w)
+        token += [m] * len(letras(w))
+    achados = [[] for _ in uteis]
+    for a, b, tam in difflib.SequenceMatcher(None, texto_a, texto_b, autojunk=False).get_matching_blocks():
+        for d in range(tam):
+            achados[dono[a + d]].append(token[b + d])
+    saida, fim_anterior = [], palavras[0][1]
+    for n, (w, _g) in enumerate(uteis):
+        if achados[n]:
+            ini, fim = palavras[min(achados[n])][1], palavras[max(achados[n])][2]
+        else:   # não achada: ocupa o vão até a próxima que foi
+            prox = next((palavras[min(x)][1] for x in achados[n + 1:] if x), palavras[-1][2])
+            ini, fim = fim_anterior, max(prox, fim_anterior)
+        ini = max(ini, fim_anterior)
+        fim_anterior = max(fim, ini)
+        saida.append([limpa(w), ini, fim_anterior])
     return saida
 
 

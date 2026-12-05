@@ -1177,5 +1177,19 @@ class ViasDePagamento(unittest.TestCase):
         marca = {**self.MARCA, "condicoes_loja": ["Financiamento em até 60x"]}
         self.assertEqual(c.dinamica(self.CARRO, marca, "troca")["sub"], "voce_ficaria")
 
+
+class LegendaGrafiaOriginal(unittest.TestCase):
+    def test_legenda_nunca_mostra_a_grafia_de_pronuncia(self):
+        import voz
+        original = "Para tudo: T-Cross 2020 na TopCar."
+        falado, grupos = voz.pronuncia(original)
+        iguais = [[w, i * 0.5, i * 0.5 + 0.4] for i, w in enumerate(falado.replace(":", "").replace(".", "").split())]
+        juntas = [["Para", 0, .4], ["tudo", .5, .9], ["Tê crós", 1, 1.9], ["2020", 2, 2.9], ["na", 3, 3.2], ["Tópi", 3.3, 3.6], ["Cár", 3.7, 4]]
+        sem_uma = [x for x in juntas if x[0] != "na"]
+        for palavras in (iguais, juntas, sem_uma):
+            r = voz.alinhar_legenda(original, palavras, grupos)
+            self.assertEqual([x[0] for x in r], ["Para", "tudo", "T-Cross", "2020", "na", "TopCar"])
+            self.assertTrue(all(a[1] <= a[2] <= b[1] + 0.001 for a, b in zip(r, r[1:])), r)
+
 if __name__ == "__main__":
     unittest.main()
