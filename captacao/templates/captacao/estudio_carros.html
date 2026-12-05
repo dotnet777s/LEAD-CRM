@@ -2,38 +2,43 @@
 {% block title %}TopCar · Studio · Carros{% endblock %}
 {% block titulo %}Studio{% endblock %}
 {% block content %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
 <div class="pg">
-  {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
-  <div class="titulo-pg"><div><h1>Carros e takes</h1><small>Dois vídeos só: <b>Reels</b> (você grava seguindo a copy; o Studio edita) e <b>Story</b> (takes + narração; o Studio faz sozinho). Sem takes: envie takes ou gere a copy do Reels. Com takes: crie o Story.</small></div></div>
-  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
-  <form class="filtros-l" method="get">
-    <input type="search" name="q" value="{{ q }}" placeholder="Marca, modelo, ano ou placa">
-    <select name="f"><option value="">Todos</option><option value="takes" {% if filtro == 'takes' %}selected{% endif %}>Com takes</option><option value="sem" {% if filtro == 'sem' %}selected{% endif %}>Sem takes (gravar)</option></select>
-    <button class="btn sec sm">Filtrar</button>
+  <header class="box hero"><span class="hero-ic">🚘</span>
+    <div class="hero-tx"><h1>Carros e takes</h1><p>Escolha o carro. <b>Reels:</b> você grava seguindo a copy e o Studio edita. <b>Story:</b> o Studio faz sozinho com os takes e a narração.</p></div></header>
+  {% if erro %}<div class="box err cp-bloco">⚠ {{ erro }}</div>{% endif %}
+  <nav class="cp-abas" aria-label="Filtro dos carros">
+    <a href="?q={{ q|urlencode }}" {% if not filtro %}aria-current="page"{% endif %}><i>🚗</i><span><b>Todos</b><small>{{ n.todos|default:0 }} à venda</small></span></a>
+    <a href="?f=takes&q={{ q|urlencode }}" {% if filtro == 'takes' %}aria-current="page"{% endif %}><i>🎥</i><span><b>Com takes</b><small>{{ n.takes|default:0 }} para criar vídeo</small></span></a>
+    <a href="?f=sem&q={{ q|urlencode }}" {% if filtro == 'sem' %}aria-current="page"{% endif %}><i>📥</i><span><b>Sem takes</b><small>{{ n.sem|default:0 }} para gravar</small></span></a>
+  </nav>
+  <form class="busca-st" method="get" role="search">
+    {% if filtro %}<input type="hidden" name="f" value="{{ filtro }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Marca, modelo, ano ou placa" aria-label="Buscar carro">
+    <button class="btn sec">Buscar</button>
   </form>
-  <div class="sv-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">
+  <div class="vitrine">
     {% for c in carros %}
-    <div class="box sv-card">
-      <a href="{% url 'captacao:estudio_carro' c.crm_id %}" style="text-decoration:none;color:inherit">
-        <div class="sv-media sv-capa" style="aspect-ratio:4/3;{% if c.thumb_url %}background-image:url('{{ c.thumb_url }}'){% endif %}"></div></a>
-      <div class="sv-corpo">
-        <a href="{% url 'captacao:estudio_carro' c.crm_id %}" style="text-decoration:none;color:inherit"><b>{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}</b></a>
-        <small style="color:var(--mu)">{{ c.dias_no_estoque }} dias no pátio{% if c.carro.preco %} · R$ {{ c.carro.preco }}{% endif %}</small>
-        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge {% if c.takes.total %}enviado{% else %}pendente{% endif %}">{{ c.takes.total }} take{{ c.takes.total|pluralize }}</span>
-          <span class="badge">{{ c.fotos }} fotos</span>{% if c.videos %}<span class="badge enviado">{{ c.videos }} vídeo{{ c.videos|pluralize }}</span>{% endif %}
-          {% if c.takes.trabalhando %}<span class="badge pendente">processando…</span>{% endif %}</div>
+    <article class="car-card">
+      <a class="car-foto" href="{% url 'captacao:estudio_carro' c.crm_id %}" aria-label="{{ c.carro.marca|title }} {{ c.carro.modelo|title }} {{ c.carro.ano }}">{% if c.capa %}<img src="{% url 'captacao:foto' c.capa.pk 480 %}" alt="" loading="lazy">{% elif c.thumb_url %}<img src="{{ c.thumb_url }}" alt="" loading="lazy">{% else %}<span class="sem">sem foto</span>{% endif %}
+        <span class="car-tags"><i>🎥 {{ c.takes.total }} take{{ c.takes.total|pluralize }}</i>{% if c.videos %}<i>✔ {{ c.videos }} vídeo{{ c.videos|pluralize }}</i>{% endif %}</span></a>
+      <div class="car-info">
+        <p class="car-marca">{{ c.carro.marca }}</p>
+        <h3><a href="{% url 'captacao:estudio_carro' c.crm_id %}">{{ c.carro.modelo|title }} <span>{{ c.carro.ano }}</span></a></h3>
+        <p class="car-spec">{{ c.dias_no_estoque }} dias no pátio · {{ c.fotos }} fotos{% if c.takes.trabalhando %} · <b style="color:var(--warn)">processando…</b>{% endif %}</p>
+        {% if c.carro.preco %}<div class="car-preco"><b>R$ {{ c.carro.preco }}</b></div>{% endif %}
         <div class="car-acoes">
           {% if c.takes.total %}
-          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box">📱 Criar story com narração</button>
+          <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'story' %}" hx-target="#dlg-box">📱 Criar story</button>
           <a class="btn sm sec" href="{% url 'captacao:estudio_carro' c.crm_id %}#takes">＋ Takes</a>
           <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box" title="Roteiro de gravação para Reels">📝 Copy do Reels</button>
           {% else %}
           <a class="btn sm" href="{% url 'captacao:estudio_carro' c.crm_id %}#takes">📥 Adicionar takes</a>
-          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">📝 Gerar roteiro (copy do Reels)</button>
+          <button class="btn sm sec" hx-get="{% url 'captacao:estudio_novo' c.crm_id 'reels' %}" hx-target="#dlg-box">📝 Gerar roteiro</button>
           {% endif %}
         </div>
       </div>
-    </div>
+    </article>
     {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">Nenhum carro encontrado.</div>{% endif %}{% endfor %}
   </div>
 </div>

@@ -16,13 +16,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+import editorial as E
 import produtor as P
 
 W, H, FPS = P.W, P.H, P.FPS
 GAP = 52  # espaço entre as palavras da legenda
-ENTRADAS = ("sobe", "esquerda", "pop", "direita", "aparece", "zoom", "revela")
+ENTRADAS = ("sobe", "esquerda", "pop", "direita", "aparece", "zoom", "revela", "glitch", "blur", "quica", "onda", "maquina")  # as 5 últimas vêm do Studio antigo
 LAYOUTS = ("cartao", "faixa", "etiqueta", "minimo", "topo")
 ESCURO = (14, 14, 14)
 
@@ -51,6 +52,8 @@ def _com_alpha(img, a):
 def _colar(quadro, img, x, y):
     """Cola `img` em (x, y) mesmo quando parte dela sai da tela (o texto desliza de fora para dentro)."""
     x, y = int(x), int(y)
+    if x >= W or y >= H or x + img.width <= 0 or y + img.height <= 0:  # ainda (ou já) fora da tela: nada a colar
+        return
     x0, y0 = max(x, 0), max(y, 0)
     corte = img.crop((x0 - x, y0 - y, min(img.width, W - x), min(img.height, H - y)))
     if corte.width > 0 and corte.height > 0:
@@ -143,6 +146,8 @@ def _linha_de_chips(chips, gap=14, larg_max=W - 140):
 
 def _montar(layout, cena, cor, dest):
     """Elementos do bloco de texto: [{'img','x','y','ordem','modo'}] e a altura total (y relativo ao topo do bloco)."""
+    if layout in E.LAYOUTS:
+        return E.montar(layout, cena, cor, dest)
     tit = cena.get("titulo")
     base_dest = cena.get("destaque") or ""
     el, y = [], 0
@@ -321,14 +326,61 @@ def _desenhar_pedaco(pc, ativa, pulso, cor, tamanho=80):
     return img
 
 
+def _legenda_limpa(pc, ativa, cor):
+    """Legenda discreta do estilo editorial: frase branca com sombra; só a palavra falada muda de cor."""
+    tam = 58
+    while tam > 36 and sum(_medida(p[0], E.fonte(tam, "Bold SemiCondensed")) for p in pc) + 16 * (len(pc) - 1) > W - 120:
+        tam -= 4
+    f = E.fonte(tam, "Bold SemiCondensed")
+    larguras = [_medida(p[0], f) for p in pc]
+    img = Image.new("RGBA", (W, int(tam * 1.7)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x = (W - sum(larguras) - 16 * (len(pc) - 1)) / 2
+    for i, (p, larg) in enumerate(zip(pc, larguras)):
+        d.text((x, 8), p[0], font=f, fill=(cor if i == ativa else (255, 255, 255)) + (255,), stroke_width=3, stroke_fill=(0, 0, 0, 205))
+        x += larg + 16
+    return img
+
+
 # --------------------------------------------------------------------------- entradas
+def _rebote(x):
+    """easeOutBounce: 0→1 quicando no final."""
+    x = min(max(x, 0.0), 1.0)
+    if x < 1 / 2.75:
+        return 7.5625 * x * x
+    if x < 2 / 2.75:
+        x -= 1.5 / 2.75
+        return 7.5625 * x * x + 0.75
+    if x < 2.5 / 2.75:
+        x -= 2.25 / 2.75
+        return 7.5625 * x * x + 0.9375
+    x -= 2.625 / 2.75
+    return 7.5625 * x * x + 0.984375
+
+
 def _animar(el, t, modo, estatica):
     """(imagem, dx, dy) do elemento no instante t, ou None se ainda não entrou."""
     img = el["img"]
     if estatica:
         return img, 0, 0
     atraso = 0.075 * el["ordem"] + (0.1 if el.get("preco") else 0.0)
-    p = min(max((t - atraso) / 0.42, 0.0), 1.0)
+    if el.get("suave"):  # estilo editorial: sobe pouco, sem quicar nem esticar
+        p = min(max((t - atraso) / 0.55, 0.0), 1.0)
+        if p <= 0:
+            return None
+        e = _saida(p)
+        dx = int(-(1 - e) * 46) if modo == "esquerda" else 0
+        dy = 0 if modo in ("esquerda", "revela") else int((1 - e) * 30)
+        if modo == "revela" and p < 1:
+            img = img.crop((0, 0, max(int(img.width * e), 1), img.height))
+        if el.get("pulsa"):
+            esc = 1 + 0.018 * math.sin(2 * math.pi * 1.2 * t)
+            novo = img.resize((max(int(img.width * esc), 1), max(int(img.height * esc), 1)), Image.BICUBIC)
+            dx, dy = dx + int((img.width - novo.width) / 2), dy + int((img.height - novo.height) / 2)
+            img = novo
+        img = _com_alpha(img, min(1.0, p * 1.7))
+        return (img, dx, dy) if img is not None else None
+    p = min(max((t - atraso) / (0.62 if modo in ("quica", "onda") else 0.42), 0.0), 1.0)
     if p <= 0:
         return None
     e = _saida(p)
@@ -346,6 +398,34 @@ def _animar(el, t, modo, estatica):
         elif modo == "revela":
             larg = max(int(img.width * e), 1)
             img = img.crop((0, 0, larg, img.height))
+            a = 1.0
+        elif modo == "glitch":  # tremida com canais de cor separados que assenta (a "glitch" do Studio antigo)
+            f = int(t * 30)
+            forca = int((1 - e) * 34)
+            dx = ((f * 37) % 21 - 10) * forca // 10
+            dy = ((f * 53) % 13 - 6) * forca // 14
+            if (f % 3) or forca < 3:
+                r_, g_, b_, a_ = img.split()
+                img = Image.merge("RGBA", (ImageChops.offset(r_, forca, 0), g_, ImageChops.offset(b_, -forca, 0), a_))
+            else:
+                a = a * 0.45  # pisca
+        elif modo == "blur":  # entra desfocado e ganha foco
+            raio = (1 - e) * 16
+            if raio > 0.8:
+                img = img.filter(ImageFilter.GaussianBlur(raio))
+            esc = 1.10 - 0.10 * e
+            novo = img.resize((max(int(img.width * esc), 1), max(int(img.height * esc), 1)), Image.BILINEAR)
+            dx, dy = int((img.width - novo.width) / 2), int((img.height - novo.height) / 2)
+            img = novo
+        elif modo == "quica":  # cai de cima e quica no chão
+            dy = -int((1 - _rebote(p)) * 300)
+            a = min(1.0, p * 6)
+        elif modo == "onda":  # sobe balançando como uma onda
+            dy = int((1 - e) * 70 + math.sin(p * math.pi * 3 + el["ordem"]) * 16 * (1 - p))
+        elif modo == "maquina":  # letras surgindo aos poucos, como digitação
+            passos = max(img.width // 26, 4)
+            larg = max(int(math.ceil(e * passos) * img.width / passos), 1)
+            img = img.crop((0, 0, min(larg, img.width), img.height))
             a = 1.0
         elif modo in ("pop", "zoom"):
             esc = (0.55 + 0.45 * _overshoot(p)) if modo == "pop" else (1.45 - 0.45 * e)
@@ -371,6 +451,90 @@ def _brilho(larg, alt, pos):
 
 
 # --------------------------------------------------------------------------- opcionais animados
+ICONES = (  # (trecho do texto da cena, emoji): o opcional ganha um ícone que quica, flutua e pulsa
+    ("multim", "📱"), ("carplay", "📱"), ("android auto", "📱"), ("couro", "💺"), ("banco", "💺"),
+    ("camera", "📷"), ("câmera", "📷"), ("chave", "🔑"), ("turbo", "🚀"), ("roda", "⚙️"),
+    ("liga leve", "⚙️"), ("teto", "☀️"), ("piloto", "🛣️"), ("farol", "💡"), ("led", "💡"),
+    ("sensor", "📡"), ("ar-cond", "❄️"), ("ar cond", "❄️"), ("ar digital", "❄️"), ("alarme", "🚨"),
+    ("bluetooth", "🎧"), ("direção", "🎯"), ("direcao", "🎯"), ("airbag", "🛡️"), ("abs", "🛑"),
+    ("tração", "🧭"), ("start", "⚡"), ("vidros", "🪟"), ("trava", "🔒"), ("retrovisor", "🪞"),
+    ("itens", "✨"), ("básico", "✅"), ("basico", "✅"),
+)
+_FONTE_EMOJI = None
+_CACHE_EMOJI = {}
+
+
+def _icone_do_texto(txt):
+    t = (txt or "").lower()
+    for chave, emoji in ICONES:
+        if chave in t:
+            return emoji
+    return ""
+
+
+def _emoji_img(emoji, tam=150):
+    """Emoji colorido como imagem RGBA (Segoe UI Emoji / Noto Color Emoji); None se o computador não tiver a fonte."""
+    global _FONTE_EMOJI
+    if (emoji, tam) in _CACHE_EMOJI:
+        return _CACHE_EMOJI[(emoji, tam)]
+    img = None
+    try:
+        if _FONTE_EMOJI is None:
+            for caminho in ("C:/Windows/Fonts/seguiemj.ttf", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", "/usr/share/fonts/noto/NotoColorEmoji.ttf"):
+                if Path(caminho).exists():
+                    _FONTE_EMOJI = ImageFont.truetype(caminho, 109)
+                    break
+            else:
+                _FONTE_EMOJI = False
+        if _FONTE_EMOJI:
+            tela = Image.new("RGBA", (180, 160), (0, 0, 0, 0))
+            ImageDraw.Draw(tela).text((10, 6), emoji, font=_FONTE_EMOJI, embedded_color=True)
+            caixa = tela.getbbox()
+            if caixa:
+                img = tela.crop(caixa)
+                esc = tam / max(img.size)
+                img = img.resize((max(int(img.width * esc), 1), max(int(img.height * esc), 1)), Image.LANCZOS)
+    except Exception:  # noqa: BLE001  (fonte sem suporte a emoji colorido: o vídeo sai sem o ícone)
+        img = None
+    _CACHE_EMOJI[(emoji, tam)] = img
+    return img
+
+
+def _icone_animado(quadro, img, cx, cy, t, cor, atraso=0.25, calmo=False):
+    """Ícone do opcional: entra quicando, depois flutua e balança; um anel da marca "pinga" ao redor e estrelinhas piscam."""
+    p = (t - atraso) / 0.55
+    if p <= 0:
+        return
+    p = min(p, 1.0)
+    if calmo:  # estilo limpo: só aparece e flutua devagar
+        e = _saida(p)
+        g = img.resize((max(int(img.width * (0.9 + 0.1 * e)), 1), max(int(img.height * (0.9 + 0.1 * e)), 1)), Image.BICUBIC)
+        g = _com_alpha(g, e)
+        if g is not None:
+            quadro.alpha_composite(g, (int(cx - g.width / 2), int(cy - g.height / 2 + math.sin(2 * math.pi * 0.45 * t) * 5 + (1 - e) * 20)))
+        return
+    esc = _rebote(p) if p < 1 else 1.0
+    esc = max(esc, 0.05) * (1 + 0.045 * math.sin(2 * math.pi * 1.4 * t) if p >= 1 else 1)
+    flutua = math.sin(2 * math.pi * 0.9 * t) * 9 if p >= 1 else 0
+    graus = math.sin(2 * math.pi * 0.7 * t) * 7 if p >= 1 else (1 - p) * 25
+    g = img.resize((max(int(img.width * esc), 1), max(int(img.height * esc), 1)), Image.BILINEAR).rotate(graus, expand=True, resample=Image.BILINEAR)
+    d = ImageDraw.Draw(quadro)
+    ciclo = ((t - atraso) % 1.3) / 1.3  # anel que se expande e some
+    if p >= 1:
+        r = int(img.width * 0.55 + ciclo * img.width * 0.55)
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=cor + (int(190 * (1 - ciclo)),), width=6)
+    if p >= 0.8:  # estrelinhas de brilho em volta
+        for i, (ang, dist) in enumerate(((-0.9, 1.05), (0.25, 1.15), (2.3, 1.0), (3.6, 1.2))):
+            brilho = max(0.0, math.sin(2 * math.pi * (t * 1.1 + i * 0.27)))
+            if brilho < 0.15:
+                continue
+            sx, sy = cx + math.cos(ang) * img.width * 0.62 * dist, cy + math.sin(ang) * img.width * 0.62 * dist
+            rr = 6 + 14 * brilho
+            d.polygon([(sx, sy - rr), (sx + rr * 0.28, sy - rr * 0.28), (sx + rr, sy), (sx + rr * 0.28, sy + rr * 0.28),
+                       (sx, sy + rr), (sx - rr * 0.28, sy + rr * 0.28), (sx - rr, sy), (sx - rr * 0.28, sy - rr * 0.28)], fill=(255, 255, 255, int(235 * brilho)))
+    quadro.alpha_composite(g, (int(cx - g.width / 2), int(cy - g.height / 2 + flutua)))
+
+
 def _etiqueta_parte(nome, cor):
     """Etiqueta de canto com a parte do carro em cena (FRENTE, PAINEL...), com um pontinho da marca."""
     f = P.fonte(32)
@@ -437,6 +601,8 @@ def _pino_cidade(cidade, cor):
 def _layout_da_cena(cena):
     if cena.get("layout") == "mini":
         return "mini"
+    if cena.get("layout") in E.LAYOUTS:
+        return cena["layout"]
     if re.search(r"whats", f"{cena.get('titulo', '')} {cena.get('destaque', '')}", re.I):
         return "cta"
     nome = cena.get("layout")
@@ -453,8 +619,11 @@ def quadros(cena, marca, logo, dur):
         layout = "nenhum"
     entrada = cena.get("anim") if cena.get("anim") in ENTRADAS else "sobe"
     preco = _preco_numero(cena.get("destaque"))
-    selo = layout not in ("mini", "nenhum", "cta") and bool(re.search(r"garantia|vistoria|revisad|laudo", f"{cena.get('titulo', '')} {cena.get('destaque', '')}", re.I))
-    pedacos = _pedacos(cena.get("palavras") or [])
+    selo = layout not in ("mini", "nenhum", "cta") and layout not in E.LAYOUTS and bool(re.search(r"garantia|vistoria|revisad|laudo", f"{cena.get('titulo', '')} {cena.get('destaque', '')}", re.I))
+    editorial = layout in E.LAYOUTS or bool(cena.get("editorial"))
+    pedacos = _pedacos(cena.get("palavras") or [], 4, 28) if editorial else _pedacos(cena.get("palavras") or [])
+    if layout == "ed_final":
+        pedacos = []  # a assinatura final não leva legenda por cima
     cache_blocos = {}
 
     def bloco(texto_dest):
@@ -463,11 +632,19 @@ def quadros(cena, marca, logo, dur):
                 cache_blocos[texto_dest] = ([], 0)
             else:
                 els, alt = _montar(layout, cena, cor, texto_dest or cena.get("destaque"))
+                lado = 0
                 for x in els:
-                    if x["modo"] in ("sobe", "esquerda", "direita", "aparece") and x["ordem"] == min(e["ordem"] for e in els):
-                        x["modo"] = entrada if entrada in ("sobe", "esquerda", "direita", "aparece", "zoom") else x["modo"]
-                    if preco is not None and x["modo"] in ("pop", "zoom") and x["img"].height > 60 and x["ordem"] <= 2:
+                    if layout not in E.LAYOUTS and x["modo"] in ("sobe", "esquerda", "direita", "aparece") and x["img"].height > 40:  # a entrada da cena vale para todo o bloco, não só para o 1º elemento
+                        if entrada in ("esquerda", "direita"):
+                            x["modo"] = ("esquerda", "direita")[(lado + (entrada == "direita")) % 2]
+                            lado += 1
+                        else:
+                            x["modo"] = entrada
+                    if preco is not None and x["modo"] in ("pop", "zoom") and x["img"].height > 60 and x["ordem"] <= 2 and layout != "ed_final":
                         x["preco"] = True
+                if layout in E.LAYOUTS:
+                    for x in els:
+                        x["suave"] = True
                 cache_blocos[texto_dest] = (els, alt)
         return cache_blocos[texto_dest]
 
@@ -475,7 +652,9 @@ def quadros(cena, marca, logo, dur):
     no_topo = layout == "topo"
     tem_leg = bool(pedacos)
     y_leg = H - P.ZONA_BASE - 175  # narração embaixo, logo acima da área que o Instagram cobre
-    if no_topo:
+    if layout in ("ed_heroi", "ed_final"):  # peça central sobre o fundo desfocado
+        y_base = max((H - alt_bloco) // 2 - 90, P.ZONA_TOPO)
+    elif no_topo:
         y_base = P.ZONA_TOPO + 70
     elif tem_leg:
         y_base = y_leg - alt_bloco - 8  # o bloco de texto fica logo acima da legenda
@@ -485,9 +664,13 @@ def quadros(cena, marca, logo, dur):
         y_base = H - P.ZONA_BASE - alt_bloco - 20
     cache_leg, ultimo_chave, ultimo_bytes = {}, None, None
     parte = str(cena.get("parte_nome") or "").strip()
-    etiqueta = _etiqueta_parte(parte, cor) if parte and layout not in ("mini", "cta") else None
+    etiqueta = _etiqueta_parte(parte, cor) if parte and layout not in ("mini", "cta") and layout not in E.LAYOUTS else None
     cidade = str(marca.get("cidade") or "").strip()
-    pino = _pino_cidade(cidade, cor) if cidade and layout == "cta" else None
+    pino = _pino_cidade(cidade, cor) if cidade and layout in ("cta", "ed_final") else None
+    icone = None
+    if not estatica and not editorial and layout not in ("mini", "nenhum", "cta", "ed_titulo", "ed_lista", "ed_heroi", "ed_final") and not selo:
+        emoji = _icone_do_texto(f"{cena.get('destaque', '')} {cena.get('icone', '')}")
+        icone = _emoji_img(emoji, 150) if emoji else None
     punch = cena.get("zoom") in ("punch", True) and not estatica
     n = max(int(round(dur * FPS)), 1)
     for k in range(n):
@@ -500,6 +683,8 @@ def quadros(cena, marca, logo, dur):
         brilho_pos = None
         if preco is not None and not estatica and 0.95 <= t < 1.55:
             brilho_pos = round((t - 0.95) / 0.6, 2)
+        if editorial:
+            flash = 0.0
         leg = None
         for ini, fim, pc in pedacos:
             if ini <= t < fim:
@@ -509,11 +694,11 @@ def quadros(cena, marca, logo, dur):
         els, _ = bloco(texto_dest)
         estado = tuple(None if estatica else round(min(max((t - 0.075 * e["ordem"]) / 0.42, 0), 1), 2) for e in els)
         pulso = round(math.sin(2 * math.pi * 1.7 * t), 2) if (not estatica and any(e.get("pulsa") for e in els)) else 0
-        confete = preco is not None and not estatica and 0.9 <= t < 2.0
-        riscos = punch and t < 0.35
+        confete = preco is not None and not estatica and not editorial and 0.9 <= t < 2.0
+        riscos = punch and not editorial and t < 0.35
         tag_p = None if (etiqueta is None or estatica) else round(min(max((t - 0.15) / 0.35, 0), 1), 2)
-        setas = layout == "cta" and not estatica
-        chave = (estado, texto_dest, round(flash, 2), leg, brilho_pos, pulso, selo and round(min(t / 0.5, 1), 1), k if (confete or riscos or setas) else None, tag_p)
+        setas = layout in ("cta", "ed_final") and not estatica
+        chave = (estado, texto_dest, round(flash, 2), leg, brilho_pos, pulso, selo and round(min(t / 0.5, 1), 1), k if (confete or riscos or setas or icone is not None or t < 0.8) else None, tag_p)
         if chave == ultimo_chave:
             yield ultimo_bytes
             continue
@@ -543,8 +728,12 @@ def quadros(cena, marca, logo, dur):
             _colar(quadro, etiqueta, W - 30 - etiqueta.width + int((1 - e_t) * 320), P.ZONA_TOPO - 66)
         if pino is not None:
             _colar(quadro, pino, W - 30 - pino.width, P.ZONA_TOPO - 66)
+        if icone is not None:
+            ix = W - 190
+            iy = (y_base + alt_bloco + 10 + icone.height // 2 + 30) if no_topo else max(y_base - icone.height // 2 - 50, P.ZONA_TOPO + icone.height // 2 + 10)
+            _icone_animado(quadro, icone, ix, iy, t, cor, calmo=editorial)
         if setas:
-            _setas(quadro, t, W // 2, int(y_base - 112), cor)
+            _setas(quadro, t, W // 2, int(y_base - 112 if layout == "cta" else y_base + alt_bloco + 24), cor)
         if confete:
             alvo = max((e for e in els if e.get("preco")), key=lambda e: e["img"].width, default=None)
             if alvo:
@@ -554,7 +743,7 @@ def quadros(cena, marca, logo, dur):
         if leg:
             idp, ativa, p_leg = leg
             pc = next(x for ini, fim, x in pedacos if id(x) == idp)
-            lg = _desenhar_pedaco(pc, ativa, p_leg, cor)
+            lg = _legenda_limpa(pc, ativa, cor) if editorial else _desenhar_pedaco(pc, ativa, p_leg, cor)
             quadro.alpha_composite(lg, (0, y_leg))
         if flash > 0.01:
             quadro.alpha_composite(Image.new("RGBA", (W, H), (255, 255, 255, int(255 * flash))))
@@ -563,32 +752,47 @@ def quadros(cena, marca, logo, dur):
 
 
 def _movimento_camera(cena, dur):
-    """Expressão do fator de zoom ao longo do tempo: push-in, pull-out ou punch (começa perto e assenta)."""
+    """Aproximação ou afastamento lento e contínuo (no máximo 6%), com começo e fim suaves. Devolve o trecho de filtro ou ''."""
     modo = cena.get("zoom")
-    if modo is True:
-        modo = "punch"
-    if modo == "in":
-        return f"(1.0+0.10*t/{max(dur, 0.5):.2f})"
-    if modo == "out":
-        return f"(1.02+0.10*max(1-t/{max(dur, 0.5):.2f},0))"
-    if modo == "punch":
-        return "(1.03+0.14*pow(max(1-t/0.5,0),2))"
-    return None
+    if not modo:
+        return ""
+    n = max(int(round(max(dur, 0.5) * FPS)) - 1, 1)
+    p = f"(0.5-0.5*cos(PI*min(on/{n},1)))"
+    z = f"(1.06-0.06*{p})" if modo == "out" else f"(1.0+0.06*{p})"
+    mx, my = f"W*(1-1/{z})/2", f"H*(1-1/{z})/2"
+    cantos = f"x0='{mx}':y0='{my}':x1='W-{mx}':y1='{my}':x2='{mx}':y2='H-{my}':x3='W-{mx}':y3='H-{my}'"
+    return f",perspective={cantos}:interpolation=cubic:sense=source:eval=frame"
 
 
 def cena_take_animada(cena, marca, logo, destino):
     """Renderiza o trecho do take com a camada animada (quadros enviados direto ao ffmpeg), câmera em movimento e acabamento de cor."""
     dur = float(cena.get("dur") or 3)
     fades = ((",fade=t=in:d=0.12" if cena.get("fade_ini", True) else "") + (f",fade=t=out:st={max(dur - 0.12, 0):.2f}:d=0.12" if cena.get("fade_fim", True) else ""))
-    z = _movimento_camera(cena, dur)
-    camera = f",scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame,crop={W}:{H}" if z else ""
-    acabamento = ",eq=contrast=1.07:saturation=1.16:gamma=0.98,unsharp=5:5:0.55:5:5:0.0,vignette=angle=PI/6"  # cor mais viva, nitidez e vinheta suave
-    filtro = (f"[0:v]tpad=stop_mode=clone:stop_duration=8,split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
-              f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{camera}{acabamento},fps={FPS}[v];"
-              f"[v][1:v]overlay=0:0:format=auto{fades},format=yuv420p[o]")
-    args = [P.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"]),
+    camera = _movimento_camera(cena, dur)
+    # fundo das cartelas: o preço escurece e desfoca de leve (o carro continua reconhecível); a assinatura final desfoca um pouco mais
+    efeito = {"leve": ",gblur=sigma=5,eq=brightness=-0.15:saturation=0.92", True: ",gblur=sigma=12,eq=brightness=-0.18:saturation=0.85"}.get(cena.get("desfoque"), "")
+    if cena.get("transicao"):  # troca de cena com um foco rápido e macio, sem arrasto nem tranco
+        efeito += ",gblur=sigma=11:enable='lt(t,0.07)',gblur=sigma=4:enable='between(t,0.07,0.15)'"
+    acabamento = ",eq=contrast=1.07:saturation=1.14:gamma=0.98,unsharp=5:5:0.45:5:5:0.0,vignette=angle=PI/6"
+    base = (f"[0:v]tpad=stop_mode=clone:stop_duration=8,split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:5[bg];"
+            f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS}{camera}{efeito}{acabamento}[v]")
+    entrada = ["-ss", f"{float(cena.get('ini') or 0):.2f}", "-i", str(cena["arquivo"])]
+    temporarios = []
+    if cena.get("atras"):  # palavra gigante atrás do carro: primeiro o vídeo base, depois o recorte quadro a quadro
+        import recorte
+        cru, com_palavra = Path(f"{destino}.base.mp4"), Path(f"{destino}.atras.mp4")
+        temporarios = [cru, com_palavra]
+        try:
+            P.rodar([*entrada, "-filter_complex", base, "-map", "[v]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-an", str(cru)])
+            if recorte.palavra_atras(cru, com_palavra, cena["atras"], P.cor_hex((marca.get("cores") or {}).get("primaria")), dur):
+                entrada, base = ["-i", str(com_palavra)], "[0:v]null[v]"
+                cena = {**cena, "atras_ok": True}
+        except Exception as ex:  # noqa: BLE001  (o efeito é um extra: se falhar, a cena sai sem ele)
+            print("[recorte] sem efeito nesta cena:", str(ex)[:160])
+    filtro = f"{base};[v][1:v]overlay=0:0:format=auto{fades},format=yuv420p[o]"
+    args = [P.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *entrada,
             "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-            "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stderr=err)
@@ -602,3 +806,5 @@ def cena_take_animada(cena, marca, logo, destino):
         if proc.returncode:
             err.seek(0)
             raise P.ErroProducao(err.read().decode("utf-8", "replace")[-400:])
+    for t in temporarios:
+        t.unlink(missing_ok=True)

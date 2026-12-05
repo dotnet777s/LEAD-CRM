@@ -36,13 +36,20 @@
   function duracaoCena(c) { var v = ED.voz.ligada && vozAtual(c) && c.fala.trim() ? vozDa(c).dur + 0.3 : 0; return Math.max(num(c.dur, 3), v); }
   function total() { return ED.cenas.reduce(function (s, c) { return s + duracaoCena(c); }, 0); }
   function item(id) { for (var i = 0; i < BIB.length; i++) if (BIB[i].id === id) return BIB[i]; return null; }
+  function telaHtml(c) {
+    return (c.na_tela ? '📺 Na tela: <b>' + esc(c.na_tela) + '</b>' : '📺 Sem texto na tela') + (c.tela_manual ? ' <small>(texto escrito por você)</small>' : '') +
+      (c.avisos || []).map(function (a) { return '<br><span class="err">⚠ ' + esc(a) + '</span>'; }).join('');
+  }
+  function atualizarTelas() {
+    raiz.querySelectorAll('[data-tela]').forEach(function (el) { var c = ED.cenas[+el.dataset.tela]; if (c) el.innerHTML = telaHtml(c); });
+  }
   function novoId() { return 'c' + Math.random().toString(36).slice(2, 8); }
 
   // ---------------------------------------------------------------- salvar
   function salvar() {
     clearTimeout(timerSalvar);
     var corpo = { titulo: ED.titulo, cenas: ED.cenas, musica: ED.musica, efeitos_auto: ED.efeitos_auto, voz: { ligada: ED.voz.ligada, estilo: ED.voz.estilo } };
-    return chamar('dados', 'PUT', corpo).then(function (e) { if (e.cenas) ED.cenas = e.cenas; $('#ed-salvo').textContent = 'Salvo ✓'; }).catch(function (e) { aviso = e.message; $('#ed-salvo').textContent = 'Não salvou'; mostrarAviso(); });
+    return chamar('dados', 'PUT', corpo).then(function (e) { if (e.cenas) ED.cenas = e.cenas; $('#ed-salvo').textContent = 'Salvo ✓'; atualizarTelas(); }).catch(function (e) { aviso = e.message; $('#ed-salvo').textContent = 'Não salvou'; mostrarAviso(); });
   }
   function agendarSalvar() { $('#ed-salvo').textContent = 'Salvando…'; clearTimeout(timerSalvar); timerSalvar = setTimeout(salvar, 700); atualizarResumo(); }
 
@@ -92,20 +99,32 @@
       '<div class="ed-cenas">' + ED.cenas.map(function (c, i) {
         var m = miniatura(c);
         return '<div class="ed-cena" data-i="' + i + '"><div class="ed-thumb" style="background-image:url(\'' + esc(m) + '\')"><b>' + (i + 1) + '</b></div><div class="ed-campos">' +
+          (c.tipo === 'take' ? '<label>Imagem<select data-take="1"><option value="">Automática: segue o que é falado</option>' + ED.disponiveis.takes.map(function (t, n) {
+            return '<option value="' + esc(t.arquivo) + '" ' + (c.take_fixo && c.arquivo === t.arquivo ? 'selected' : '') + '>Sempre o take ' + (n + 1) + ': ' + esc(t.rotulo) + '</option>'; }).join('') + '</select></label>' : '') +
           '<div class="ed-linha2"><label>Duração (s)<input type="number" step="0.1" min="0.8" max="20" data-k="dur" value="' + num(c.dur, 3) + '"></label>' +
           (c.tipo === 'take' ? '<label>Começa em (s)<input type="number" step="0.1" min="0" data-k="ini" value="' + num(c.ini, 0) + '"></label>' : '<span></span>') + '</div>' +
           '<label>Título na tela<input type="text" data-k="titulo" maxlength="80" value="' + esc(c.titulo) + '"></label>' +
           '<label>Destaque (texto grande)<input type="text" data-k="destaque" maxlength="80" value="' + esc(c.destaque) + '"></label>' +
           '<label>Detalhe (texto pequeno)<input type="text" data-k="detalhe" maxlength="140" value="' + esc(c.detalhe) + '"></label>' +
-          '<div class="ed-acoes"><button class="btn sm sec" data-mov="-1" ' + (i === 0 ? 'disabled' : '') + '>↑ Subir</button><button class="btn sm sec" data-mov="1" ' + (i === ED.cenas.length - 1 ? 'disabled' : '') + '>↓ Descer</button>' +
+          '<small data-tela="' + i + '">' + telaHtml(c) + '</small>' +
+          '<div class="ed-acoes">' + (c.tela_manual ? '<button class="btn sm sec" data-auto="1">Texto automático pela fala</button>' : '') + '<button class="btn sm sec" data-mov="-1" ' + (i === 0 ? 'disabled' : '') + '>↑ Subir</button><button class="btn sm sec" data-mov="1" ' + (i === ED.cenas.length - 1 ? 'disabled' : '') + '>↓ Descer</button>' +
           '<button class="btn sm red" data-del="1">Remover</button></div></div></div>';
       }).join('') + '</div>' +
       '<div class="ed-nova"><select id="ed-nova">' + opts + '</select><button class="btn sm" id="ed-add">+ Adicionar cena</button></div>';
     $('#ed-painel').querySelectorAll('.ed-cena').forEach(function (el) {
       var i = +el.dataset.i;
       el.querySelectorAll('input[data-k]').forEach(function (inp) {
-        inp.oninput = function () { ED.cenas[i][inp.dataset.k] = (inp.dataset.k === 'dur' || inp.dataset.k === 'ini') ? num(inp.value, 0) : inp.value; agendarSalvar(); linhaDoTempo(); };
+        inp.oninput = function () {
+          var k = inp.dataset.k;
+          ED.cenas[i][k] = (k === 'dur' || k === 'ini') ? num(inp.value, 0) : inp.value;
+          if (k !== 'dur' && k !== 'ini') ED.cenas[i].tela_manual = true;
+          agendarSalvar(); linhaDoTempo();
+        };
       });
+      var sel = el.querySelector('[data-take]');
+      if (sel) sel.onchange = function () { ED.cenas[i].take_fixo = !!sel.value; if (sel.value) ED.cenas[i].arquivo = sel.value; salvar().then(function () { p1(); linhaDoTempo(); }); };
+      var auto = el.querySelector('[data-auto]');
+      if (auto) auto.onclick = function () { ED.cenas[i].tela_manual = false; salvar().then(p1); };
       el.querySelectorAll('[data-mov]').forEach(function (b) { b.onclick = function () { var j = i + +b.dataset.mov; var t = ED.cenas[i]; ED.cenas[i] = ED.cenas[j]; ED.cenas[j] = t; salvar(); p1(); linhaDoTempo(); }; });
       el.querySelector('[data-del]').onclick = function () {
         if (ED.cenas.length <= 1) { aviso = 'O vídeo precisa de ao menos uma cena.'; mostrarAviso(); return; }
@@ -115,7 +134,7 @@
     $('#ed-add').onclick = function () {
       var v = $('#ed-nova').value; if (!v) return;
       var p = v.split('|');
-      ED.cenas.push({ id: novoId(), tipo: p[0], arquivo: p.slice(1).join('|'), ini: 0, dur: 2.5, titulo: '', destaque: '', detalhe: '', fala: '', efeito: '' });
+      ED.cenas.push({ id: novoId(), tipo: p[0], arquivo: p.slice(1).join('|'), ini: 0, dur: 2.5, titulo: '', destaque: '', detalhe: '', fala: '', efeito: '', take_fixo: false });
       salvar(); p1(); linhaDoTempo();
     };
   }
@@ -124,12 +143,13 @@
   function p2() {
     var estilos = Object.keys(ED.vozes).map(function (k) { return '<option value="' + k + '" ' + (k === ED.voz.estilo ? 'selected' : '') + '>' + esc(ED.vozes[k]) + '</option>'; }).join('');
     $('#ed-painel').innerHTML =
-      '<h2>2 · Fala (locução)</h2><p class="ed-dica">Escreva o que o locutor diz em cada cena. A voz é humanizada: a abertura entra com energia, o preço com ênfase e a chamada final firme. A cena se estica sozinha para caber a fala. Depois de corrigir um texto, regrave só aquela cena: a nova voz entra no vídeo.</p>' +
+      '<h2>2 · Fala (locução)</h2><p class="ed-dica">Escreva o que o locutor diz em cada cena. A voz é humanizada: a abertura entra com energia, o preço com ênfase e a chamada final firme. A cena se estica sozinha para caber a fala. O que você citar (item, garantia, financiamento) entra na tela e a imagem acompanha. Depois de corrigir um texto, regrave só aquela cena: a nova voz entra no vídeo.</p>' +
       '<div class="ed-linha2"><label class="chk"><input type="checkbox" id="ed-voz-on" ' + (ED.voz.ligada ? 'checked' : '') + '> Narrar este vídeo</label>' +
       '<label>Estilo da voz<select id="ed-estilo">' + estilos + '</select></label></div>' +
       '<div class="ed-falas">' + ED.cenas.map(function (c, i) {
         var v = vozDa(c), ok = v && vozAtual(c);
         return '<div class="ed-fala" data-i="' + i + '"><div class="ed-fala-n">' + (i + 1) + '</div><div style="flex:1"><textarea rows="2" data-fala="1" placeholder="Sem fala nesta cena">' + esc(c.fala) + '</textarea>' +
+          '<small data-tela="' + i + '" style="display:block;margin:4px 0 6px">' + telaHtml(c) + '</small>' +
           '<div class="ed-acoes">' + '<button class="btn sm" data-gravar="1">🎙 ' + (v ? 'Regravar esta fala' : 'Gravar esta fala') + '</button>' +
           (v ? '<button class="btn sm sec" data-ouvir="1">▶ Ouvir</button>' : '') +
           (v && !ok ? '<span class="badge pendente">texto mudou: regrave</span>' : v ? '<span class="badge enviado">gravada · ' + fmt(v.dur) + '</span>' : (c.fala.trim() ? '<span class="badge pendente">falta gravar</span>' : '')) + '</div></div></div>';
@@ -265,6 +285,10 @@
     r.push([!(primeira && preco.test(txt(primeira))), 'Preço fora da primeira cena (a abertura apresenta o carro)', 'A primeira cena fala de preço: apresente o carro antes.']);
     r.push([/whats/i.test(txt(ultima || {})) || /whats/i.test(tudo), 'Chamada para o WhatsApp no vídeo', 'Falta a chamada para o WhatsApp (cena final).']);
     r.push([!/aprova(ç|c)(ã|a)o|cr[eé]dito (garantido|liberado)|sem consulta|sem an[aá]lise|nome sujo/i.test(tudo), 'Sem promessa de crédito aprovado', 'Há texto que promete aprovação de crédito: remova.']);
+    var antigas = ED.voz.ligada ? ED.cenas.filter(function (c) { return c.fala.trim() && vozDa(c) && !vozAtual(c); }).length : 0;
+    r.push([!antigas, 'Voz de acordo com o texto', antigas + ' fala(s) mudaram depois da gravação: o vídeo sairia com a voz antiga. Volte ao passo 2 e grave todas.']);
+    var foraDaFicha = ED.cenas.reduce(function (l, c) { return l.concat(c.avisos || []); }, []);
+    r.push([!foraDaFicha.length, 'Itens falados conferem com a ficha', foraDaFicha.join(' ')]);
     var limite = ED.tipo === 'reels' ? 90 : 60;
     r.push([total() <= limite, 'Duração dentro do limite (' + limite + ' s)', 'O vídeo tem ' + Math.round(total()) + ' s: o limite é ' + limite + ' s.']);
     r.push([ED.cenas.length >= 3, 'Ao menos 3 cenas', 'Poucas cenas: inclua mais takes.']);

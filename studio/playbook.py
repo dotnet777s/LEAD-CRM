@@ -101,6 +101,31 @@ def pesos_por_ritmo(pecas, minimo=2, campo="ritmo"):
     return {r: soma[r] / n[r] for r in soma if n[r] >= minimo}
 
 
+def direcao_da_peca(p):
+    """O que o vídeo vendia (Venda completa, Tecnologia...). Só os Stories de venda têm direcionamento."""
+    if p.get("tipo") == "oferta":
+        d = str(p.get("sub") or "").partition("+")[0]
+        return d or "completo"
+    return "completo" if p.get("tipo") == "dinamica" else ""
+
+
+def por_direcao(pecas):
+    """{direcionamento: {pecas, media, views, conversas}} das peças com resultado anotado."""
+    g = {}
+    for p in pecas:
+        d, r = direcao_da_peca(p), p.get("desempenho")
+        if d and r:
+            g.setdefault(d, []).append(r)
+    return {d: {"pecas": len(v), "media": round(sum(pontuacao(x) for x in v) / len(v)), "views": round(sum(int(x.get("views") or 0) for x in v) / len(v)),
+                "conversas": sum(int(x.get("conversas") or 0) for x in v)} for d, v in g.items()}
+
+
+def melhor_direcao(pecas, minimo=2):
+    """O direcionamento que mais rende. Só decide quando há ao menos dois comparáveis (cada um com `minimo` vídeos medidos)."""
+    validos = {d: v for d, v in por_direcao(pecas).items() if v["pecas"] >= minimo}
+    return max(validos, key=lambda d: validos[d]["media"]) if len(validos) >= 2 else ""
+
+
 def resumo(pecas):
     """O que está funcionando: ranking de ritmos e de tipos de vídeo, com a quantidade de peças medidas."""
     medidas = [p for p in pecas if p.get("desempenho")]
@@ -113,7 +138,8 @@ def resumo(pecas):
         return sorted(({"nome": k, "media": round(sum(v) / len(v)), "pecas": len(v)} for k, v in g.items()), key=lambda x: -x["media"])
     for x in medidas:  # faixa de duração do vídeo medido
         x["faixa"] = faixa_duracao(x.get("dur"))
-    return {"medidas": len(medidas), "ritmos": rank("ritmo"), "tipos": rank("tipo"), "ganchos": rank("gancho_tipo"), "duracoes": rank("faixa"),
+    return {"medidas": len(medidas), "ritmos": rank("ritmo"), "tipos": rank("tipo"),
+            "direcoes": sorted(({"nome": d, **v} for d, v in por_direcao(pecas).items()), key=lambda x: -x["media"]), "ganchos": rank("gancho_tipo"), "duracoes": rank("faixa"),
             "falta": max(0, 6 - len(medidas))}  # com menos de ~6 peças medidas o ranking ainda é só palpite
 
 

@@ -72,6 +72,34 @@ def condicao(marca, i=0):
     return cs[i] if len(cs) > i else ""
 
 
+# VIAS de pagamento: três facilidades reais da loja. Cada vídeo fala de UMA só (em rodízio); cada uma também pode ser a dinâmica do vídeo.
+VIAS = {"financia": "financ", "entrada": "cart", "troca": "troca"}   # dinâmica → trecho que a identifica nas condições da marca
+
+
+def vias_da_loja(marca):
+    """{via: texto da tela} com o que está cadastrado nas condições da marca."""
+    cs = [str(x) for x in marca.get("condicoes_loja") or []]
+    achadas = {via: next((c for c in cs if marca_ in sem_acento(c).lower()), "") for via, marca_ in VIAS.items()}
+    return {k: v for k, v in achadas.items() if v}
+
+
+def via_da_vez(marca, variante=0):
+    """A facilidade deste vídeo (o mesmo vídeo sempre sorteia a mesma). Sem via cadastrada, a primeira condição."""
+    vias = list(vias_da_loja(marca).values())
+    return random.Random(f"{variante}|via").choice(vias) if vias else condicao(marca)
+
+
+def via_falada(texto):
+    """'Entrada no cartão em até 21x' → frase para o locutor."""
+    n = re.search(r"(\d+)\s*(?:x|vezes|meses)", str(texto))
+    base = sem_acento(str(texto)).lower()
+    if "financ" in base and n:
+        return f"Financiamos em até {n.group(1)} meses."
+    if "cart" in base and n:
+        return f"Parcelamos sua entrada no cartão em até {n.group(1)} vezes."
+    return str(texto).rstrip(".") + "." if texto else ""
+
+
 def cta(marca):
     return {"destaque": marca.get("cta") or "Chama no WhatsApp", "detalhe": zap_txt(marca)}
 
@@ -177,6 +205,9 @@ DINAMICAS = {
     "lado": "Por fora ou por dentro? (enquete)",
     "nota": "Que nota você dá? (controle de emoji)",
     "tem": "Tem ou não tem? (quiz)",
+    "troca": "Tem carro ou moto pra troca? (enquete)",
+    "entrada": "Quer parcelar a entrada? (enquete)",
+    "financia": "Quer financiar? (enquete)",
 }
 PARTES = {"frente": "Frente", "lateral": "Lateral", "traseira": "Traseira", "roda": "Roda", "bancos": "Bancos", "painel": "Painel", "interior": "Interior",
           "porta_malas": "Porta-malas", "motor": "Motor"}
@@ -208,6 +239,11 @@ def dinamica(carro, marca, sub="voce_ficaria", takes=()):
     Só usa dados reais do carro; sem dado suficiente para a dinâmica pedida, cai na enquete simples."""
     mod = modelo_ano(carro)
     d = difs(carro)
+    if sub in VIAS and sub in vias_da_loja(marca):
+        pergunta, opcoes = {"troca": ("Tem carro ou moto pra dar na troca?", ["Tenho!", "Ainda não"]),
+                            "entrada": ("Quer parcelar a entrada no cartão?", ["Quero!", "Agora não"]),
+                            "financia": (f"Quer financiar esse {bonito(carro.get('modelo'))}?", ["Quero!", "Pago à vista"])}[sub]
+        return {"sub": sub, "pergunta": pergunta, "sticker": {"tipo": "Enquete", "opcoes": opcoes}, "via": vias_da_loja(marca)[sub]}
     if sub == "item" and len(d) >= 2:
         return {"sub": sub, "pergunta": f"Qual você mais gosta no {bonito(carro.get('modelo'))}?", "sticker": {"tipo": "Enquete", "opcoes": [d[0], d[1]]}, "itens": [d[0], d[1]]}
     if sub == "preco" and preco_txt(carro):
@@ -218,7 +254,7 @@ def dinamica(carro, marca, sub="voce_ficaria", takes=()):
     if sub == "caixinha":
         return {"sub": sub, "pergunta": f"Dúvida sobre o {mod}? Pergunta aqui", "sticker": {"tipo": "Caixinha de perguntas", "opcoes": []}}
     if sub == "adivinhe" and takes:
-        alvo = _take_da(takes, tuple(PARTES))
+        alvo = _take_da(takes, ("roda", "traseira"))   # o close misterioso abre o vídeo, então precisa ser de fora
         cat = categoria_take(alvo) if alvo else ""
         if cat in PARTES:
             outras = [PARTES[k] for k in ("painel", "roda", "bancos", "porta_malas", "traseira", "motor") if k != cat][:2]
@@ -235,6 +271,61 @@ def dinamica(carro, marca, sub="voce_ficaria", takes=()):
     return {"sub": "voce_ficaria", "pergunta": f"Você ficaria com esse {mod}?", "sticker": {"tipo": "Enquete", "opcoes": ["Sim!", "Com certeza!"]}}
 
 
+# DIRECIONAMENTO: o que o vídeo está vendendo. Todo Story segue a mesma espinha de venda (apresenta → destaques → confiança → preço → WhatsApp);
+# o direcionamento escolhe o que ganha destaque e a dinâmica (opcional) é a camada de interação por cima.
+# chave: (nome, o que faz, título de tela, itens que puxa para a frente, quantos itens precisa ter no carro)
+DIRECOES = {
+    "completo": ("Venda completa", "Os melhores itens do carro, a segurança e as condições.", "", (), 0),
+    "tecnologia": ("Tecnologia", "Puxa a tela, a câmera, os sensores e o que conecta o celular.", "Tecnologia",
+                   ("Multimídia com CarPlay e Android Auto", "Câmera de ré", "Sensor de estacionamento", "Chave presencial", "Piloto automático", "Ar digital", "Bluetooth", "Faróis de LED"), 2),
+    "conforto": ("Conforto", "Para quem passa horas no carro: bancos, ar, direção e praticidade.", "Conforto",
+                 ("Bancos de couro", "Ar digital", "Ar-condicionado", "Direção elétrica", "Direção leve", "Piloto automático", "Chave presencial", "Vidros elétricos", "Teto solar"), 2),
+    "seguranca": ("Segurança", "Para a família: freios, airbags, câmera e sensores.", "Segurança",
+                  ("Airbags", "Freios ABS", "Controle de tração", "Câmera de ré", "Sensor de estacionamento", "Alarme", "Faróis de LED"), 2),
+    "visual": ("Visual", "O carro por fora: rodas, faróis, teto e cor.", "No visual", ("Teto solar", "Rodas de liga leve", "Faróis de LED"), 1),
+    "condicoes": ("Condições", "Menos itens e mais facilidade: como pagar e levar.", "", (), 0),
+    "chegou": ("Chegou agora", "Anuncia a novidade no pátio e apresenta o carro.", "", (), 0),
+}
+
+
+def _todos_os_itens(carro, extras=()):
+    bons, basicos = itens_por_valor(carro, extras)
+    nomes = {v[1]: v for v in VALOR}
+    simples = [{"nome": n, "falado": nomes[n][2] if n in nomes else item_falado(n), "beneficio": "", "nota": nomes[n][4] if n in nomes else 3} for n in basicos]
+    if any(x["nome"] == "Ar digital" for x in bons):   # quem tem ar digital não precisa anunciar "ar-condicionado" de novo
+        simples = [x for x in simples if x["nome"] != "Ar-condicionado"]
+    return bons, simples
+
+
+def titulo_da_peca(tipo, sub=""):
+    """Nome da peça nas telas: o direcionamento (e a dinâmica) dizem o que é o vídeo."""
+    if tipo != "oferta":
+        return TITULO_TIPO.get(tipo, tipo)
+    direcao, din = partes_do_roteiro(tipo, sub)
+    return DIRECOES[direcao][0] + (" com " + DINAMICAS[din].split(" (")[1].rstrip(")").split(" de ")[-1] if din else "")
+
+
+def direcoes_do_carro(carro, marca, extras=()):
+    """Só os direcionamentos que este carro sustenta com dados reais: [{chave, nome, desc, itens}]."""
+    bons, simples = _todos_os_itens(carro, extras)
+    tem = [x["nome"] for x in bons + simples]
+    saida = []
+    for chave, (nome, desc, _titulo, puxa, minimo) in DIRECOES.items():
+        itens = [x for x in tem if x in puxa]
+        if len(itens) < minimo or (chave == "condicoes" and not condicao(marca)):
+            continue
+        saida.append({"chave": chave, "nome": nome, "desc": desc, "itens": itens[:4]})
+    return saida
+
+
+def partes_do_roteiro(tipo, sub=""):
+    """(direcionamento, dinâmica) da peça. Oferta guarda 'direção+dinâmica' no sub; a dinâmica antiga guarda só a dinâmica."""
+    if tipo == "dinamica":
+        return "completo", sub if sub in DINAMICAS else "voce_ficaria"
+    d, _, din = str(sub or "").partition("+")
+    return (d if d in DIRECOES else "completo"), (din if din in DINAMICAS else "")
+
+
 # Catálogo de Stories para a tela "Criar story": (tipo, sub, ícone, nome, o que é, adesivo para colocar ao postar)
 CATALOGO_STORIES = [
     ("dinamica", "voce_ficaria", "🗳", "Você ficaria com ele?", "Apresenta o carro em takes e termina numa enquete.", "Enquete"),
@@ -245,6 +336,9 @@ CATALOGO_STORIES = [
     ("dinamica", "preco", "💬", "Quanto você acha que custa?", "Palpite de preço, sem revelar antes da hora.", "Quiz"),
     ("dinamica", "nota", "⭐", "Que nota você dá?", "Cortes rápidos e o público dá nota ao carro.", "Controle de emoji"),
     ("dinamica", "caixinha", "📩", "Pergunte o que quiser", "Convite para tirar dúvidas direto no WhatsApp.", "Caixinha de perguntas"),
+    ("dinamica", "troca", "🔁", "Carro ou moto na troca", "Pergunta se a pessoa tem carro ou moto para dar na troca.", "Enquete"),
+    ("dinamica", "entrada", "💳", "Entrada no cartão", "Destaca a entrada parcelada no cartão.", "Enquete"),
+    ("dinamica", "financia", "🏦", "Financiamento", "Destaca o financiamento e o prazo.", "Enquete"),
     ("motivos", "", "3️⃣", "3 motivos para levar", "Três motivos reais (itens do carro), um por cena.", ""),
     ("ficha", "", "📋", "Ficha rápida", "Ano, câmbio e cor, cada um em uma cena.", ""),
     ("curiosidade", "", "💡", "Você sabia?", "O que cada equipamento do carro faz, em linguagem simples.", ""),
@@ -320,7 +414,7 @@ def itens_por_valor(carro, extras=()):
     return [x for x in todos if x["nota"] >= 5], [x["nome"] for x in todos if x["nota"] < 5]
 
 
-CONECTORES = ["Tem {x}.", "Vem com {x}.", "E olha: {x}.", "Ainda leva {x}.", "Pra completar: {x}.", "Não falta {x}.", "Conta com {x}.", "Olha só: {x}.", "Também tem {x}."]
+CONECTORES = ["Tem {x}.", "Vem com {x}.", "E olha: {x}.", "Ainda leva {x}.", "Pra completar: {x}.", "Traz {x}.", "Conta com {x}.", "Olha só: {x}.", "Também tem {x}."]
 
 
 def fala_do_item(it, variante, i):
@@ -481,7 +575,7 @@ CONFIANCA = [
 CHAMADAS = ["Chama no WhatsApp da TopCar!", "Quer ver de perto? Chama no WhatsApp!", "Vem conhecer. Chama no WhatsApp!", "Agenda sua visita pelo WhatsApp!"]
 
 
-def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variante=0):
+def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variante=0, abertura=None, chamada=None):
     """Lista de cenas para o produtor. Stories usam SÓ os takes (sem foto parada) e cada cena já traz a fala da narração (`fala`).
     `takes`: dicts com 'arquivo' (caminho), 'dur', 'analise'. `fotos` só entra se não houver nenhum take (não é o fluxo normal).
     Regra da loja: o preço só aparece depois de apresentar o carro (nunca na 1ª cena)."""
@@ -495,6 +589,8 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
     cont = {"i": 0}
     fatos_f = iter(frases_de_fato(carro))
     cta_fala = CHAMADAS[variante % len(CHAMADAS)] if variante < 100 else CHAMADAS[0]
+    if chamada:  # chamada final escrita pelo Gemini para este vídeo (abordagem.py)
+        cta_fala = chamada
 
     estado_t = {}
 
@@ -541,7 +637,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         ini, d = melhor_trecho(t, dur)
         return {"tipo": "take", "arquivo": t["arquivo"], "ini": ini, "dur": d, "parte_nome": PARTES.get(categoria_take(t), ""), **txt}
 
-    abre = abertura_falada(carro, variante)
+    abre = abertura or abertura_falada(carro, variante)
     cenas = []
     if tipo == "movimento" and takes:
         cenas.append(vis(2.4, titulo=nome, detalhe=ft, fala=abre))
@@ -553,49 +649,8 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         c_t, c_f = conf()
         cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         if preco_txt(carro):
-            cenas.append(vis(2.8, titulo=T("preco"), destaque=preco_txt(carro), detalhe=condicao(marca), fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
+            cenas.append(vis(2.8, titulo=T("preco"), destaque=preco_txt(carro), detalhe=via_da_vez(marca, variante), fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
         cenas.append(fecho())
-        return cenas
-    if tipo == "dinamica":
-        din = dinamica(carro, marca, sub, takes)
-        sub = din["sub"]
-        pergunta = din["pergunta"]
-        if sub == "adivinhe":  # close misterioso → pergunta; depois o carro inteiro
-            cenas.append(take_de((din["parte"],), 3.4, titulo="Adivinhe", destaque=pergunta, fala=pergunta + " Vota aí!"))
-            cenas.append(vis(2.6, titulo=nome, detalhe=ft, fala=abre))
-            cenas.append(vis(2.4, fala=fato()))
-        elif sub == "lado":  # duelo fora × dentro
-            cenas.append(take_de(FORA, 2.6, titulo="Por fora", fala=abre))
-            cenas.append(take_de(DENTRO, 2.6, titulo="Por dentro", fala="E por dentro."))
-            cenas.append(vis(3.4, titulo=nome, destaque=pergunta, fala=pergunta + " Vota aí!"))
-        elif sub == "item":  # dois equipamentos reais, um contra o outro
-            cenas.append(vis(2.4, titulo=nome, detalhe=ft, fala=abre))
-            cenas.append(vis(2.6, titulo="Opção 1", destaque=din["itens"][0], fala=f"De um lado, {din['itens'][0].lower()}."))
-            cenas.append(vis(2.6, titulo="Opção 2", destaque=din["itens"][1], fala=f"Do outro, {din['itens'][1].lower()}."))
-            cenas.append(vis(3.4, titulo="Escolha o seu", destaque=pergunta, fala="Qual você prefere? Vota aí!"))
-        elif sub == "tem":  # pergunta → resposta com o dado real da ficha
-            cenas.append(vis(2.4, titulo=nome, detalhe=ft, fala=abre))
-            cenas.append(vis(3.4, titulo="Será?", destaque=pergunta, fala=pergunta + " Vota aí!"))
-            cenas.append(vis(3.0, titulo="Tem sim!", destaque=din["item"], fala=f"Tem sim! {din['item']}."))
-        elif sub == "nota":  # cortes rápidos
-            cenas.append(vis(2.0, titulo=nome, detalhe=ft, fala=abre))
-            for _ in range(3):
-                cenas.append(vis(1.7, fala=fato()))
-            cenas.append(vis(3.2, titulo=T("agora"), destaque=pergunta, fala="Que nota você dá, de zero a dez?"))
-        elif sub == "preco":  # sem revelar o valor: só depois do palpite
-            cenas.append(vis(2.6, titulo=nome, detalhe=ft, fala=abre))
-            cenas.append(vis(2.6, titulo="Repare nos detalhes", fala=fato()))
-            cenas.append(vis(2.4, fala=fato()))
-            cenas.append(vis(3.4, titulo="Dê o seu palpite", destaque=pergunta, fala="Quanto você acha que custa? Dá o seu palpite!"))
-        elif sub == "caixinha":
-            cenas.append(vis(2.6, titulo=nome, detalhe=ft, fala=abre))
-            cenas.append(vis(2.4, fala=fato()))
-            cenas.append(vis(3.4, titulo="Fala comigo", destaque=pergunta, fala="Ficou com alguma dúvida? Pergunta aqui, ou chama no WhatsApp!"))
-        else:  # voce_ficaria
-            cenas.append(vis(2.6, titulo=nome, detalhe=ft, fala=abre))
-            for _ in range(2):
-                cenas.append(vis(2.4, fala=fato()))
-            cenas.append(vis(3.4, titulo=T("agora"), destaque=pergunta, fala=f"Você ficaria com esse {bonito(carro.get('modelo'))}? Vota aí!"))
         return cenas
     if tipo == "motivos":  # 3 motivos reais (itens da ficha), um por cena
         dest_m = [x["nome"] for x in itens_por_valor(carro, extras)[0]]
@@ -643,33 +698,76 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         return cenas
     destaques, basicos = itens_por_valor(carro, extras)
 
-    def cenas_dos_itens(n):
-        """Uma cena por item de valor (o mais valioso primeiro), cada uma com sua fala e a imagem da parte do carro; no fim, o básico numa cena só."""
-        for i, it in enumerate(destaques[:n]):
-            cenas.append(take_de(partes_do_item(it["nome"]), 2.7, titulo=T("equipado"), destaque=it["nome"], fala=fala_do_item(it, variante, i)))
-        sobra = [x["nome"] for x in destaques[n:n + 3]]
-        if len(sobra) >= 2:  # itens de valor que não ganharam cena própria entram juntos
-            cenas.append(vis(2.8, titulo="E ainda tem", destaque="Mais itens", detalhe=" · ".join(sobra), fala="E ainda: " + ", ".join(x[:1].lower() + x[1:] for x in sobra[:-1]) + " e " + sobra[-1][:1].lower() + sobra[-1][1:] + "."))
-        if basicos:
-            b = basicos[:3]
-            cenas.append(vis(2.8, titulo="E tem mais", destaque="O básico todo", detalhe=" · ".join(b), fala="E o básico todo: " + ", ".join(x.lower() for x in b) + "."))
+    def frase_lista(nomes):
+        baixos = [x[:1].lower() + x[1:] for x in nomes]
+        return ", ".join(baixos[:-1]) + " e " + baixos[-1] if len(baixos) > 1 else "".join(baixos)
 
-    if tipo == "oferta":  # apresenta, mostra o que tem (do mais valioso ao básico), dá segurança, só então o preço e as condições
-        cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
-        if carro.get("cor"):
-            cenas.append(take_de(FORA, 2.6, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=f"Na cor {cor_falada(carro)}."))
-        cenas_dos_itens(4)
+    def cenas_dos_itens(lista, n, titulo_1=""):
+        """Uma cena para cada um dos `n` primeiros itens (com a imagem da parte do carro) e os demais juntos numa cena só."""
+        for i, it in enumerate(lista[:n]):
+            fala = CONECTORES[(variante + i) % len(CONECTORES)].format(x=it["falado"])   # sem explicar o benefício: o vídeo fica em ~25 s
+            cenas.append(take_de(partes_do_item(it["nome"]), 2.4, titulo=titulo_1 if (i == 0 and titulo_1) else T("equipado"), destaque=it["nome"], fala=fala))
+        sobra = [x["nome"] for x in lista[n:n + 3]]
+        if len(sobra) >= 2:  # os itens menores entram juntos, numa passada só
+            cenas.append(take_de(DENTRO, 2.6, titulo="E ainda tem", destaque="Mais itens", detalhe=" · ".join(sobra), fala="E ainda " + frase_lista(sobra) + "."))
+
+    if tipo in ("oferta", "dinamica"):  # espinha de venda: apresenta, mostra o que tem, dá segurança, só então o preço e o WhatsApp
+        direcao, din_sub = partes_do_roteiro(tipo, sub)
+        din = dinamica(carro, marca, din_sub, takes) if din_sub else None
+        din_sub = din["sub"] if din else ""
+        _nome_d, _desc, titulo_d, puxa, _min = DIRECOES[direcao]
+        bons, simples = _todos_os_itens(carro, extras)
+        lista = [x for x in bons + simples if x["nome"] in puxa] + [x for x in bons if x["nome"] not in puxa] if puxa else list(bons)
+        pergunta = din["pergunta"] if din else ""
+
+        def P(dur, titulo, fala, cats=FORA):
+            """Cena da dinâmica: a pergunta fica na tela do jeito que foi escrita."""
+            return take_de(cats, dur, titulo=titulo, destaque=pergunta, fala=fala, pergunta=True, tela_manual=True)
+
+        mod_curto = bonito(carro.get("modelo"))
+        if direcao == "chegou" and not abertura:
+            abre = f"Chegou na TopCar: {mod_curto} {carro.get('ano') or ''}!".replace(" !", "!")
+        elif titulo_d and not abertura:
+            abre = f"{mod_curto} {carro.get('ano') or ''}, pra quem quer {titulo_d.lower().replace('no visual', 'presença')}.".replace(" ,", ",")
+        if din_sub == "adivinhe":  # close misterioso de fora, depois o carro inteiro
+            cenas.append(take_de((din["parte"],), 3.0, titulo="Adivinhe", destaque=pergunta, fala=pergunta + " Responde no quiz!", pergunta=True, tela_manual=True, take_fixo=True))
+        topo = "Chegou agora" if direcao == "chegou" else ""
+        cenas.append(take_de(FORA, 3.0, titulo=topo or nome, detalhe=ft, fala=abre))
+        if din_sub == "lado":
+            cenas.append(take_de(DENTRO, 2.4, titulo="E por dentro", fala="E olha como é por dentro."))
+        if din_sub == "tem":
+            lista = [x for x in lista if x["nome"].lower() != din["item"].lower()]
+            cenas.append(P(2.8, "Será?", pergunta + " Responde aí!"))
+            cenas.append(take_de(partes_do_item(din["item"]), 2.4, titulo="Tem sim!", destaque=din["item"], fala=f"Tem sim! {din['item']}."))
+        quantos = 2 if (din_sub or direcao == "condicoes") else 3
+        if carro.get("cor") and (len(lista) < 3 or direcao == "visual") and not (abertura and cor_falada(carro).lower() in abertura.lower()):  # carro com poucos itens (ou foco no visual): a cor ganha cena
+            cenas.append(take_de(FORA, 2.4, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=f"Na cor {cor_falada(carro)}."))
+        cenas_dos_itens(lista, quantos, titulo_d)
+        if din_sub == "item":
+            a, b = din["itens"]
+            cenas.append(P(3.0, "Escolha o seu", f"Qual você prefere: {a.lower()} ou {b.lower()}? Vota aí!", DENTRO))
         c_t, c_f = conf()
         cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
-        if preco_txt(carro):
-            cond = condicao(marca)
-            cenas.append(vis(3.4, titulo=T("preco"), destaque=preco_txt(carro), detalhe=cond, fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
+        cond = via_da_vez(marca, variante)
+        if din_sub in VIAS:   # a facilidade é a própria dinâmica: pergunta e responde, e o vídeo não repete outra
+            resposta = {"troca": "Aceitamos! Vota aí!", "entrada": via_falada(din["via"]), "financia": via_falada(din["via"])}[din_sub]
+            cenas.append(take_de(FORA, 3.4, titulo={"troca": "Na troca", "entrada": "Sua entrada", "financia": "Para financiar"}[din_sub], destaque=pergunta, detalhe=din["via"], fala=f"{pergunta} {resposta}", pergunta=True, tela_manual=True))
+        elif direcao == "condicoes" and cond:
+            cenas.append(vis(2.8, titulo="Como levar", destaque=cond, fala=via_falada(cond)))
+        if din_sub == "preco":  # o valor não aparece: a resposta vem pelo WhatsApp ou no próximo Story
+            cenas.append(P(3.0, "Dê o seu palpite", "Quanto você acha que custa? Dá o seu palpite!"))
+        elif preco_txt(carro):
+            cenas.append(vis(3.4, titulo=T("preco"), destaque=preco_txt(carro), detalhe="" if direcao == "condicoes" or din_sub in VIAS else cond, fala=f"Sai por {valor_extenso(preco_txt(carro))}."))
+        if din_sub in ("voce_ficaria", "nota", "caixinha", "lado"):
+            titulos = {"voce_ficaria": ("Responde aí", f"Você ficaria com esse {mod_curto}? Vota aí!"), "nota": ("Dá sua nota", "Que nota você dá, de zero a dez?"),
+                       "caixinha": ("Fala comigo", "Ficou com alguma dúvida? Pergunta aqui!"), "lado": ("Fora ou dentro?", "Por fora ou por dentro? Vota aí!")}
+            cenas.append(P(3.0, *titulos[din_sub]))
         cenas.append(fecho())
         return cenas
     # vitrine (padrão): sem preço, só apresentação
     cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
     cenas.append(take_de(FORA, 2.8, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=fato()))
-    cenas_dos_itens(4)
+    cenas_dos_itens(destaques, 4)
     c_t, c_f = conf()
     cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
     cenas.append(fecho())
@@ -712,22 +810,27 @@ def cenas_reels(carro, marca, fotos, takes):
         cenas.append(c)
     if preco_txt(carro) and len(cenas) >= 3:  # o preço entra depois de apresentar o carro, sobre o take do meio
         alvo = cenas[min(len(cenas) - 1, max(2, len(cenas) * 2 // 3))]
-        alvo.update(titulo="Oportunidade", destaque=preco_txt(carro), detalhe=condicao(marca))
+        alvo.update(titulo="Oportunidade", destaque=preco_txt(carro), detalhe=via_da_vez(marca, len(nome)))
     cenas.append(cena_foto(fotos[-1], 2.6, **cta(marca)) if fotos else {"tipo": "take", "arquivo": escolhidos[-1][1]["arquivo"], "ini": 0, "dur": 2.6, **cta(marca)})
     return cenas
 
 
 # ---------------------------------------------------------------- legendas
-def legenda(tipo, carro, marca, extras=(), sub=""):
+def legenda(tipo, carro, marca, extras=(), sub="", variante=0):
     nome, ft = nome_carro(carro, versao=True), fatos(carro)
     zap = f"📲 {marca.get('cta') or 'Chama no WhatsApp'}" + (f": {zap_txt(marca)}" if zap_txt(marca) else "")
     if tipo == "curiosidade":
         cur = curiosidades_do_carro(carro, extras)[:3]
         linhas = [f"Você sabia? O {modelo_ano(carro)} da TopCar tem:"] + [f"✅ {t}: {x}" for t, x, _ in cur] + ["", nome + (f" · {ft}" if ft else "")]
     elif tipo == "oferta":
-        linhas = [f"{nome}", ft, "", f"💰 {preco_txt(carro)}" if preco_txt(carro) else "", condicao(marca)]
+        direcao, din_sub = partes_do_roteiro(tipo, sub)
+        puxa = DIRECOES[direcao][3]
+        itens = [x["nome"] for g in _todos_os_itens(carro, extras) for x in g if x["nome"] in puxa][:4]
+        valor = f"💰 {preco_txt(carro)}" if preco_txt(carro) and din_sub != "preco" else ""
+        pergunta = dinamica(carro, marca, din_sub)["pergunta"] if din_sub in ("voce_ficaria", "nota", "caixinha", "preco", *VIAS) else ""
+        linhas = [pergunta, f"{nome}", ft, ""] + [f"✅ {x}" for x in itens] + ["", valor, vias_da_loja(marca).get(din_sub) or via_da_vez(marca, variante)]
     elif tipo == "reels":
-        linhas = [f"Tour completo: {nome}", ft, "", f"Preço e condições no vídeo. {condicao(marca)}".strip()]
+        linhas = [f"Tour completo: {nome}", ft, "", f"Preço e condições no vídeo. {via_da_vez(marca, variante)}".strip()]
     elif tipo == "dinamica":
         linhas = [dinamica(carro, marca, sub)["pergunta"], "", nome + (f" · {ft}" if ft else "")]
     elif tipo == "motivos":
@@ -788,7 +891,7 @@ def roteiro_gravacao(carro, marca, takes=()):
     fechamento = []
     if preco_txt(carro):
         fechamento.append(dict(titulo="Preço e condições (depois de mostrar o carro)", filmar="Volte para a frente do carro e fale para a câmera.", dica="Só agora o preço.",
-                               fala=f"Esse {mod} sai por {preco_txt(carro)}. " + "; ".join(x for x in (condicao(marca), condicao(marca, 1), condicao(marca, 2)) if x) + ".", dur=6))
+                               fala=f"Esse {mod} sai por {preco_txt(carro)}. " + via_falada(via_da_vez(marca, len(nome))), dur=6))
     fechamento.append(dict(titulo="Chamada para o WhatsApp", filmar="Olhando para a câmera, sorrindo.", dica="Termine com a chamada, sem enrolar.", fala=(marca.get("cta") or "Chama no WhatsApp da TopCar") + ".", dur=3))
     total = sum(p["dur"] for p in planos + fechamento)
     return {

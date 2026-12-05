@@ -1,0 +1,1 @@
+{% comment %}Linha de resumo das abas da página do carro. Com oob, atualiza as abas junto com o HTMX.{% endcomment %}<small id="cp-res-videos" {% if oob %}hx-swap-oob="true"{% endif %}>{{ takes|length }} take{{ takes|length|pluralize }} · {{ videos|length }} vídeo{{ videos|length|pluralize }} pronto{{ videos|length|pluralize }}</small>

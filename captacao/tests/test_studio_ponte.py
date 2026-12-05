@@ -227,9 +227,10 @@ class EsteiraNoCrmTests(TestCase):
                 return self.pecas
             if caminho.startswith("/api/por-crm/"):
                 return {"pid": "p1", "takes": self.takes, "stories": [], "bytes": 0, "pode_liberar": False, "fotos": 3}
-            if caminho == "/api/stories/catalogo":
-                return [{"tipo": "dinamica", "sub": "adivinhe", "icone": "🔎", "nome": "Que parte do carro é essa?", "desc": "Close misterioso", "adesivo": "Quiz"},
-                        {"tipo": "curiosidade", "sub": "", "icone": "💡", "nome": "Você sabia?", "desc": "", "adesivo": ""}]
+            if caminho.endswith("/direcoes"):
+                return {"direcoes": [{"chave": "completo", "nome": "Venda completa", "desc": "Tudo", "itens": []},
+                                     {"chave": "tecnologia", "nome": "Tecnologia", "desc": "", "itens": ["Câmera de ré"]}],
+                        "dinamicas": [{"chave": "adivinhe", "nome": "Que parte do carro é essa?", "desc": "Close misterioso", "adesivo": "Quiz"}]}
             return {}
         p = mock.patch("captacao.studio_cliente.chamar", side_effect=falso)
         p.start()
@@ -251,19 +252,26 @@ class EsteiraNoCrmTests(TestCase):
         self.assertEqual(self.client.get(f"/estudio/carro/{self.v.pk}/novo/dinamica/").status_code, 404)  # dinâmicas agora fazem parte do Story
         self.assertNotContains(self.client.get(f"/estudio/carro/{self.v.pk}/novo/reels/"), "ainda não tem")
 
-    def test_criar_conteudo_envia_tipo_e_modo_e_vai_para_a_esteira(self):
-        r = self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "curiosidade", "modo": "editor"})
+    def test_criar_story_envia_direcionamento_dinamica_e_ideia(self):
+        r = self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"direcao": "tecnologia", "dinamica": "", "ideia": "  fim de   semana "})
         self.assertEqual(r["HX-Redirect"], "/estudio/esteira/")
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "curiosidade", "modo": "auto", "sub": "", "aprovar": False}), self.chamadas)
-        self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"story": "dinamica|preco", "modo": "auto"})
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "dinamica", "modo": "auto", "sub": "preco", "aprovar": False}), self.chamadas)
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "oferta", "modo": "auto", "sub": "tecnologia", "aprovar": False, "ideia": "fim de semana"}), self.chamadas)
+        self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"direcao": "completo", "dinamica": "preco"})
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "oferta", "modo": "auto", "sub": "completo+preco", "aprovar": False, "ideia": ""}), self.chamadas)
         self.client.post(f"/estudio/carro/{self.v.pk}/novo/reels/", {"modo": "auto"})
         self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "reels", "modo": "auto", "sub": "", "aprovar": False}), self.chamadas)
 
-    def test_dialogo_do_story_lista_as_dinamicas_do_catalogo(self):
+    def test_revisao_permite_trocar_o_texto_do_locutor(self):
+        self.client.post("/estudio/peca/b/textos/", {"abertura": "Vem ver!", "chamada": "Chama no WhatsApp!"})
+        self.assertIn(("POST", "/api/sugestoes/b/textos", {"abertura": "Vem ver!", "chamada": "Chama no WhatsApp!"}), self.chamadas)
+        self.client.post("/estudio/peca/b/outra/")
+        self.assertIn(("POST", "/api/sugestoes/b/textos", {"outra": True}), self.chamadas)
+
+    def test_dialogo_do_story_oferece_direcionamentos_e_dinamicas(self):
         r = self.client.get(f"/estudio/carro/{self.v.pk}/novo/story/")
+        self.assertContains(r, 'value="tecnologia"')
         self.assertContains(r, "Que parte do carro é essa?")
-        self.assertContains(r, 'value="dinamica|adivinhe"')
+        self.assertContains(r, 'value="adivinhe"')
 
     def test_acoes_da_esteira(self):
         self.client.post("/estudio/peca/b/aprovar/")

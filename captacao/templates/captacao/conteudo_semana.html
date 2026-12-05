@@ -2,16 +2,17 @@
 {% block title %}TopCar · Conteúdo{% endblock %}
 {% block titulo %}Conteúdo{% endblock %}
 {% block content %}
+{% include "captacao/_abas.html" with grupo="conteudo" ativa="semana" %}
 <div class="pg">
-  {% include "captacao/_abas.html" with grupo="conteudo" ativa="semana" %}
-  <div class="titulo-pg"><div><h1>Cronograma da semana</h1>
-    <small>{{ seg|date:"d/m" }} a {{ dom|date:"d/m" }} · {{ total }} peça{{ total|pluralize }}, {{ prontas }} pronta{{ prontas|pluralize }} · Stories todo dia, Reels segunda, quarta e sexta</small></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <header class="box hero"><span class="hero-ic">🗓</span>
+    <div class="hero-tx"><h1>Cronograma da semana</h1>
+      <p>{{ seg|date:"d/m" }} a {{ dom|date:"d/m" }} · {{ total }} peça{{ total|pluralize }}, {{ prontas }} pronta{{ prontas|pluralize }} · Stories todo dia, Reels segunda, quarta e sexta</p></div>
+    <div class="hero-acoes">
       <a class="btn sec sm" href="?s={{ desloc|add:'-1' }}">← Anterior</a>
       <a class="btn sec sm" href="?s=0">Esta semana</a>
       <a class="btn sec sm" href="?s={{ desloc|add:'1' }}">Próxima →</a>
       <form method="post" action="{% url 'captacao:conteudo_planejar' %}">{% csrf_token %}<input type="hidden" name="inicio" value="{{ seg|date:'Y-m-d' }}"><input type="hidden" name="voltar" value="/conteudo/?s={{ desloc }}">
-        <button class="btn sm">Planejar semana</button></form></div></div>
+        <button class="btn sm">Planejar semana</button></form></div></header>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
   <div class="sem-grade">
     {% for dia in dias %}

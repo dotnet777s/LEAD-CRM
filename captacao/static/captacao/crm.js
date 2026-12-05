@@ -273,3 +273,23 @@
     d.querySelectorAll('details.usuario[open]').forEach(function (u) { if (!u.contains(e.target)) u.open = false; });
   });
 })();
+
+// ---- copiar texto (data-copiar="..."): funciona também sem https (celular na rede local)
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-copiar]'); if (!b) return;
+  var texto = b.getAttribute('data-copiar'), rotulo = b.textContent;
+  function avisar(m) { b.textContent = m; setTimeout(function () { b.textContent = rotulo; }, 2000); }
+  function antigo() {
+    var t = document.createElement('textarea'); t.value = texto; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); var ok = document.execCommand('copy'); t.remove();
+    avisar(ok ? '✔ Copiado' : 'Não consegui copiar');
+  }
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(texto).then(function () { avisar('✔ Copiado'); }, antigo); else antigo();
+});
+
+// Diálogo "Novo Story": explica a dinâmica escolhida logo abaixo dos botões.
+document.addEventListener('change', function (e) {
+  if (!e.target.matches || !e.target.matches('.nv input[name=dinamica]')) return;
+  var dica = e.target.closest('fieldset').querySelector('.nv-dica');
+  if (dica) dica.textContent = e.target.dataset.dica || 'O vídeo vai direto ao WhatsApp.';
+});

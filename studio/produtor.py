@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import os
 import zlib
 from pathlib import Path
 
@@ -21,10 +22,11 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 W, H, FPS = 1080, 1920, 30
 ZONA_TOPO, ZONA_BASE = 250, 360          # o Instagram cobre o topo (perfil) e a base (responder) dos Stories
-FONTES_NEGRITO = ("C:/Windows/Fonts/bahnschrift.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf",
+FONTES_DA_LOJA = Path(__file__).parent / "fontes"      # vão junto com o código: mesmo visual em qualquer servidor
+FONTES_NEGRITO = (str(FONTES_DA_LOJA / "BarlowCondensed-Bold.ttf"), "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf",
                   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
                   "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf")
-FONTES_NORMAL = ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+FONTES_NORMAL = (str(FONTES_DA_LOJA / "BarlowCondensed-SemiBold.ttf"), "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                  "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
 
 
@@ -148,7 +150,7 @@ def cena_foto(cena, camada, destino, sentido=1):
     fundo.unlink(missing_ok=True)
 
 
-ANIMACOES = ("sobe", "esquerda", "zoom", "direita", "aparece", "revela")  # entradas do texto na tela, em rodízio (o texto não fica sempre parado)
+ANIMACOES = ("sobe", "glitch", "esquerda", "quica", "zoom", "blur", "direita", "onda", "aparece", "maquina", "revela", "pop")  # entradas do texto na tela, em rodízio (o texto não fica sempre parado)
 
 
 def entrada_do_texto(anim):
@@ -181,8 +183,13 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
     with tempfile.TemporaryDirectory(prefix="prod_") as tmp:
         tmp = Path(tmp)
         trechos = []
-        sorteio = zlib.crc32(destino.stem.encode())  # desenho do texto em rodízio, começando num ponto diferente a cada vídeo
+        sorteio = zlib.crc32(destino.stem.encode())
+        ordem_anim = list(ANIMACOES)
+        __import__("random").Random(sorteio).shuffle(ordem_anim)  # cada vídeo usa as entradas numa ordem própria (e todas aparecem)  # desenho do texto em rodízio, começando num ponto diferente a cada vídeo
         n_bloco = 0
+        classico = os.environ.get("ESTILO_EDICAO", "editorial") == "classico"
+        numero, ultimo_ed = 0, {}
+        cabecas = [k for k, c in enumerate(cenas) if not c.get("corte")]  # cenas "de verdade" (os cortes são só troca de imagem)
         for i, cena in enumerate(cenas, 1):
             if progresso:
                 progresso(f"cena {i} de {len(cenas)}")
@@ -190,6 +197,16 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
             camada_texto(cena, marca, camada, logo)
             trecho = tmp / f"c{i}.mp4"
             if cena["tipo"] == "take":
+                if not classico and "layout" not in cena or (not classico and cena.get("corte") and cena.get("layout") == "mini"):
+                    import editorial
+                    if cena.get("corte"):  # o mesmo desenho continua na tela, parado, enquanto a imagem troca
+                        cena = {**cena, **ultimo_ed, "anim": "nenhuma", "abertura": False}
+                    else:
+                        ultimo_ed, numero = editorial.escolher_layout(cena, cabecas.index(i - 1), len(cabecas), numero)
+                        cena = {**cena, **ultimo_ed}
+                    cena = {**cena, "editorial": True, "sem_bloco": False, "fade_ini": False, "fade_fim": i == len(cenas)}
+                    if i > 1:
+                        cena["transicao"] = ("lado", "cima")[i % 2]
                 if not cena.get("corte") and "layout" not in cena:
                     import movimento
                     cena = {**cena, "layout": movimento.LAYOUTS[(sorteio + n_bloco) % len(movimento.LAYOUTS)]}
@@ -197,7 +214,7 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
                 if not cena.get("zoom") and not cena.get("corte"):
                     cena = {**cena, "zoom": ("in", "out", "punch")[(sorteio + i) % 3]}
                 if "anim" not in cena:  # entrada do texto em rodízio, para cada cena chegar de um jeito
-                    cena = {**cena, "anim": ANIMACOES[i % len(ANIMACOES)] if i % 3 else "pop"}
+                    cena = {**cena, "anim": ordem_anim[i % len(ordem_anim)]}
                 try:  # motor de movimento: texto animado, contador de preço, selo e legenda palavra por palavra
                     import movimento
                     movimento.cena_take_animada(cena, marca, logo, trecho)
@@ -261,6 +278,6 @@ def mixar_audio(video_in, destino, total, narracoes=(), musica=None, efeitos=())
     if not rotulos:
         shutil.copy(video_in, destino)
         return
-    filtros.append("".join(rotulos) + f"amix=inputs={len(rotulos)}:normalize=0,alimiter=limit=0.95[a]")
+    filtros.append("".join(rotulos) + f"amix=inputs={len(rotulos)}:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,alimiter=limit=0.95[a]")
     rodar([*entradas, "-filter_complex", ";".join(filtros), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.2f}",
            "-movflags", "+faststart", str(destino)])

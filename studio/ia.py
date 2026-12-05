@@ -159,7 +159,7 @@ def _dur_wav(wav):
         return w.getnframes() / float(w.getframerate())
 
 
-def narrar(texto, voz="Puck", estilo="", modelo_fixo=None):
+def narrar(texto, voz="Puck", estilo="", modelo_fixo=None, so_este=False, limite=None):
     """Texto -> WAV (24 kHz, mono, 16 bits). Usa a API REST direta, com limite de tempo real por chamada:
     o SDK novo (interactions) ficava tentando de novo sem fim quando a cota de um modelo acabava e travava a fila de vídeo."""
     import urllib.error
@@ -174,13 +174,13 @@ def narrar(texto, voz="Puck", estilo="", modelo_fixo=None):
                            "generationConfig": {"responseModalities": ["AUDIO"],
                                                 "speechConfig": {"languageCode": IDIOMA_TTS, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voz}}}}}).encode()
     ultimo = "A voz da IA não respondeu. Tente de novo em alguns minutos."
-    ordem = ([modelo_fixo] if modelo_fixo else []) + [m for m in MODELOS_TTS if m != modelo_fixo]  # `modelo_fixo`: todas as falas de um vídeo com a mesma voz
+    ordem = [modelo_fixo] if (so_este and modelo_fixo) else ([modelo_fixo] if modelo_fixo else []) + [m for m in MODELOS_TTS if m != modelo_fixo]  # `modelo_fixo`: todas as falas de um vídeo com a mesma voz
     for modelo in ordem:
         for n in range(4):
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={chave}", pedido(modelo),
                                          {"Content-Type": "application/json"})
             try:
-                r = json.load(urllib.request.urlopen(req, timeout=LIMITE_NARRACAO))
+                r = json.load(urllib.request.urlopen(req, timeout=limite or LIMITE_NARRACAO))
                 dados = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
                 wav = _wav(dados)
                 dur = len(dados) / 48000 if dados[:4] != b"RIFF" else _dur_wav(wav)

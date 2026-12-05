@@ -1,14 +1,21 @@
-{% comment %}Quadro da esteira (atualiza sozinho enquanto há peças em andamento).{% endcomment %}
+{% comment %}Quadro da esteira: uma etapa por vez, escolhida nos cartões (atualiza sozinho enquanto há peças em andamento; a etapa aberta fica no #est).{% endcomment %}
 <div id="esteira" {% if ocupado %}hx-get="{% url 'captacao:estudio_esteira_parcial' %}" hx-trigger="every 8s" hx-swap="outerHTML"{% endif %}>
-  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
-  <div class="est-cols">
-    {% for col in colunas %}
-    <section class="est-col">
-      <header><b>{{ col.nome }}</b><span class="badge">{{ col.pecas|length }}</span></header>
-      <div class="est-lista">{% for s in col.pecas %}{% include "captacao/_peca_card.html" with compacto=True %}
-        {% empty %}<small style="color:var(--faint)">Nada aqui.</small>{% endfor %}</div>
+  {% if erro %}<div class="box err cp-bloco">⚠ {{ erro }}</div>{% endif %}
+  <nav class="cp-abas n4" role="tablist" aria-label="Etapas da esteira">
+    {% for col in colunas %}<button type="button" role="tab" data-ir="{{ col.chave }}" data-n="{{ col.pecas|length }}">
+      <i>{% if col.chave == 'roteiro' %}📝{% elif col.chave == 'takes' %}🎥{% elif col.chave == 'edicao' %}✂{% else %}✅{% endif %}</i>
+      <span><b>{% if col.chave == 'roteiro' %}Aguardando takes{% elif col.chave == 'takes' %}Takes prontos{% elif col.chave == 'edicao' %}Em edição{% else %}Prontos{% endif %}</b><small>{{ col.pecas|length }} peça{{ col.pecas|length|pluralize }}</small></span></button>{% endfor %}
+  </nav>
+  {% for col in colunas %}
+  <div data-col="{{ col.chave }}">
+    <section class="box cp-bloco">
+      <div class="cp-cab"><h2>{{ col.nome }} ({{ col.pecas|length }})</h2></div>
+      {% if col.pecas %}<div class="sv-grid cp-grade">{% for s in col.pecas %}{% include "captacao/_peca_card.html" with compacto=True %}{% endfor %}</div>
+      {% else %}<p class="cp-vazio">Nada nesta etapa.</p>{% endif %}
     </section>
-    {% endfor %}
+    {% if col.chave == 'prontos' and postadas %}<section class="box cp-bloco"><div class="cp-cab"><h2>Postados recentemente</h2></div>
+      <p class="cp-mudo">Abra um vídeo postado e anote visualizações e conversas no WhatsApp: é assim que o Studio aprende o que priorizar.</p>
+      <div class="sv-grid cp-grade">{% for s in postadas %}{% include "captacao/_peca_card.html" with compacto=True %}{% endfor %}</div></section>{% endif %}
   </div>
-  {% if postadas %}<h2 style="margin:22px 0 10px">Postados recentemente</h2><div class="sv-grid">{% for s in postadas %}{% include "captacao/_peca_card.html" with compacto=True %}{% endfor %}</div>{% endif %}
+  {% endfor %}
 </div>

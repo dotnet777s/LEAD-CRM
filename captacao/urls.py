@@ -103,6 +103,7 @@ urlpatterns = [
     path("painel/", views_painel.PainelView.as_view(), name="painel"),
     path("painel/formulario/", views_painel.FunilFormView.as_view(), name="funil_form"),
     path("painel/investimento/", views_painel.InvestimentoView.as_view(), name="investimento"),
+    path("studio/<path:caminho>", views_studio.StudioMidiaView.as_view(), name="studio_midia"),
     path("api/studio-estoque/", views_studio.StudioEstoqueView.as_view(), name="studio_estoque"),
     path("estudio/", views_video.EstudioHojeView.as_view(), name="estudio_hoje"),
     path("estudio/trocar/", views_video.EstudioGerarView.as_view(), name="estudio_trocar"),

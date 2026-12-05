@@ -55,3 +55,14 @@ bash /opt/adcrm/deploy/atualizar.sh
    Atenção: a conta só tem um webhook por vez; ao trocar, o Avise Aí deixa de receber as mensagens novas.
 4. No CRM: **WhatsApp** (confere a conexão), **Modelos** (sincronize ou crie os templates e espere a aprovação), **Follow-up > Configurar** (preencha o nome do template de cada tentativa e, se quiser, ligue o envio automático) e **Campanhas**.
 5. Conversas, follow-up e campanhas só enviam pela API depois dos passos acima; antes disso o CRM continua funcionando com o WhatsApp do celular.
+
+## Motor de vídeo na máquina da loja (se o VPS não der conta)
+O CRM fica no VPS e o Studio roda no computador da loja. As duas máquinas se enxergam por uma rede privada (ex.: Tailscale);
+a porta 5000 **não** é aberta na internet.
+- **VPS, `/opt/adcrm/.env`:** `STUDIO_INTERNO=http://IP_PRIVADO_DA_LOJA:5000/studio` (o mesmo `STUDIO_TOKEN` nas duas máquinas).
+- **VPS, Caddy:** em `handle /studio/*`, trocar `127.0.0.1:5000` por `IP_PRIVADO_DA_LOJA:5000`. Depois `systemctl disable --now adcrm-studio`.
+  O `atualizar.sh` reinicia o `adcrm-studio`: rode `systemctl stop adcrm-studio` depois dele, ou retire o serviço da lista.
+- **Loja, `.env`:** `CRM_URL=https://contato.topcarpe.com.br`, `HOST=IP_PRIVADO_DA_LOJA`, `PORTA=5000`. O Studio precisa iniciar junto com o Windows.
+- Com o computador da loja desligado ou sem internet, o CRM (leads, conversas, estoque) continua; só as telas de vídeo avisam que o Studio não responde.
+- Os takes sobem e os vídeos descem pela internet da loja. Os dados do Studio ficam na loja: faça backup (`python studio/dados.py backup`).
+

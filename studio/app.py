@@ -298,9 +298,53 @@ def salvar_projeto(pid):
     return jsonify(ok=True)
 
 
+DIAS_LIXEIRA = 7
+
+
+def remover_carro(pid):
+    """Carro saiu do estoque: TODO o conteúdo dele sai do Studio (takes, fotos, vozes, edições, vídeos, peças e agenda).
+    Vai para dados/lixeira, de onde some de vez depois de 7 dias (take é filmagem original: um engano ainda tem volta)."""
+    pasta = pasta_projeto(pid)
+    destino = DADOS / "lixeira" / f"{int(time.time())}-{pid}"
+    destino.mkdir(parents=True, exist_ok=True)
+    registros = {}
+    with trava:
+        renders = set()
+        for nome, arquivo in (("pecas", SUGESTOES), ("agenda", CALENDARIO)):
+            lista = ler_json(arquivo, [])
+            dele = [x for x in lista if x.get("projeto") == pid]
+            if dele:
+                registros[nome] = dele
+                gravar_json(arquivo, [x for x in lista if x.get("projeto") != pid])
+                for x in dele:
+                    m = re.match(r"/studio/renders/([\w-]+)/", str(x.get("arquivo") or ""))
+                    if m:
+                        renders.add(m.group(1))
+        for f in EDICOES.glob("*.json"):
+            if ler_json(f, {}).get("projeto") == pid:
+                renders.add(f.stem)
+                (destino / "edicoes").mkdir(exist_ok=True)
+                shutil.move(str(f), str(destino / "edicoes" / f.name))
+        for jid in renders:
+            if (RENDERS / jid).is_dir():
+                (destino / "renders").mkdir(exist_ok=True)
+                shutil.move(str(RENDERS / jid), str(destino / "renders" / jid))
+        if pasta.is_dir():
+            shutil.move(str(pasta), str(destino / "projeto"))
+        gravar_json(destino / "registros.json", registros)
+    print(f"[estoque] conteúdo do carro {pid} removido (lixeira por {DIAS_LIXEIRA} dias)")
+
+
+def esvaziar_lixeira():
+    for p in (DADOS / "lixeira").glob("*"):
+        quando = p.name.split("-")[0]
+        if p.is_dir() and quando.isdigit() and time.time() - int(quando) > DIAS_LIXEIRA * 86400:
+            shutil.rmtree(p, ignore_errors=True)
+
+
 @app.delete("/api/projetos/<pid>")
 def apagar_projeto(pid):
-    shutil.rmtree(pasta_projeto(pid), ignore_errors=True)
+    remover_carro(pid)
     return jsonify(ok=True)
 
 
@@ -2019,7 +2063,7 @@ def pacote_carro(pid):
 ANUNCIOS_AB = [
     {"letra": "A", "nome": "Oferta direta",
      "direcao": "CRIATIVO A — OFERTA DIRETA: gancho forte SEM preço (regra da loja); logo depois da apresentação do carro, o preço (e a comparação "
-                "com a FIPE, se for menor) e a condição de pagamento (60x, entrada no cartão em 21x, troca). Ritmo rápido, 3 motivos curtos, CTA com "
+                "com a FIPE, se for menor) e a condição de pagamento (UMA só por vídeo, variando: financiamento em até 60 meses, entrada no cartão em até 21x ou carro/moto na troca). Ritmo rápido, 3 motivos curtos, CTA com "
                 "incentivo para chamar hoje no WhatsApp."},
     {"letra": "B", "nome": "Prova e confiança",
      "direcao": "CRIATIVO B — PROVA E CONFIANÇA: gancho de objeção ('medo de comprar seminovo?'), mostre km real, laudo/vistoria, revisões e detalhes "
@@ -2124,10 +2168,37 @@ def sincronizar_topcrm(veiculos=None, origem="neon"):
     por_id = {str((pj.get("topcrm") or {}).get("id")): pid for pid, pj in projetos.items() if (pj.get("topcrm") or {}).get("id")}
     por_placa = {re.sub(r"[^A-Z0-9]", "", str((pj.get("carro") or {}).get("placa", "")).upper()): pid
                  for pid, pj in projetos.items() if (pj.get("carro") or {}).get("placa")}
-    cont = {"criados": 0, "atualizados": 0, "vendidos": 0, "ligados": 0, "preparacao": 0, "disponiveis": 0}
+    cont = {"criados": 0, "atualizados": 0, "vendidos": 0, "ligados": 0, "preparacao": 0, "disponiveis": 0, "removidos": 0}
+    # trava de segurança: se "saiu" mais da metade de um estoque grande, é falha da fonte, não venda: nada é apagado
+    # placas que continuam à venda: o AutoCerto às vezes recadastra o mesmo carro com outro número, e o registro antigo (vendido) não pode apagar o atual
+    a_venda = {topcrm.carro_de(v)[0]["placa"] for v in veiculos if topcrm.carro_de(v)[2]["status"] != "vendido"} - {""}
+    saindo = [por_id[str(v["id"])] for v in veiculos if str(v["id"]) in por_id and topcrm.carro_de(v)[2]["status"] == "vendido"
+              and topcrm.carro_de(v)[0]["placa"] not in a_venda]
+    na_lista = {str(v["id"]) for v in veiculos}
+    placas_lista = set(por_placa.get(topcrm.carro_de(v)[0]["placa"]) for v in veiculos if topcrm.carro_de(v)[2]["status"] != "vendido")
+    sumidos = [pid for tid, pid in por_id.items() if tid not in na_lista and pid not in placas_lista] if len(veiculos) >= 10 else []
+    saindo += sumidos
+    pode_remover = len(saindo) <= max(5, len(projetos) // 2)
+    esvaziar_lixeira()
+    if pode_remover:
+        for pid in sumidos:
+            remover_carro(pid)
+            projetos.pop(pid, None)
+            cont["removidos"] += 1
+        por_id = {k: v for k, v in por_id.items() if v in projetos}
+        por_placa = {k: v for k, v in por_placa.items() if v in projetos}
     for v in veiculos:
         carro, difs, info = topcrm.carro_de(v)
         pid = por_id.get(str(v["id"])) or por_placa.get(carro["placa"])
+        if info["status"] == "vendido":  # saiu do estoque: não cria nem mantém conteúdo
+            cont["vendidos"] += 1
+            if carro["placa"] in a_venda:  # mesmo carro recadastrado: quem manda é o registro à venda
+                continue
+            if pid and pode_remover and (PROJETOS / pid).is_dir():
+                remover_carro(pid)
+                projetos.pop(pid, None)
+                cont["removidos"] += 1
+            continue
         if not pid:  # já cadastrado à mão aqui? liga pelo modelo + ano + km (um único candidato)
             cands = []
             for qid, pj in projetos.items():
@@ -2161,22 +2232,14 @@ def sincronizar_topcrm(veiculos=None, origem="neon"):
             pj["topcrm"] = {"id": v["id"], "placa": carro["placa"], "status": v.get("status"), "unidade": info["unidade"],
                             "possui_fotos": info["possui_fotos"], "sincronizado": time.time(), "origem": origem}
             est = pj.get("estoque") or {}
-            ja_vendido = est.get("status") == "vendido"
             est["status"] = info["status"]
             est["unidade"] = info["unidade"]
             if info["entrada"]:
                 est["entrada"] = info["entrada"].isoformat()
-            if info["status"] == "vendido":
-                est["vendido_em"] = (info["data_venda"] or date_hoje()).isoformat()
-            else:
-                est.pop("vendido_em", None)
+            est.pop("vendido_em", None)
             pj["estoque"] = est
             gravar_json(PROJETOS / pid / "projeto.json", pj)
-        if info["status"] == "vendido":
-            cont["vendidos"] += 1
-            if not ja_vendido:
-                ao_vender(pid)
-        elif info["status"] == "preparacao":
+        if info["status"] == "preparacao":
             cont["preparacao"] += 1
         else:
             cont["disponiveis"] += 1
@@ -2275,7 +2338,7 @@ def _relogio_topcrm():
                 sincronizar_topcrm()
             except Exception as e:  # noqa: BLE001
                 print("[topcrm] sincronização falhou:", e)
-        time.sleep(900)
+        time.sleep(300)  # carro vendido some do Studio em até 5 minutos
 
 
 # ---------------------------------------------------------------- Portais (controle de postagem por carro, como no TopCRM)
@@ -2712,7 +2775,15 @@ def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, modo="auto", sub=
     ex = list(fv.get("diferenciais") or [])
     nome = cont.nome_carro(carro)
     din = {}
-    if tipo == "dinamica":
+    if tipo == "oferta" and cont.partes_do_roteiro(tipo, sub)[1]:
+        direcao, din_sub = cont.partes_do_roteiro(tipo, sub)
+        try:
+            tks = dados_do_carro(pid, baixar_fotos=False)[2]
+        except Exception:  # noqa: BLE001
+            tks = []
+        din = cont.dinamica(carro, marca, din_sub, tks)
+        sub = f"{direcao}+{din['sub']}"
+    elif tipo == "dinamica":
         subs = list(cont.DINAMICAS)
         try:
             tks = dados_do_carro(pid, baixar_fotos=False)[2]
@@ -2720,10 +2791,12 @@ def nova_peca(pid, tipo, data, hora="", motivo="", ficha=None, modo="auto", sub=
             tks = []
         din = cont.dinamica(carro, marca, sub if sub in cont.DINAMICAS else subs[(dt_ordinal() + len(pid)) % len(subs)], tks)
         sub = din["sub"]
-    return {"id": uid("s"), "data": data, "hora": hora, "formato": "reels" if tipo == "reels" else "story", "tipo": tipo, "projeto": pid, "carro": nome,
+    sid = uid("s")
+    ritmo_k, _ritmo, variante = ritmo_da_peca(tipo, pid, sub, sid)   # decidido já aqui: legenda e vídeo falam da mesma facilidade
+    return {"id": sid, "ritmo": ritmo_k, "variante": variante, "data": data, "hora": hora, "formato": "reels" if tipo == "reels" else "story", "tipo": tipo, "projeto": pid, "carro": nome,
             "crm_id": (pj.get("topcrm") or {}).get("id"), "modo": modo, "sub": sub, "sticker": din.get("sticker"), "pergunta": din.get("pergunta"),
-            "titulo": f"{cont.TITULO_TIPO[tipo]}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": motivo,
-            "legenda": cont.legenda(tipo, carro, marca, ex, sub), "status": status, "criado": time.time(), "thumb": ficha["thumb"], **extra}
+            "titulo": f"{cont.titulo_da_peca(tipo, sub)}: {nome}", "descricao": TIPOS_SUGESTAO[tipo], "motivo": motivo,
+            "legenda": cont.legenda(tipo, carro, marca, ex, sub, variante), "status": status, "criado": time.time(), "thumb": ficha["thumb"], **extra}
 
 
 def dt_ordinal():
@@ -2845,10 +2918,16 @@ def planejar_semana_auto(inicio=None, refazer=False):
             if n["data"] < hoje.isoformat():
                 continue
             c = por_pid[n["projeto"]]
+            sub_semana = ""
+            melhor = playbook.melhor_direcao(lst)
+            if n["tipo"] == "oferta" and melhor and len(criadas) % 3 != 2:  # prioriza o que mais rende; 1 em cada 3 testa o completo
+                carro_, _f, _t, extras_ = dados_do_carro(n["projeto"], baixar_fotos=False)
+                if melhor in [d["chave"] for d in cont.direcoes_do_carro(carro_, marca, extras_)]:
+                    sub_semana = melhor
             motivo = f"{c['dias']} dias no pátio" if c["dias"] >= 15 else "Carro novo no pátio"
             if n["tipo"] == "reels":
                 motivo += "; roteiro de gravação pronto" + ("; já tem takes" if c["takes"] else "")
-            criadas.append(nova_peca(n["projeto"], n["tipo"], n["data"], n["hora"], motivo, ficha=c["ficha"], modo="auto"))
+            criadas.append(nova_peca(n["projeto"], n["tipo"], n["data"], n["hora"], motivo, ficha=c["ficha"], modo="auto", sub=sub_semana))
         gravar_json(SUGESTOES, lst + criadas)
     return criadas
 
@@ -2934,6 +3013,49 @@ def avancar_pecas(pid=None):
             alterar_sugestao(s["id"], status="takes_prontos")   # os takes chegaram: agora é a sua revisão e aprovação
 
 
+def textos_da_peca(s, carro=None, marca=None, outra=False):
+    """Abertura e chamada desta peça: escritas UMA vez (pela IA) e guardadas, para o vídeo sair exatamente como foi aprovado."""
+    atual = s.get("textos")
+    if atual is not None and not outra:
+        return atual
+    if s["tipo"] == "reels" or os.environ.get("ABORDAGEM_IA", "1") == "0":
+        return atual or {}
+    carro = carro if carro is not None else dados_do_carro(s["projeto"], baixar_fotos=False)[0]
+    direcao = cont.DIRECOES[cont.partes_do_roteiro(s["tipo"], s.get("sub", ""))[0]][0] if s["tipo"] in ("oferta", "dinamica") else ""
+    nova = abordagem.gerar(carro, s["tipo"], marca or ler_json(MARCA, {}), direcao=direcao, ideia=s.get("ideia", ""))
+    textos = {"gancho": nova["gancho"], "chamada": nova.get("chamada", ""), "angulo": nova.get("angulo", ""), "ia": True} if nova else (atual or {})
+    alterar_sugestao(s["id"], textos=textos)
+    s["textos"] = textos
+    return textos
+
+
+def roteiro_da_peca(s, carro, takes, extras, marca=None):
+    """(chave_do_ritmo, ritmo, cenas) como o vídeo vai sair."""
+    marca = marca or ler_json(MARCA, {})
+    k, r, variante = ritmo_da_peca(s["tipo"], s["projeto"], s.get("sub", ""), s["id"])
+    t = textos_da_peca(s, carro, marca)
+    cenas = cont.construir_cenas(s["tipo"], carro, marca, [], takes, extras, s.get("sub", ""), variante, abertura=t.get("gancho") or None, chamada=t.get("chamada") or None)
+    return k, r, (cenas if s["tipo"] == "reels" else fala_tela.aplicar_todas(cenas))
+
+
+@app.post("/api/sugestoes/<sid>/textos")
+def textos_da_sugestao(sid):
+    """Antes de aprovar: salvar a abertura/chamada que você escreveu, ou pedir outra para a IA."""
+    s = _peca(sid)
+    d = request.get_json(silent=True) or {}
+    if d.get("outra"):
+        antes = (s.get("textos") or {}).get("gancho")
+        novos = textos_da_peca(s, outra=True)
+        if not novos.get("gancho") or novos.get("gancho") == antes:
+            return erro("A IA não respondeu agora (cota ou instabilidade). O texto atual foi mantido; você também pode escrever o seu.")
+    else:
+        limpa = lambda k: " ".join(str(d.get(k) or "").split())[:160]  # noqa: E731
+        antes = s.get("textos") or {}
+        textos = {"gancho": limpa("abertura"), "chamada": limpa("chamada"), "ia": False}
+        alterar_sugestao(sid, textos=textos)
+    return jsonify(_peca(sid))
+
+
 @app.get("/api/sugestoes/<sid>/previa")
 def previa_sugestao(sid):
     """Prévia para revisar antes de aprovar: as cenas (miniatura do take, texto na tela, fala da narração e tempo), o adesivo e a legenda."""
@@ -2942,9 +3064,8 @@ def previa_sugestao(sid):
     carro, _fotos, takes, extras = dados_do_carro(s["projeto"])
     if not takes:
         return erro("Este carro ainda não tem takes prontos.")
-    _k, _r, variante = ritmo_da_peca(s["tipo"], s["projeto"], s.get("sub", ""), sid)
     try:
-        cenas = cont.construir_cenas(s["tipo"], carro, marca, [], takes, extras, s.get("sub", ""), variante)
+        _k, _r, cenas = roteiro_da_peca(s, carro, takes, extras, marca)
     except ValueError as e:
         return erro(str(e))
     thumbs = {str(x["arquivo"]): f"/studio/media/{s['projeto']}/{x['thumb']}" for x in takes if x.get("thumb")}
@@ -2954,7 +3075,7 @@ def previa_sugestao(sid):
               "thumb": thumbs.get(str(c.get("arquivo")), ""), "fala": (c.get("fala") if "fala" in c else ed.fala_da_cena(c, carro, marca, i, len(cenas))) if narrado else ""}
              for i, c in enumerate(cenas)]
     avaliacao = avaliador.avaliar(saida, s["tipo"]) if narrado else None
-    return jsonify(cenas=saida, total=round(sum(x["dur"] for x in saida), 1), narrado=narrado, avaliacao=avaliacao, ritmo=_k, ritmo_nome=_r["nome"], sticker=s.get("sticker"), pergunta=s.get("pergunta"), legenda=s.get("legenda", ""))
+    return jsonify(cenas=saida, total=round(sum(x["dur"] for x in saida), 1), narrado=narrado, avaliacao=avaliacao, ritmo=_k, ritmo_nome=_r["nome"], textos=textos_da_peca(s), abertura=next((x["fala"] for x, c in zip(saida, cenas) if not c.get("pergunta")), ""), chamada=saida[-1]["fala"] if saida else "", sticker=s.get("sticker"), pergunta=s.get("pergunta"), legenda=s.get("legenda", ""))
 
 
 @app.post("/api/sugestoes/<sid>/aprovar")
@@ -2977,8 +3098,7 @@ def aprovar_sugestao(sid):
         return erro("Os Stories usam os takes do carro. Grave e envie os takes antes (o roteiro de gravação está na aba Roteiros).")
     try:  # trava de qualidade: o roteiro precisa passar nos itens críticos (preço fora da abertura, WhatsApp no fim, sem promessa de crédito, sem cena muda)
         carro, _f, takes, extras = dados_do_carro(s["projeto"], baixar_fotos=False)
-        _k, _r, variante = ritmo_da_peca(s["tipo"], s["projeto"], s.get("sub", ""), sid)
-        cenas = cont.construir_cenas(s["tipo"], carro, ler_json(MARCA, {}), [], takes, extras, s.get("sub", ""), variante)
+        cenas = roteiro_da_peca(s, carro, takes, extras)[2]
         av = avaliador.avaliar(cenas, s["tipo"])
         if av["bloqueia"]:
             falhas = "; ".join(x["msg"] for x in av["checks"] if x["critico"] and not x["ok"])
@@ -3180,6 +3300,23 @@ def catalogo_stories():
     return jsonify([{"tipo": t, "sub": s, "icone": i, "nome": n, "desc": d, "adesivo": a} for t, s, i, n, d, a in cont.CATALOGO_STORIES])
 
 
+@app.get("/api/projetos/<pid>/direcoes")
+def direcoes_do_carro(pid):
+    """O que a tela Criar story oferece para ESTE carro: direcionamentos que a ficha sustenta e as dinâmicas possíveis."""
+    pasta_projeto(pid)
+    carro, _fotos, takes, extras = dados_do_carro(pid, baixar_fotos=False)
+    marca = ler_json(MARCA, {})
+    dinamicas = [{"chave": s, "nome": n, "desc": d, "adesivo": a} for t, s, _i, n, d, a in cont.CATALOGO_STORIES
+                 if t == "dinamica" and cont.dinamica(carro, marca, s, takes)["sub"] == s]
+    pecas = ler_json(SUGESTOES, [])
+    medidas, melhor = playbook.por_direcao(pecas), playbook.melhor_direcao(pecas)
+    direcoes = cont.direcoes_do_carro(carro, marca, extras)
+    for d in direcoes:
+        d.update(resultado=medidas.get(d["chave"]), mais_rende=d["chave"] == melhor)
+    direcoes.sort(key=lambda d: not d["mais_rende"])   # o que mais rende vem primeiro (e já marcado)
+    return jsonify(direcoes=direcoes, dinamicas=dinamicas, medidas=sum(x["pecas"] for x in medidas.values()))
+
+
 @app.post("/api/projetos/<pid>/peca")
 def criar_peca_do_carro(pid):
     """Conteúdo para hoje a partir de um carro (tela Carros e takes). tipo: reels (roteiro), dinamica, oferta, curiosidade, vitrine, detalhes, movimento.
@@ -3198,7 +3335,8 @@ def criar_peca_do_carro(pid):
     if tipo != "reels" and n < 1:
         return erro("Stories e dinâmicas usam os takes do carro. Gere o roteiro do Reels, grave e envie os takes primeiro.")
     reels = tipo == "reels"
-    s = nova_peca(pid, tipo, _dt.date.today().isoformat(), "", "Pedido por você em Carros e takes", ficha=ficha, modo=modo, sub=d.get("sub", ""),
+    ideia = " ".join(str(d.get("ideia") or "").split())[:160]
+    s = nova_peca(pid, tipo, _dt.date.today().isoformat(), "", "Pedido por você em Carros e takes", ficha=ficha, modo=modo, sub=d.get("sub", ""), ideia=ideia,
                   status="roteiro" if reels else "sugerido", roteiro_em=time.time() if reels else None)
     with trava:
         gravar_json(SUGESTOES, ler_json(SUGESTOES, []) + [s])
@@ -3460,6 +3598,11 @@ import avaliador
 import visao
 import qualidade
 import voz
+import abordagem
+import batida
+import capa
+import casamento
+import fala_tela
 import playbook  # noqa: E402
 
 BIB = bib.Biblioteca(DADOS / "biblioteca")
@@ -3618,12 +3761,22 @@ def nova_edicao(pid, tipo, sub="", peca=None):
     carro, _fotos, takes, extras = dados_do_carro(pid)
     marca = ler_json(MARCA, {})
     ritmo_k, ritmo, variante = ritmo_da_peca(tipo, pid, sub, peca)
-    cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub, variante)
+    s_peca = next((x for x in ler_json(SUGESTOES, []) if x["id"] == peca), None) if peca else None
+    if s_peca:  # a peça já tem (ou ganha agora) o texto que você viu na prévia
+        nova = textos_da_peca(s_peca, carro, marca) or None
+    else:
+        direcao = cont.DIRECOES[cont.partes_do_roteiro(tipo, sub)[0]][0] if tipo in ("oferta", "dinamica") else ""
+        nova = abordagem.gerar(carro, tipo, marca, direcao=direcao) if os.environ.get("ABORDAGEM_IA", "1") != "0" else None  # Gemini: ângulo e abertura diferentes a cada vídeo
+    cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub, variante, abertura=(nova or {}).get("gancho") or None, chamada=(nova or {}).get("chamada") or None)
     musica, _, _ = usar_audio(tipo)
+    if ritmo["voz"] in ("vinheta", "animado"):  # vinheta de venda pede batida animada
+        agitadas = [i for i in BIB.itens() if i.get("tipo") == "musica" and i.get("categoria") == "energia"]
+        if agitadas:
+            musica = random.choice(agitadas)
     e = {"id": uid("ed"), "projeto": pid, "tipo": tipo, "peca": peca, "criado": time.time(), "status": "rascunho", "etapa": "",
-         "titulo": f"{cont.TITULO_TIPO.get(tipo, tipo)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
-         "voz": {"ligada": tipo != "reels", "estilo": ritmo["voz"], "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.4, "duck": True} if musica else None,
-         "efeitos_auto": True, "ritmo": ritmo_k, "variante": variante}
+         "titulo": f"{cont.titulo_da_peca(tipo, sub)}: {cont.nome_carro(carro)}", "cenas": ed.para_cenas_editaveis(cenas, pasta, carro, marca),
+         "voz": {"ligada": tipo != "reels", "estilo": ritmo["voz"], "arquivos": {}}, "musica": {"id": musica["id"], "volume": 0.5, "duck": True} if musica else None,
+         "efeitos_auto": True, "ritmo": ritmo_k, "variante": variante, "abordagem": nova}
     gravar_edicao(e)
     return e
 
@@ -3649,11 +3802,20 @@ def listar_edicoes():
     return jsonify([{k: x.get(k) for k in ("id", "projeto", "tipo", "titulo", "status", "peca", "atualizado")} for x in itens if x and (not pid or x.get("projeto") == pid)])
 
 
+def com_tela(e):
+    """Cópia da edição com o que vai aparecer em cada cena (`na_tela`) e os avisos de itens fora da ficha. Nada disso é gravado."""
+    carro, _fotos, _takes, extras = dados_do_carro(e["projeto"])
+    bons, basicos = cont.itens_por_valor(carro, extras)
+    ficha = " ".join([x["nome"] for x in bons] + basicos + cont.difs(carro) + [str(x) for x in extras] + [str(carro.get("versao") or ""), str(carro.get("cambio") or "")])
+    efetivas = fala_tela.aplicar_todas(e["cenas"])
+    return {**e, "cenas": [{**c, "na_tela": fala_tela.na_tela(x), "avisos": fala_tela.avisos(c, ficha)} for c, x in zip(e["cenas"], efetivas)]}
+
+
 @app.get("/api/edicoes/<eid>")
 def obter_edicao(eid):
     e = ler_edicao(eid)
     takes, fotos = midias_da_edicao(e["projeto"])
-    return jsonify({**e, "disponiveis": {"takes": takes, "fotos": fotos}, "vozes": {k: v["nome"] for k, v in locucao.VOZES.items()},
+    return jsonify({**com_tela(e), "disponiveis": {"takes": takes, "fotos": fotos}, "vozes": {k: v["nome"] for k, v in locucao.VOZES.items()},
                     "carro": ler_json(pasta_projeto(e["projeto"]) / "projeto.json", {}).get("carro") or {}})
 
 
@@ -3671,7 +3833,8 @@ def salvar_edicao(eid):
                 return erro(f"A cena {i + 1} aponta para um arquivo que não existe.")
             cenas.append({"id": str(c.get("id") or uid("c")), "tipo": "take" if c.get("tipo") == "take" else "foto", "arquivo": rel, "ini": max(0.0, float(c.get("ini") or 0)),
                           "dur": min(max(float(c.get("dur") or 3), 0.8), 20.0), "titulo": str(c.get("titulo") or "")[:80], "destaque": str(c.get("destaque") or "")[:80],
-                          "detalhe": str(c.get("detalhe") or "")[:140], "fala": str(c.get("fala") or "")[:300], "efeito": str(c.get("efeito") or "")})
+                          "detalhe": str(c.get("detalhe") or "")[:140], "fala": str(c.get("fala") or "")[:300], "efeito": str(c.get("efeito") or ""),
+                          **{k: True for k in ("tela_manual", "take_fixo", "pergunta") if c.get(k)}})
         if not cenas:
             return erro("O vídeo precisa de ao menos uma cena.")
         e["cenas"] = cenas
@@ -3685,7 +3848,7 @@ def salvar_edicao(eid):
         v = d["voz"]
         e["voz"] = {**e["voz"], "ligada": bool(v.get("ligada")), "estilo": v.get("estilo") if v.get("estilo") in locucao.VOZES else e["voz"]["estilo"]}
     gravar_edicao(e)
-    return jsonify(e)
+    return jsonify(com_tela(e))
 
 
 @app.delete("/api/edicoes/<eid>")
@@ -3733,10 +3896,18 @@ def narrar_edicao_job(eid, ids):
             c = cenas[0]  # uma fala por chamada
             k = falantes.index(c)
             ajuste = round((ritmo["tempo"] - 1.10) * 50) + (0, 2, -2)[k % 3]  # cada ritmo fala numa velocidade; pequena variação entre as falas
-            res = voz.falar(c["fala"], estilo, pap, ajuste, locucao.direcao(estilo, pap)[0])
+            res = voz.falar(fala_tela.acentuar(c["fala"]), estilo, pap, ajuste, locucao.direcao(estilo, pap)[0])
             guardar(c, res["wav"], res["palavras"], res["motor"], tratado=True)
         except Exception as ex:  # noqa: BLE001
             estado["erro"] = estado["erro"] or str(ex)[-200:]
+    # voz de vinheta com interpretação (escolha da loja): o roteiro inteiro numa chamada; se não der, o vídeo todo sai na voz padrão (nunca misturado)
+    if estilo in ("vinheta", "animado") and os.environ.get("VOZ_VINHETA", "gemini") == "gemini" and not ids and len(alvo) > 1:
+        try:
+            for c, res in zip(alvo, voz.falar_roteiro([fala_tela.acentuar(c["fala"]) for c in alvo])):
+                guardar(c, res["wav"], res["palavras"], res["motor"], tratado=True)
+            grupos = {}
+        except voz.ErroVoz as ex:
+            print("[voz] vinheta Gemini não usada, seguindo com a voz padrão:", ex)
     with ThreadPoolExecutor(1) as pool:  # uma fala por vez, todas no mesmo modelo de voz (voz consistente e sem estourar o limite por minuto)
         list(pool.map(grupo, grupos.items()))
     with trava:
@@ -3771,17 +3942,32 @@ def renderizar_edicao(eid):
         gravar_edicao(e)
         pid, pasta, marca = e["projeto"], pasta_projeto(e["projeto"]), ler_json(MARCA, {})
         vozes = {cid: v["dur"] for cid, v in (e["voz"]["arquivos"] if e["voz"]["ligada"] else {}).items() if any(c["id"] == cid and c.get("fala", "").strip() for c in e["cenas"])}
-        cenas = ed.ajustar_duracoes(e["cenas"], vozes)
+        cenas = ed.ajustar_duracoes(e["cenas"] if e.get("tipo") == "reels" else fala_tela.aplicar_todas(e["cenas"]), vozes)
         for c in cenas:  # tempo de cada palavra falada (a voz entra 0,1 s depois do início da cena): vira a legenda animada
             arq = (e["voz"]["arquivos"].get(c["id"]) if e["voz"]["ligada"] else None) or {}
             if arq.get("palavras") and c.get("fala", "").strip():
                 c["palavras"] = [[w, round(x + 0.1, 3), round(y + 0.1, 3)] for w, x, y in arq["palavras"]]
-        if e.get("tipo") != "reels":  # Story: a imagem corta no ritmo do vídeo (nada de plano parado durante a fala toda)
+        if e.get("tipo") != "reels" and os.environ.get("ESTILO_EDICAO", "editorial") != "classico":
+            # a imagem acompanha a fala: falou em tela, mostra a multimídia; em sensor ou câmera de ré, a traseira (casamento.py)
+            takes_a = [{"arquivo": t["arquivo"], "dur": t.get("dur"), "analise": {}} for t in midias_da_edicao(pid)[0]]
+            brutos = {t.get("proxy"): t for t in midias(pid)["takes"]}
+            for t in takes_a:
+                t["analise"] = (brutos.get(t["arquivo"]) or {}).get("analise") or {}
+            cenas = casamento.montar(cenas, takes_a)
+            m_ = e.get("musica")
+            if m_ and BIB.caminho(m_["id"]):  # as trocas de imagem caem na batida da trilha
+                try:
+                    cenas = batida.encaixar(cenas, batida.grade(BIB.caminho(m_["id"])))
+                except Exception as ex_:  # noqa: BLE001  (é um acabamento: se falhar, os cortes seguem só a fala)
+                    print("[batida] sem ajuste:", str(ex_)[:160])
+        elif e.get("tipo") != "reels":
             pool = [{"arquivo": t["arquivo"], "dur": t.get("dur"), "inicios": visao.melhores_inicios(pasta / t["arquivo"], 1.6, 4)} for t in midias_da_edicao(pid)[0]]
             melhor = {p_["arquivo"]: p_["inicios"] for p_ in pool if p_["inicios"]}
             cenas = [{**c, "ini": melhor[c["arquivo"]][0]} if c.get("tipo") == "take" and not float(c.get("ini") or 0) and c.get("arquivo") in melhor else c for c in cenas]
-            cenas = ed.dinamizar(cenas, pool, cont.RITMOS.get(e.get("ritmo"), cont.RITMOS["vinheta"])["corte"])
-        reais = [{**c, "arquivo": pasta / c["arquivo"]} for c in cenas]
+            cenas = ed.dinamizar(cenas, pool, (2.2, 3.4) if os.environ.get("ESTILO_EDICAO", "editorial") != "classico" else cont.RITMOS.get(e.get("ritmo"), cont.RITMOS["vinheta"])["corte"])
+        cb = ler_json(pasta / "projeto.json", {}).get("carro") or {}  # dados do carro para a cartela de título e a assinatura final
+        ficha = {k: (str(cont.bonito(cb.get(k))) if cb.get(k) and k != "ano" else str(cb.get(k) or "")) for k in ("marca", "modelo", "versao", "cambio", "ano")}
+        reais = [{**c, "arquivo": pasta / c["arquivo"], "carro": ficha} for c in cenas]
         inicios_s, total = ed.inicios(cenas)
         saida = RENDERS / e["id"]
         saida.mkdir(parents=True, exist_ok=True)
@@ -3800,13 +3986,20 @@ def renderizar_edicao(eid):
         checagem = qualidade.checar_video(saida / "video.mp4", total, narrado=bool(narr))  # portão de qualidade do vídeo pronto
         produtor.rodar(["-ss", "1", "-i", str(saida / "video.mp4"), "-frames:v", "1", "-vf", "scale=360:-2", str(saida / "video.jpg")])
         lembrar_audio(rec, musica_item if not m else next((i for i in BIB.itens() if i["id"] == m["id"]), None))
+        capa_url = ""
+        try:
+            abre = next(c for c in reais if c.get("tipo") == "take")
+            capa.gerar(abre["arquivo"], float(abre.get("ini") or 0) + 0.6, ficha, marca, logo_da_marca(), saida / "capa.jpg")
+            capa_url = f"/studio/previa/{e['id']}/capa.jpg"
+        except Exception as ex_:  # noqa: BLE001  (sem capa o vídeo continua valendo)
+            print("[capa] não gerada:", str(ex_)[:160])
         e = ler_edicao(eid)
         e.update(status="pronto", etapa="", saida={"arquivo": f"/studio/renders/{e['id']}/video.mp4", "video": f"/studio/previa/{e['id']}/video.mp4", "previa": f"/studio/previa/{e['id']}/video.jpg",
-                                                     "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq), "checagem": checagem})
+                                                     "capa": capa_url, "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq), "checagem": checagem})
         gravar_edicao(e)
         if e.get("peca"):
             try:
-                alterar_sugestao(e["peca"], checagem=checagem)
+                alterar_sugestao(e["peca"], checagem=checagem, capa=capa_url)
                 anexar_video(e["peca"], e["saida"]["arquivo"])
                 mi = musica_item if not m else next((i for i in BIB.itens() if i["id"] == m["id"]), None)
                 if mi and mi.get("credito"):

@@ -460,4 +460,10 @@ class SincronizarEstoqueView(LoginRequiredMixin, View):
             autocerto.aquecer_capas()
         except autocerto.ErroEstoque as e:
             return redirect(f"/carros/?erro={e}")
+        if r["retirados"] or r["novos"]:  # o Studio se atualiza na hora (carro que saiu leva o conteúdo junto)
+            from . import studio_cliente
+            try:
+                studio_cliente.chamar("post", "/api/topcrm/sincronizar", timeout=20)
+            except studio_cliente.StudioIndisponivel:
+                pass  # ele também confere sozinho a cada 5 minutos
         return redirect(f"/carros/?msg=Estoque atualizado: {r['total']} carros ({r['novos']} novos, {r['retirados']} retirados)")

@@ -1,32 +1,43 @@
-{% comment %}Studio do carro (HTMX): takes + fila, criar conteúdo e peças. Espera v, takes, stories, ocupado, erro.{% endcomment %}
+{% comment %}Parte viva da página do carro (HTMX): vídeos prontos e takes (aba Vídeos), criação e peças (aba Conteúdos). Espera v, takes, videos, andamento, ocupado, erro.{% endcomment %}
 <div id="vcarro" {% if ocupado %}hx-get="{% url 'captacao:carro_videos' v.pk %}" hx-trigger="every 4s" hx-swap="outerHTML"{% endif %}>
-  {% if erro %}<p class="err" style="margin:0 0 10px">⚠ {{ erro }}</p>{% endif %}
+  {% if erro %}<div class="box err cp-bloco">⚠ {{ erro }}</div>{% endif %}
   {% if pid %}
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-    <form hx-post="{% url 'captacao:carro_videos_acao' v.pk 'enviar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-encoding="multipart/form-data" hx-indicator="#vsp">{% csrf_token %}
-      <label class="btn sm" style="cursor:pointer">Enviar takes<input type="file" name="arquivos" accept="video/*" multiple hidden onchange="this.form.requestSubmit()"></label></form>
-    <a class="btn sm sec" href="{% url 'captacao:estudio_editor' %}?carro={{ v.pk }}">Abrir no editor</a>
-    <span id="vsp" class="htmx-indicator" style="color:var(--mu);align-self:center">enviando…</span>
+  <div data-painel="videos">
+    {% if ocupado %}<p class="cp-aviso">⏳ Processando em segundo plano (um vídeo por vez). Esta tela se atualiza sozinha.</p>{% endif %}
+    <section class="box cp-bloco">
+      <div class="cp-cab"><h2>Vídeos prontos ({{ videos|length }})</h2></div>
+      {% if videos %}<div class="sv-grid cp-grade">{% for s in videos %}{% include "captacao/_peca_card.html" %}{% endfor %}</div>
+      {% else %}<p class="cp-vazio">Nenhum vídeo pronto ainda. Envie os takes e crie um conteúdo na aba <a href="#conteudos">Conteúdos</a>.</p>{% endif %}
+    </section>
+    <section class="box cp-bloco">
+      <div class="cp-cab"><h2>Takes ({{ takes|length }})</h2>
+        <a class="btn sm sec" href="{% url 'captacao:estudio_editor' %}?carro={{ v.pk }}">Abrir no editor</a></div>
+      {% if takes %}
+      <div class="sv-takes">{% for t in takes %}
+        <figure class="cp-take">
+          {% if t.thumb_url %}<img src="{{ t.thumb_url }}" alt="Take {{ forloop.counter }}" loading="lazy">{% else %}<div class="sv-take-sem">⏳</div>{% endif %}
+          <button type="button" class="cp-apagar" title="Apagar este take" aria-label="Apagar este take" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'apagar-take' %}" hx-vals='{"take":"{{ t.id }}"}' hx-target="#vcarro" hx-swap="outerHTML" hx-confirm="Apagar este take?">✕</button>
+          <figcaption>{{ t.dur|default:0|floatformat:1 }}s {% if t.ocupado %}· ⏳ {{ t.etapa|default:t.status }}{% elif t.status == 'erro' %}· <b style="color:var(--danger)">erro</b>{% elif t.analisado %}· ✓{% endif %}</figcaption>
+        </figure>
+      {% endfor %}</div>
+      {% if mb %}<div class="cp-disco"><small>Os takes ocupam {{ mb }} MB no servidor.{% if not pode_liberar %} Quando houver vídeo final pronto, você poderá apagá-los para liberar espaço.{% endif %}</small>
+        {% if pode_liberar %}<button class="btn sm red" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'liberar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-confirm="Apagar TODOS os takes deste carro? O vídeo final, as fotos e o roteiro ficam. Não dá para desfazer.">Vídeo final pronto: apagar os takes</button>{% endif %}</div>{% endif %}
+      {% else %}<p class="cp-vazio">Nenhum take ainda. Siga o <a href="#roteiro">roteiro</a>, grave os planos e envie os vídeos (vários de uma vez): o Studio estabiliza, corrige a cor e analisa em segundo plano.</p>{% endif %}
+    </section>
   </div>
-  {% if ocupado %}<p style="color:var(--mu);margin:0 0 10px">⏳ Processando em segundo plano (um vídeo por vez).</p>{% endif %}
-  <h3 style="margin:6px 0 8px;font-size:13.5px">Takes ({{ takes|length }})</h3>
-  {% if takes %}
-  <div class="sv-takes">{% for t in takes %}
-    <div class="sv-take">{% if t.thumb_url %}<img src="{{ t.thumb_url }}" alt="" loading="lazy">{% else %}<div class="sv-take-sem">⏳</div>{% endif %}
-      <small>{{ t.dur|default:0|floatformat:1 }}s {% if t.ocupado %}· ⏳ {{ t.etapa|default:t.status }}{% elif t.status == 'erro' %}· <b style="color:var(--danger)">erro</b>{% elif t.analisado %}· ✓{% endif %}</small>
-      <button class="link" style="padding:0;font-size:11.5px" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'apagar-take' %}" hx-vals='{"take":"{{ t.id }}"}' hx-target="#vcarro" hx-swap="outerHTML" hx-confirm="Apagar este take?">apagar</button></div>
-  {% endfor %}</div>
-  {% if mb %}<p style="margin:10px 0 0;color:var(--mu)">Os takes ocupam {{ mb }} MB no servidor.
-    {% if pode_liberar %}<button class="btn sm red" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'liberar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-confirm="Apagar TODOS os takes deste carro? O vídeo final, as fotos e o roteiro ficam. Não dá para desfazer.">Vídeo final pronto: apagar os takes</button>{% else %}Quando houver vídeo final pronto, você poderá apagá-los para liberar espaço.{% endif %}</p>{% endif %}
-  {% else %}<p style="color:var(--mu);margin:0">Nenhum take ainda. Imprima o roteiro, grave os planos e envie os vídeos (vários de uma vez): o Studio estabiliza, corrige a cor e analisa em segundo plano.</p>{% endif %}
 
-  <h3 style="margin:20px 0 8px;font-size:13.5px">Criar conteúdo com este carro</h3>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="btn sm" hx-get="{% url 'captacao:estudio_novo' v.pk 'reels' %}" hx-target="#dlg-box">🎬 Roteiro p/ Reels</button>
-    <button class="btn sm sec" {% if takes %}hx-get="{% url 'captacao:estudio_novo' v.pk 'story' %}" hx-target="#dlg-box"{% else %}disabled title="Envie takes primeiro"{% endif %}>📱 Criar story (dinâmicas, ficha, motivos…)</button>
-    <a class="btn sm sec" href="{% url 'captacao:estudio_esteira' %}">Ver a esteira</a>
+  <div data-painel="conteudos">
+    <div class="cp-criar">
+      <button type="button" class="cp-op" hx-get="{% url 'captacao:estudio_novo' v.pk 'reels' %}" hx-target="#dlg-box"><i>🎬</i><b>Roteiro p/ Reels</b><span>Copy com abertura, planos e falas para gravar.</span></button>
+      <button type="button" class="cp-op" {% if takes %}hx-get="{% url 'captacao:estudio_novo' v.pk 'story' %}" hx-target="#dlg-box"{% else %}disabled title="Envie takes primeiro"{% endif %}><i>📱</i><b>Criar Story</b><span>{% if takes %}Oferta, ficha, dinâmicas e motivos, com narração.{% else %}Envie os takes primeiro.{% endif %}</span></button>
+      <a class="cp-op" href="{% url 'captacao:estudio_esteira' %}"><i>🗂</i><b>Ver a esteira</b><span>Tudo que está em produção, de todos os carros.</span></a>
+    </div>
+    <section class="box cp-bloco">
+      <div class="cp-cab"><h2>Em andamento ({{ andamento|length }})</h2></div>
+      {% if andamento %}<div class="sv-grid cp-grade">{% for s in andamento %}{% include "captacao/_peca_card.html" %}{% endfor %}</div>
+      {% else %}<p class="cp-vazio">Nada em produção. Escolha acima o que criar.</p>{% endif %}
+    </section>
   </div>
-  {% if stories %}<h3 style="margin:18px 0 8px;font-size:13.5px">Peças deste carro</h3>
-  <div class="sv-grid">{% for s in stories %}{% include "captacao/_peca_card.html" %}{% endfor %}</div>{% endif %}
   {% endif %}
 </div>
+{% if oob %}{% include "captacao/_carro_resumo.html" %}{% include "captacao/_carro_resumo_conteudos.html" %}{% endif %}

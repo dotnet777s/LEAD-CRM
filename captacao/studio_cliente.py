@@ -36,6 +36,8 @@ def origem_publica():
     u = settings.STUDIO_URL or "/studio/"
     if u.startswith("http"):
         partes = u.split("/", 3)
+        if partes[2].split(":")[0] in ("127.0.0.1", "localhost"):
+            return ""  # Studio só neste computador: o próprio CRM entrega os vídeos (funciona também no telefone)
         return f"{partes[0]}//{partes[2]}"
     return ""
 
@@ -43,7 +45,7 @@ def origem_publica():
 def com_urls(story):
     """Acrescenta os endereços completos de vídeo/capa de um Story (para <video> e <img>)."""
     o = origem_publica()
-    for k in ("video", "previa", "arquivo", "thumb"):
+    for k in ("video", "previa", "arquivo", "thumb", "capa"):
         v = story.get(k)
         story[k + "_url"] = (o + v) if v and v.startswith("/") else (v or "")
     return story

@@ -7,14 +7,18 @@ import hashlib
 import hmac
 import time
 from datetime import timedelta
+from urllib.parse import quote
 
+import requests
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.views import View
 
 from catalogo.models import FotoVeiculo, Veiculo
+
+from . import studio_cliente as st
 
 VALIDADE_LOGIN = 12 * 3600
 
@@ -40,6 +44,21 @@ def veiculo_para_studio(v, fotos):
     }
 
 
+ESTOQUE_VELHO = timedelta(minutes=15)
+
+
+def atualizar_estoque_se_velho():
+    """Sem o serviço que lê o AutoCerto sozinho (computador local), o estoque parava no tempo e carro vendido continuava na tela."""
+    ultima = Veiculo.objects.order_by("-sincronizado_em").values_list("sincronizado_em", flat=True).first()
+    if not ultima or timezone.now() - ultima < ESTOQUE_VELHO:
+        return
+    from catalogo import autocerto
+    try:
+        autocerto.sincronizar()
+    except autocerto.ErroEstoque as e:  # XML fora do ar ou estranho: segue com o que tem
+        print("[estoque] não atualizei pelo AutoCerto:", e)
+
+
 class StudioEstoqueView(View):
     """Estoque para o Studio. Protegido pelo STUDIO_TOKEN (cabeçalho X-Studio-Token)."""
 
@@ -47,6 +66,7 @@ class StudioEstoqueView(View):
         token = request.headers.get("X-Studio-Token", "")
         if not settings.STUDIO_TOKEN or not hmac.compare_digest(token, settings.STUDIO_TOKEN):
             return JsonResponse({"erro": "não autorizado"}, status=403)
+        atualizar_estoque_se_velho()
         corte = timezone.now() - timedelta(days=90)
         veiculos = [v for v in Veiculo.objects.all()
                     if v.status == Veiculo.DISPONIVEL or (v.sincronizado_em and v.sincronizado_em >= corte)]
@@ -69,3 +89,30 @@ class IrParaStudioView(LoginRequiredMixin, View):
         resp.set_cookie("studio_login", cookie_studio(), max_age=VALIDADE_LOGIN, httponly=True, samesite="Lax",
                         secure=not settings.DEBUG)
         return resp
+
+
+class StudioMidiaView(LoginRequiredMixin, View):
+    """Entrega vídeos, capas, takes e áudios do Studio pelo endereço do CRM, para quem está logado.
+    Em produção o servidor web encaminha /studio/ direto ao Studio e esta tela nem é chamada."""
+    PASTAS = ("previa", "renders", "media", "biblioteca", "marca", "refmedia")
+
+    def get(self, request, caminho):
+        partes = caminho.split("/")
+        if len(partes) < 2 or partes[0] not in self.PASTAS or any(p in ("", ".", "..") or "\\" in p for p in partes):
+            raise Http404
+        cab = {"X-Studio-Token": settings.STUDIO_TOKEN}
+        if request.headers.get("Range"):  # o player do telefone pede o vídeo aos pedaços
+            cab["Range"] = request.headers["Range"]
+        try:
+            r = requests.get(f"{st.base()}/{quote(caminho)}", headers=cab, stream=True, timeout=60)
+        except requests.RequestException:
+            return HttpResponse("O Studio não está respondendo.", status=502)
+        if r.status_code not in (200, 206):
+            r.close()
+            return HttpResponse(status=404 if r.status_code == 404 else 502)
+        resp = StreamingHttpResponse(r.iter_content(256 * 1024), status=r.status_code, content_type=r.headers.get("Content-Type", "application/octet-stream"))
+        for h in ("Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"):
+            if r.headers.get(h):
+                resp[h] = r.headers[h]
+        return resp
+

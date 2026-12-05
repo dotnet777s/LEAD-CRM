@@ -204,3 +204,5 @@ LOGGING = {
 # Studio (vídeos e conteúdo): serviço à parte, em /studio. O token assina o acesso e protege a leitura do estoque.
 STUDIO_TOKEN = env("STUDIO_TOKEN")
 STUDIO_URL = env("STUDIO_URL", "/studio/") or "/studio/"
+# Endereço por onde o CRM chama o Studio (servidor a servidor). Vazio = Studio na mesma máquina.
+STUDIO_INTERNO = env("STUDIO_INTERNO")

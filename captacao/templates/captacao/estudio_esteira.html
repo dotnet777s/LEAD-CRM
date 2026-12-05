@@ -2,12 +2,33 @@
 {% block title %}TopCar · Studio · Esteira{% endblock %}
 {% block titulo %}Studio{% endblock %}
 {% block content %}
-<div class="pg" style="max-width:none">
-  {% include "captacao/_abas.html" with grupo="estudio" ativa="esteira" %}
-  <div class="titulo-pg"><div><h1>Esteira de produção</h1>
-    <small>Os dois vídeos da loja. <b>Reels:</b> copy → você grava → o Studio edita. <b>Story:</b> takes + narração, feito pelo Studio sozinho. Em qualquer peça você pode abrir o editor para ajustar cenas, falas, música e efeitos.</small></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="{% url 'captacao:estudio_carros' %}">Novo conteúdo (escolher o carro)</a>
-      <form method="post" action="{% url 'captacao:estudio_esteira_limpar' %}" onsubmit="return confirm('Remover da esteira tudo o que está em andamento? Os vídeos prontos e postados ficam.')">{% csrf_token %}<button class="btn sec sm">Limpar esteira</button></form></div></div>
-  {% include "captacao/_esteira_board.html" %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="esteira" %}
+<div class="pg">
+  <header class="box hero"><span class="hero-ic">🎬</span>
+    <div class="hero-tx"><h1>Esteira de produção</h1><p>Do roteiro ao vídeo pronto. Escolha a etapa; em qualquer peça dá para abrir o editor e ajustar cenas, falas, música e efeitos.</p></div>
+    <div class="hero-acoes"><a class="btn" href="{% url 'captacao:estudio_carros' %}">＋ Novo conteúdo</a>
+      <form method="post" action="{% url 'captacao:estudio_esteira_limpar' %}" onsubmit="return confirm('Remover da esteira tudo o que está em andamento? Os vídeos prontos e postados ficam.')">{% csrf_token %}<button class="btn sec">Limpar esteira</button></form></div></header>
+  <div class="est" id="est">{% include "captacao/_esteira_board.html" %}</div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var est = document.getElementById('est'), ETAPAS = ['prontos', 'takes', 'edicao', 'roteiro'], escolhida = '';
+  function marcar() {
+    var aba = escolhida || (ETAPAS.indexOf(location.hash.slice(1)) >= 0 ? location.hash.slice(1) : '');
+    if (!aba) {  // abre onde há o que fazer
+      ETAPAS.some(function (n) { var b = est.querySelector('[data-ir=' + n + ']'); if (b && +b.dataset.n) { aba = n; return true; } return false; });
+    }
+    est.dataset.aba = aba || 'roteiro';
+    est.querySelectorAll('[data-ir]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.ir === est.dataset.aba); });
+  }
+  est.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ir]'); if (!b) return;
+    escolhida = b.dataset.ir; history.replaceState(null, '', '#' + escolhida); marcar();
+  });
+  document.body.addEventListener('htmx:afterSettle', marcar);
+  marcar();
+})();
+</script>
 {% endblock %}

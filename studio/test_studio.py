@@ -11,6 +11,8 @@ os.environ["STUDIO_DADOS"] = _tmp
 os.environ["STUDIO_TOKEN"] = "token-de-teste"
 os.environ.pop("STUDIO_SEM_LOGIN", None)
 os.environ["ESTOQUE_DATABASE_URL"] = ""
+os.environ["VOZ_VINHETA"] = "0"  # testes não chamam o Gemini de verdade (não gastam a cota)
+os.environ["ABORDAGEM_IA"] = "0"
 
 import app as studio  # noqa: E402
 studio.voz.MOTOR = "gemini"  # os testes de fluxo não usam a internet: a voz de reserva (ia.narrar) é simulada em cada teste
@@ -184,7 +186,7 @@ class Sugestoes(unittest.TestCase):
         previa = c.get(f"/api/sugestoes/{s['id']}/previa").get_json()
         self.assertTrue(previa["narrado"])
         self.assertTrue(all(x["fala"] or x["n"] > 1 for x in previa["cenas"][:1]))
-        self.assertTrue(any("Opção 1" in x["titulo"] for x in previa["cenas"]))
+        self.assertTrue(any("Qual você mais gosta" in x["destaque"] for x in previa["cenas"]))
         self.assertEqual(previa["sticker"]["tipo"], "Enquete")
 
     def test_reels_modo_editor_para_em_takes_prontos(self):
@@ -240,7 +242,7 @@ class Sugestoes(unittest.TestCase):
 class MotorDeConteudo(unittest.TestCase):
     CARRO = {"marca": "TOYOTA", "modelo": "YARIS", "ano": "2019", "preco": "69.900", "km": "45000", "cambio": "Automático", "cor": "PRATA",
              "diferenciais": "Câmera de ré\nApple CarPlay\nStart Stop\nAr condicionado"}
-    MARCA = {"cta": "Chama no WhatsApp da TopCar", "whatsapp": "81960002209", "condicoes_loja": ["Financiamento em até 60x em todos os bancos"]}
+    MARCA = {"cta": "Chama no WhatsApp da TopCar", "whatsapp": "81960002209", "condicoes_loja": ["Financiamento em até 60x", "Entrada no cartão em até 21x", "Aceitamos carro ou moto na troca"]}
 
     def test_preco_nunca_na_primeira_cena(self):
         from pathlib import Path as P
@@ -365,6 +367,40 @@ class Sincronizacao(unittest.TestCase):
         pj = studio.ler_json(next(p for p in studio.PROJETOS.iterdir() if "DOLPHIN" in (studio.ler_json(p / "projeto.json", {}).get("nome") or "").upper()) / "projeto.json", {})
         self.assertEqual(pj["autocerto_fotos"][0], "https://exemplo/f1.jpg")
         self.assertEqual(pj["carro"]["preco"], "129.990")
+
+
+    def test_carro_que_sai_do_estoque_leva_o_conteudo_junto(self):
+        base = {"marca": "FIAT", "modelo": "Toro", "versao": "", "ano_modelo": 2022, "placa": "ZZZ9Z99", "cor": "Preto", "km": 1, "valor_venda": 99990.0,
+                "possui_fotos": False, "data_venda": None, "ficha": {}, "criado_em": None, "fotos": []}
+        studio.sincronizar_topcrm([dict(base, id=977, status="loja_olinda")], origem="crm")
+        pid = studio.projeto_do_crm(977)
+        pasta = studio.PROJETOS / pid
+        (pasta / "takes" / "t1_original.mp4").write_bytes(b"x")
+        studio.gravar_json(studio.SUGESTOES, studio.ler_json(studio.SUGESTOES, []) + [{"id": "s977", "projeto": pid, "arquivo": "/studio/renders/r977/story.mp4"}])
+        studio.gravar_json(studio.CALENDARIO, studio.ler_json(studio.CALENDARIO, []) + [{"id": "a977", "projeto": pid}])
+        studio.gravar_json(studio.EDICOES / "ed977.json", {"id": "ed977", "projeto": pid})
+        for jid in ("r977", "ed977"):
+            (studio.RENDERS / jid).mkdir(parents=True, exist_ok=True)
+        r = studio.sincronizar_topcrm([dict(base, id=977, status="vendido")], origem="crm")
+        self.assertEqual(r["removidos"], 1)
+        self.assertIsNone(studio.projeto_do_crm(977))
+        self.assertFalse(pasta.exists())
+        self.assertFalse((studio.EDICOES / "ed977.json").exists())
+        self.assertFalse((studio.RENDERS / "r977").exists() or (studio.RENDERS / "ed977").exists())
+        self.assertFalse(any(x.get("projeto") == pid for x in studio.ler_json(studio.SUGESTOES, []) + studio.ler_json(studio.CALENDARIO, [])))
+        lixo = next((studio.DADOS / "lixeira").glob(f"*-{pid}"))
+        self.assertTrue((lixo / "projeto" / "takes" / "t1_original.mp4").exists())  # ainda dá para recuperar
+        self.assertEqual(studio.sincronizar_topcrm([dict(base, id=977, status="vendido")], origem="crm")["criados"], 0)
+
+
+    def test_recadastro_do_mesmo_carro_nao_apaga_o_conteudo(self):
+        base = {"marca": "FIAT", "modelo": "Pulse", "versao": "", "ano_modelo": 2023, "placa": "QQQ1Q11", "cor": "Branco", "km": 1, "valor_venda": 89990.0,
+                "possui_fotos": False, "data_venda": None, "ficha": {}, "criado_em": None, "fotos": []}
+        studio.sincronizar_topcrm([dict(base, id=981, status="loja_olinda")], origem="crm")
+        pid = studio.projeto_do_crm(981)
+        r = studio.sincronizar_topcrm([dict(base, id=981, status="vendido"), dict(base, id=982, status="loja_olinda")], origem="crm")
+        self.assertEqual(r["removidos"], 0)
+        self.assertEqual(studio.projeto_do_crm(982), pid)  # a pasta (e os takes) passa para o registro novo
 
 
 def mini_biblioteca():
@@ -570,7 +606,7 @@ class RitmoDosVideos(unittest.TestCase):
     def test_cena_dura_o_que_a_fala_dura(self):
         import edicao
         out = edicao.ajustar_duracoes([{"id": "c1", "dur": 3.4}], {"c1": 2.0})
-        self.assertAlmostEqual(out[0]["dur"], 2.3, places=2)
+        self.assertAlmostEqual(out[0]["dur"], 2.22, places=2)
 
     def test_voz_nunca_leva_o_comando_de_estilo_no_texto(self):
         import json as _j
@@ -750,8 +786,8 @@ class VozEMovimento(unittest.TestCase):
         texto, voz_nome, rate, pitch = falso.args
         self.assertNotIn("*", texto)
         self.assertEqual(voz_nome, "pt-BR-AntonioNeural")
-        self.assertEqual(rate, 18 + 4 - 9)  # base do estilo + ritmo + papel "preço" (mais lento)
-        self.assertEqual(pitch, -2 - 3)
+        self.assertEqual(rate, 38 + 4 - 4)  # base do estilo + ritmo + papel "preço" (um pouco mais lento)
+        self.assertEqual(pitch, 3 + 0)
 
     def test_voz_cai_para_o_gemini_se_a_edge_falhar(self):
         from unittest import mock
@@ -843,8 +879,9 @@ class VozEMovimento(unittest.TestCase):
     def test_pronuncia_em_portugues_e_legenda_com_grafia_original(self):
         import voz
         falado, grupos = voz.pronuncia("Tem Android Auto e WhatsApp, Tracker!")
-        self.assertNotIn("Android", falado)
-        self.assertNotIn("WhatsApp", falado)
+        self.assertIn("WhatsApp", falado)  # a voz lê melhor a grafia original (testado ouvindo)
+        self.assertNotIn("Tracker", falado)
+        self.assertIn("Tópi Cár", voz.pronuncia("Vem pra TopCar.")[0])
         palavras = [[w, i * 0.3, i * 0.3 + 0.25] for i, w in enumerate(falado.replace(",", "").replace("!", "").split())]
         volta = voz.alinhar_legenda("Tem Android Auto e WhatsApp, Tracker!", palavras, grupos)
         self.assertEqual([x[0] for x in volta], ["Tem", "Android", "Auto", "e", "WhatsApp", "Tracker"])
@@ -885,8 +922,9 @@ class VozEMovimento(unittest.TestCase):
     def test_camera_em_movimento_renderiza_nos_tres_modos(self):
         import movimento
         import produtor
-        self.assertEqual({movimento._movimento_camera({"zoom": z}, 2) is not None for z in ("in", "out", "punch")}, {True})
-        self.assertIsNone(movimento._movimento_camera({}, 2))
+        for z in ("in", "out", "punch"):
+            self.assertTrue(movimento._movimento_camera({"zoom": z}, 2).startswith(",perspective="))  # subpixel: não estica nem treme
+        self.assertEqual(movimento._movimento_camera({}, 2), "")
 
     def test_titulos_de_tela_nao_se_repetem_no_mesmo_video(self):
         import conteudo as c
@@ -961,6 +999,183 @@ class VozEMovimento(unittest.TestCase):
         carro = {"modelo": "TRACKER", "ano": "2024", "cambio": "AUTOMÁTICO", "km": "74000"}
         self.assertEqual(len({c.abertura_falada(carro, v) for v in range(14)}), 14)
 
+
+class Direcionamentos(unittest.TestCase):
+    """Todo Story segue a espinha de venda; o direcionamento escolhe o destaque e a dinâmica é uma camada por cima."""
+    CARRO = MotorDeConteudo.CARRO
+    MARCA = MotorDeConteudo.MARCA
+
+    def montar(self, sub, tipo="oferta"):
+        import conteudo as c
+        return c.construir_cenas(tipo, self.CARRO, self.MARCA, [], MotorDeConteudo.takes_falsos(self), (), sub)
+
+    def test_so_oferece_o_que_a_ficha_sustenta(self):
+        import conteudo as c
+        chaves = [d["chave"] for d in c.direcoes_do_carro(self.CARRO, self.MARCA)]
+        self.assertIn("tecnologia", chaves)
+        self.assertNotIn("visual", chaves)   # este carro não tem rodas de liga, LED nem teto
+
+    def test_direcionamento_muda_a_ordem_dos_itens(self):
+        itens = [x.get("destaque") for x in self.montar("seguranca")]
+        self.assertIn("Câmera de ré", itens)
+
+    def test_toda_dinamica_mantem_a_venda(self):
+        import conteudo as c
+        for direcao in c.DIRECOES:
+            for din in ("",) + tuple(c.DINAMICAS):
+                cenas = self.montar(f"{direcao}+{din}" if din else direcao)
+                self.assertIn("WhatsApp", cenas[-1]["destaque"], (direcao, din))
+                self.assertNotIn("R$", " ".join(str(v) for v in cenas[0].values() if isinstance(v, str)), (direcao, din))
+                tudo = " ".join(str(x.get("destaque", "")) for x in cenas)
+                real = c.partes_do_roteiro("oferta", f"{direcao}+{din}")[1]
+                self.assertEqual("R$ 69.900" in tudo, real != "preco", (direcao, din))
+
+    def test_peca_criada_pela_tela_leva_adesivo_nome_e_ideia(self):
+        pid = novo_carro()
+        com_takes(pid, 3)
+        c = cliente()
+        opcoes = c.get(f"/api/projetos/{pid}/direcoes").get_json()
+        self.assertEqual(opcoes["direcoes"][0]["chave"], "completo")
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "sub": "completo+preco", "ideia": "clima de praia", "aprovar": False}).get_json()
+        self.assertEqual(s["sticker"]["tipo"], "Quiz")
+        self.assertEqual(s["ideia"], "clima de praia")
+        self.assertTrue(s["titulo"].startswith("Venda completa com quiz:"), s["titulo"])
+        self.assertNotIn("💰", s["legenda"])   # quem pergunta o preço não entrega a resposta
+
+    def test_pergunta_fica_na_tela_como_escrita(self):
+        import fala_tela
+        cenas = self.montar("completo+item")
+        q = next(x for x in cenas if x.get("pergunta"))
+        self.assertEqual(fala_tela.aplicar(q, 3, 8)["destaque"], q["destaque"])
+
+
+class TextoAprovadoRitmoCapaResultado(unittest.TestCase):
+    def test_o_texto_aprovado_e_o_texto_do_video(self):
+        pid = novo_carro()
+        com_takes(pid, 3)
+        c = cliente()
+        s = c.post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "sub": "completo", "aprovar": False}).get_json()
+        r = c.post(f"/api/sugestoes/{s['id']}/textos", json={"abertura": "Olha esse carro de perto!", "chamada": "Chama a gente no WhatsApp!"})
+        self.assertEqual(r.status_code, 200)
+        previa = c.get(f"/api/sugestoes/{s['id']}/previa").get_json()
+        self.assertEqual(previa["abertura"], "Olha esse carro de perto!")
+        e = studio.nova_edicao(pid, "oferta", "completo", s["id"])
+        self.assertEqual([x["fala"] for x in e["cenas"]], [x["fala"] for x in previa["cenas"]])
+
+    def test_cortes_caem_na_batida_sem_cortar_a_fala(self):
+        import numpy as np
+        import batida
+        sinal = np.zeros(batida.TAXA * 20, dtype=np.float32)
+        for k in range(39):   # 120 batidas por minuto
+            i = int(k * 0.5 * batida.TAXA)
+            sinal[i:i + 400] = np.random.default_rng(k).uniform(-1, 1, 400)
+        periodo, fase = batida.grade_do_sinal(sinal)
+        self.assertAlmostEqual(periodo, 0.5, delta=0.005)
+        self.assertLess(min(fase, periodo - fase), 0.06)
+        cenas = [{"dur": 3.13}, {"dur": 1.9}, {"dur": 1.7, "corte": True, "palavras": [["oi", 0.1, 0.3]]}, {"dur": 2.2}]
+        novas = batida.encaixar(cenas, (0.5, 0.0))
+        fim = 0.0
+        for i, x in enumerate(novas):
+            fim += x["dur"]
+            self.assertAlmostEqual(fim / 0.25, round(fim / 0.25), delta=0.15, msg=f"cena {i}")
+        self.assertGreaterEqual(novas[0]["dur"], 3.09)
+        self.assertGreaterEqual(novas[1]["dur"] + novas[2]["dur"], 3.56)   # a fala do bloco cabe
+        self.assertEqual(batida.encaixar(cenas, None), cenas)
+
+    def test_capa_padrao_da_loja(self):
+        import tempfile
+        from PIL import Image
+        import capa
+        with tempfile.TemporaryDirectory() as d:
+            foto = Path(d) / "f.jpg"
+            Image.new("RGB", (1280, 720), (200, 200, 200)).save(foto)
+            saida = capa.desenhar(foto, {"marca": "VW", "modelo": "T-CROSS", "ano": "2020"}, {"cidade": "Olinda"}, None, Path(d) / "capa.jpg")
+            self.assertEqual(Image.open(saida).size, (1080, 1920))
+
+    def test_o_que_mais_rende_so_decide_com_dados_comparaveis(self):
+        import playbook
+        def p(sub, conversas):
+            return {"tipo": "oferta", "sub": sub, "desempenho": {"views": 100, "conversas": conversas}}
+        self.assertEqual(playbook.melhor_direcao([p("tecnologia", 5), p("tecnologia", 4)]), "")
+        pecas = [p("tecnologia", 5), p("tecnologia", 4), p("completo+preco", 1), p("completo", 0)]
+        self.assertEqual(playbook.melhor_direcao(pecas), "tecnologia")
+        self.assertEqual(playbook.por_direcao(pecas)["completo"]["pecas"], 2)
+
+
+class FalaNaTela(unittest.TestCase):
+    """O que é dito entra na tela e escolhe a imagem."""
+
+    def cena(self, fala, **k):
+        return dict({"id": "c2", "tipo": "take", "fala": fala, "titulo": "E ainda", "destaque": "", "detalhe": "", "dur": 5.0, "arquivo": "a.mp4"}, **k)
+
+    def test_item_e_condicao_acrescentados_na_fala_aparecem(self):
+        import fala_tela as ft
+        c = ft.aplicar(self.cena("Olha só: câmera de ré e sensor de estacionamento", destaque="Câmera de ré"), 2, 8)
+        self.assertEqual(c["detalhe"], "Câmera de ré · Sensor de estacionamento")
+        p = ft.aplicar(self.cena("Sai por noventa mil. Financiamos em ate 60 meses", destaque="R$ 92.990"), 6, 8)
+        self.assertEqual((p["destaque"], p["detalhe"]), ("R$ 92.990", "Financiamento em até 60x"))
+        g = ft.aplicar(self.cena("Vistoria cautelar aprovado e com garantia de 90 dias"), 5, 8)
+        self.assertEqual(g["detalhe"], "Vistoria cautelar aprovada · Garantia de 90 dias")
+        self.assertEqual(ft.acentuar("direcao eletrica em ate 60 meses"), "direção elétrica em até 60 meses")
+
+    def test_texto_manual_e_aviso_de_item_fora_da_ficha(self):
+        import fala_tela as ft
+        manual = self.cena("Tem teto solar", destaque="Meu texto", tela_manual=True)
+        self.assertEqual(ft.aplicar(manual, 2, 8), manual)
+        self.assertTrue(ft.avisos(self.cena("ar digital e direcao eletrica"), "Ar condicionado Digital"))
+        self.assertFalse(ft.avisos(self.cena("bancos de couro"), "Bancos de Couro"))
+
+    def test_imagem_segue_cada_item_e_respeita_o_take_escolhido(self):
+        import casamento
+        seg = lambda d: {"segmentos": [{"inicio": 0, "fim": 6, "descricao": d, "nota": 7}]}  # noqa: E731
+        takes = [{"arquivo": "banco.mp4", "dur": 6, "analise": seg("bancos de couro do motorista")}, {"arquivo": "tras.mp4", "dur": 6, "analise": seg("traseira com lanterna")},
+                 {"arquivo": "frente.mp4", "dur": 6, "analise": seg("dianteira do carro")}]
+        abre = self.cena("Olha esse carro", id="c1", dur=2.0)
+        meio = self.cena("Tem bancos de couro bem cuidados e também sensor de estacionamento", dur=5.0)
+        planos = casamento.montar([abre, meio], takes)
+        self.assertEqual([p["arquivo"] for p in planos[1:]], ["banco.mp4", "tras.mp4"])
+        fixo = casamento.montar([abre, dict(meio, take_fixo=True, arquivo="frente.mp4")], takes)
+        self.assertEqual([p["arquivo"] for p in fixo[1:]], ["frente.mp4"])
+
+
+
+class ViasDePagamento(unittest.TestCase):
+    MARCA = {"cta": "Chama no WhatsApp", "whatsapp": "81960002209",
+             "condicoes_loja": ["Financiamento em até 60x", "Entrada no cartão em até 21x", "Aceitamos carro ou moto na troca", "Carros revisados"]}
+    CARRO = {"marca": "VOLKSWAGEN", "modelo": "T-CROSS", "ano": "2020", "preco": "92.990", "cor": "BRANCO", "cambio": "AUTOMATICO",
+             "diferenciais": "Central multimídia\nBancos de couro\nCâmera de ré"}
+    TAKES = [{"arquivo": f"t{i}.mp4", "dur": 6, "analise": {"categoria": c}} for i, c in enumerate(("frente", "lateral", "painel", "bancos", "traseira", "roda"))]
+
+    def cenas(self, sub, variante=0):
+        import conteudo as c
+        return c.construir_cenas("oferta", self.CARRO, self.MARCA, [], self.TAKES, (), sub, variante)
+
+    @staticmethod
+    def vias_citadas(cenas):
+        texto = " ".join(f"{x.get('fala', '')} {x.get('destaque', '')} {x.get('detalhe', '')}" for x in cenas).lower()
+        return {v for v, termo in (("financia", "financ"), ("entrada", "cart"), ("troca", "troca")) if termo in texto}
+
+    def test_cada_video_fala_de_uma_via_so_e_elas_se_revezam(self):
+        vistas = set()
+        for variante in range(30):
+            citadas = self.vias_citadas(self.cenas("completo", variante))
+            self.assertEqual(len(citadas), 1, citadas)
+            vistas |= citadas
+        self.assertEqual(vistas, {"financia", "entrada", "troca"})
+
+    def test_via_escolhida_como_dinamica(self):
+        import conteudo as c
+        for via, trecho in (("troca", "carro ou moto"), ("entrada", "21 vezes"), ("financia", "60 meses")):
+            cenas = self.cenas(f"completo+{via}", 3)
+            self.assertEqual(self.vias_citadas(cenas), {via})
+            self.assertIn(trecho, " ".join(x.get("fala", "") for x in cenas).lower())
+            legenda = c.legenda("oferta", self.CARRO, self.MARCA, (), f"completo+{via}", 3)
+            self.assertIn(c.vias_da_loja(self.MARCA)[via], legenda)
+
+    def test_via_nao_cadastrada_nao_e_inventada(self):
+        import conteudo as c
+        marca = {**self.MARCA, "condicoes_loja": ["Financiamento em até 60x"]}
+        self.assertEqual(c.dinamica(self.CARRO, marca, "troca")["sub"], "voce_ficaria")
 
 if __name__ == "__main__":
     unittest.main()

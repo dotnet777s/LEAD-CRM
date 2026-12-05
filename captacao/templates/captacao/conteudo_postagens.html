@@ -2,11 +2,15 @@
 {% block title %}TopCar · Postagens{% endblock %}
 {% block titulo %}Conteúdo{% endblock %}
 {% block content %}
+{% include "captacao/_abas.html" with grupo="conteudo" ativa="postagens" %}
 <div class="pg">
-  {% include "captacao/_abas.html" with grupo="conteudo" ativa="postagens" %}
-  <div class="titulo-pg"><div><h1>Postagens</h1><small>Vídeos prontos para postar e o que já foi ao ar. Baixe, copie a legenda, poste e marque.</small></div>
-    <nav class="tabs" style="margin:0"><a href="?a=prontas" class="{% if aba != 'postadas' %}on{% endif %}">Prontas ({{ prontas }})</a><a href="?a=postadas" class="{% if aba == 'postadas' %}on{% endif %}">Postadas ({{ postadas }})</a></nav></div>
-  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+  <header class="box hero"><span class="hero-ic">📤</span>
+    <div class="hero-tx"><h1>Postagens</h1><p>Baixe o vídeo, copie a legenda, poste e marque como postado.</p></div></header>
+  {% if erro %}<div class="box err cp-bloco">⚠ {{ erro }}</div>{% endif %}
+  <nav class="cp-abas n2" aria-label="Situação">
+    <a href="?a=prontas" {% if aba != 'postadas' %}aria-current="page"{% endif %}><i>✅</i><span><b>Prontas</b><small>{{ prontas|default:0 }} para postar</small></span></a>
+    <a href="?a=postadas" {% if aba == 'postadas' %}aria-current="page"{% endif %}><i>📤</i><span><b>Postadas</b><small>{{ postadas|default:0 }} no ar</small></span></a>
+  </nav>
   <div class="sv-grid">{% for s in pecas %}{% include "captacao/_peca_card.html" %}
     {% empty %}{% if not erro %}<div class="vazio-g" style="grid-column:1/-1">{% if aba == 'postadas' %}Nada postado ainda.{% else %}Nenhum vídeo pronto. Aprove peças no <a href="{% url 'captacao:estudio_carros' %}">Studio</a> ou no <a href="{% url 'captacao:conteudo_semana' %}">cronograma</a>.{% endif %}</div>{% endif %}{% endfor %}</div>
 </div>

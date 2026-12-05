@@ -78,6 +78,7 @@ def para_cenas_editaveis(cenas, pasta, carro, marca):
             rel = str(arq)
         item = {"id": f"c{i + 1}", "tipo": c["tipo"], "arquivo": rel, "ini": round(float(c.get("ini") or 0), 2), "dur": round(float(c.get("dur") or 3), 2),
                 "titulo": c.get("titulo", ""), "destaque": c.get("destaque", ""), "detalhe": c.get("detalhe", ""), "efeito": ""}
+        item.update({k: True for k in ("pergunta", "tela_manual", "take_fixo") if c.get(k)})
         item["fala"] = c["fala"] if "fala" in c else fala_da_cena(item, carro, marca, i, len(cenas))
         saida.append(item)
     return saida
@@ -90,7 +91,7 @@ def ajustar_duracoes(cenas, vozes):
         c = dict(c)
         v = vozes.get(c["id"])
         if v:
-            c["dur"] = round(max(v + 0.3, 1.4), 2)  # a cena dura o que a fala dura (sem esticar o vídeo além da voz)
+            c["dur"] = round(max(v + 0.22, 1.3), 2)  # a cena dura o que a fala dura (sem esticar o vídeo além da voz)
         out.append(c)
     return out
 

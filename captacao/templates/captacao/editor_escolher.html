@@ -2,11 +2,11 @@
 {% block title %}TopCar · Studio · Editor{% endblock %}
 {% block titulo %}Studio{% endblock %}
 {% block content %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="editor" %}
 <div class="pg">
-  {% include "captacao/_abas.html" with grupo="estudio" ativa="editor" %}
-  <div class="titulo-pg"><div><h1>Editor · montagem e validação</h1>
-    <small>Aqui você monta e confere o vídeo de uma peça que já tem takes: ajusta cenas e falas, escolhe música e efeitos, valida com as regras da loja e finaliza. O que criar (Reels, Stories e dinâmicas) fica em Carros e takes.</small></div>
-    <a class="btn sec sm" href="{% url 'captacao:estudio_avancado' %}">Editor avançado (linha do tempo)</a></div>
+  <header class="box hero"><span class="hero-ic">✂</span>
+    <div class="hero-tx"><h1>Editor · montagem e validação</h1><p>Ajuste cenas e falas, escolha música e efeitos, confira as regras da loja e finalize o vídeo.</p></div>
+    <div class="hero-acoes"><a class="btn sec" href="{% url 'captacao:estudio_avancado' %}">Editor avançado (linha do tempo)</a></div></header>
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
 
   <h2 class="ed-h">Peças para montar</h2>
@@ -40,10 +40,5 @@
   </details>
   {% endif %}
 </div>
-<style>
-  .ed-h{margin:18px 0 8px}.ed-pecas{display:grid;gap:8px;max-width:820px}
-  .ed-peca{display:flex;gap:12px;align-items:center;padding:11px 14px;text-decoration:none;color:inherit}.ed-peca:hover{border-color:var(--brand)}
-  .ed-ic{font-size:22px}.ed-tx{display:flex;flex-direction:column;flex:1;min-width:0}.ed-tx small{color:var(--mu)}
-  .ed-livre{margin-top:22px}.ed-livre summary{cursor:pointer;font-weight:600;color:var(--tx2)}
-</style>
+<style>.ed-h{margin:18px 0 10px}.ed-livre{margin-top:22px}.ed-livre summary{cursor:pointer;font-weight:600;color:var(--tx2)}</style>
 {% endblock %}

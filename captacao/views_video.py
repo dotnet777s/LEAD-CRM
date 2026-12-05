@@ -16,8 +16,9 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
-from catalogo.models import Veiculo
+from catalogo.models import FotoVeiculo, Veiculo
 
+from . import fotos
 from . import studio_cliente as st
 from .views_studio import VALIDADE_LOGIN, cookie_studio
 
@@ -45,6 +46,7 @@ class CookieStudio(LoginRequiredMixin):
 def _peca(s):
     """Prepara uma peça para o cartão: links de mídia completos, rótulo, ícone e se está ocupada."""
     st.com_urls(s)
+    s["capa_download"] = s["capa_url"].replace("/studio/previa/", "/studio/renders/")
     d = date.fromisoformat(s["data"])
     s.update(ocupado=s["status"] in OCUPADO, reels=s.get("formato") == "reels", icone=ICONE_TIPO.get(s["tipo"], "🎬"),
              rotulo=ROTULO.get(s["status"], s["status"]), dia=f"{DIAS[d.weekday()]} {d.strftime('%d/%m')}", d=d)
@@ -169,22 +171,18 @@ class EsteiraParcialView(LoginRequiredMixin, View):
         return render(request, "captacao/_esteira_board.html", _contexto_esteira())
 
 
-def _catalogo_stories():
-    try:
-        return st.chamar("GET", "/api/stories/catalogo", timeout=30)
-    except st.StudioIndisponivel:
-        return [{"tipo": "oferta", "sub": "", "icone": "💰", "nome": "Oferta rápida", "desc": "", "adesivo": ""}]
-
-
 class NovoConteudoView(LoginRequiredMixin, View):
     """Assistente (diálogo) para criar conteúdo direto de Carros e takes: Reels (roteiro), Story ou dinâmica, e quem edita."""
 
     def _contexto(self, pk, tipo):
         v = get_object_or_404(Veiculo, pk=pk)
-        ctx = {"v": v, "tipo": tipo, "catalogo": _catalogo_stories() if tipo == "story" else [], "prontos": 0, "bloqueado": False}
+        ctx = {"v": v, "tipo": tipo, "direcoes": [], "dinamicas": [], "prontos": 0, "bloqueado": False}
         try:
             d = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)
             ctx["prontos"] = sum(1 for t in d["takes"] if t.get("status") in ("pronto", "analisado"))
+            if tipo == "story" and ctx["prontos"]:
+                opcoes = st.chamar("GET", f"/api/projetos/{d['pid']}/direcoes", timeout=60)
+                ctx.update(direcoes=opcoes.get("direcoes", []), dinamicas=opcoes.get("dinamicas", []), medidas=opcoes.get("medidas", 0))
         except st.StudioIndisponivel as e:
             ctx["erro"] = str(e)
         ctx["bloqueado"] = tipo != "reels" and ctx["prontos"] < 1
@@ -199,8 +197,12 @@ class NovoConteudoView(LoginRequiredMixin, View):
         if tipo not in ("reels", "story"):
             return HttpResponse(status=404)
         p = request.POST
-        story_tipo, _, story_sub = (p.get("story") or "oferta|").partition("|")
-        corpo = {"tipo": "reels" if tipo == "reels" else story_tipo[:20], "modo": "auto", "sub": story_sub[:20], "aprovar": False}
+        corpo = {"tipo": "reels", "modo": "auto", "sub": "", "aprovar": False}
+        if tipo == "story":   # um roteiro de venda só: o direcionamento diz o que vender e a dinâmica (opcional) como interagir
+            sub = (p.get("direcao") or "completo")[:20]
+            if p.get("dinamica"):
+                sub += "+" + p["dinamica"][:20]
+            corpo.update(tipo="oferta", sub=sub, ideia=" ".join((p.get("ideia") or "").split())[:160])
         try:
             pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
             peca = st.chamar("POST", f"/api/projetos/{pid}/peca", json=corpo, timeout=60)
@@ -241,11 +243,16 @@ class EstudioCarrosView(LoginRequiredMixin, TemplateView):
             f["thumb_url"] = (f["thumb"] if (f.get("thumb") or "").startswith("http") else st.origem_publica() + f["thumb"]) if f.get("thumb") else ""
             ctx["carros"].append(f)
         filtro = self.request.GET.get("f", "")
+        com = sum(1 for c in ctx["carros"] if c["takes"]["total"])
+        ctx["n"] = {"todos": len(ctx["carros"]), "takes": com, "sem": len(ctx["carros"]) - com}
         if filtro == "takes":
             ctx["carros"] = [c for c in ctx["carros"] if c["takes"]["total"]]
         elif filtro == "sem":
             ctx["carros"] = [c for c in ctx["carros"] if not c["takes"]["total"]]
         ctx["carros"].sort(key=lambda c: (-c["dias_no_estoque"]))
+        capas = fotos.capas([c["crm_id"] for c in ctx["carros"]])  # foto do CRM: o Studio só tem miniatura depois de baixar as fotos
+        for c in ctx["carros"]:
+            c["capa"] = capas.get(c["crm_id"])
         ctx.update(q=q, filtro=filtro)
         return ctx
 
@@ -268,6 +275,9 @@ def _contexto_carro(pk, erro=""):
         t["ocupado"] = t.get("status") in ("na fila", "processando", "analisando")
     ctx.update(pid=d["pid"], takes=d["takes"], stories=[_peca(s) for s in d["stories"]], mb=round(d["bytes"] / 1048576), pode_liberar=d["pode_liberar"],
                fotos=d["fotos"], ocupado=any(t["ocupado"] for t in d["takes"]) or any(s["ocupado"] for s in d["stories"]))
+    # a página separa o que já virou vídeo (aba Vídeos) do que ainda está em produção (aba Conteúdos)
+    ctx["videos"] = [s for s in ctx["stories"] if s["status"] in ("pronto", "postado")]
+    ctx["andamento"] = [s for s in ctx["stories"] if s["status"] not in ("pronto", "postado")]
     return ctx
 
 
@@ -278,11 +288,16 @@ class EstudioCarroView(CookieStudio, TemplateView):
         ctx = super().get_context_data(**kw)
         c = _contexto_carro(pk)
         ctx.update(c)
+        ctx["foto"] = FotoVeiculo.objects.filter(veiculo_rid=c["v"].rid).order_by("-capa", "ordem", "id").first()
         if c.get("pid"):
             try:
-                ctx["roteiro"] = st.chamar("GET", f"/api/roteiro/{c['pid']}", timeout=60)
+                r = st.chamar("GET", f"/api/roteiro/{c['pid']}", timeout=60)
             except st.StudioIndisponivel:
-                pass
+                return ctx
+            partes = r["planos"] + r["fechamento"]
+            r["falas"] = chr(10).join(f"{n}. {x}" for n, x in enumerate([x["fala"] for x in partes if x.get("fala")], 1))
+            r["cobertos"] = sum(1 for x in r["planos"] if x.get("coberto"))
+            ctx["roteiro"] = r
         return ctx
 
 
@@ -290,7 +305,7 @@ class CarroVideosView(LoginRequiredMixin, View):
     """Parcial (HTMX): takes, fila e peças do carro."""
 
     def get(self, request, pk):
-        return render(request, "captacao/_video_carro.html", _contexto_carro(pk))
+        return render(request, "captacao/_video_carro.html", {**_contexto_carro(pk), "oob": True})
 
 
 class CarroVideosAcaoView(LoginRequiredMixin, View):
@@ -317,7 +332,7 @@ class CarroVideosAcaoView(LoginRequiredMixin, View):
                 st.chamar("POST", f"/api/projetos/{pid}/fotos/autocerto", json={"limite": 12}, timeout=120)
         except st.StudioIndisponivel as e:
             erro = str(e)
-        return render(request, "captacao/_video_carro.html", _contexto_carro(pk, erro))
+        return render(request, "captacao/_video_carro.html", {**_contexto_carro(pk, erro), "oob": True})
 
 
 class EstudioIdeiasView(LoginRequiredMixin, View):
@@ -692,6 +707,11 @@ class PecaPaginaAcaoView(LoginRequiredMixin, View):
             if acao == "desempenho":
                 st.chamar("POST", f"/api/sugestoes/{sid}/desempenho", json={k: request.POST.get(k, "0") for k in ("views", "reacoes", "conversas")})
                 aviso = "Métricas salvas: o Studio usa isso para escolher o que repetir."
+            elif acao == "textos":
+                st.chamar("POST", f"/api/sugestoes/{sid}/textos", json={"abertura": request.POST.get("abertura", ""), "chamada": request.POST.get("chamada", "")}, timeout=90)
+                aviso = ""
+            elif acao == "outra":
+                st.chamar("POST", f"/api/sugestoes/{sid}/textos", json={"outra": True}, timeout=90)
             elif acao in ("aprovar", "postado", "finalizar", "gravar"):
                 st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
             elif acao == "takes":

@@ -2,31 +2,116 @@
 {% block title %}TopCar · Studio · {{ v.modelo_fmt }}{% endblock %}
 {% block titulo %}Studio{% endblock %}
 {% block content %}
-<div class="pg">
-  {% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
-  <p style="margin:0 0 10px"><a href="{% url 'captacao:estudio_carros' %}" style="color:var(--mu);text-decoration:none">← Carros e takes</a></p>
-  <div class="titulo-pg"><div><h1>{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }}</h1>
-    <small>{{ v.versao_fmt }}{% if v.km %} · {{ v.km|floatformat:0 }} km{% endif %}{% if v.cambio_fmt %} · {{ v.cambio_fmt }}{% endif %}{% if v.cor_fmt %} · {{ v.cor_fmt }}{% endif %}</small></div>
-    <a class="btn sec sm" href="{% url 'captacao:carro' v.pk %}">Ficha no CRM</a></div>
-  {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% endif %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="carros" %}
+<div class="pg cp" id="cp" data-aba="videos">
+  <p class="cp-voltar"><a href="{% url 'captacao:estudio_carros' %}">← Carros e takes</a></p>
 
-  {% if roteiro %}
-  <div class="box" style="margin-bottom:14px">
-    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">1 · Roteiro de gravação</h2>
-      <a class="btn sm" href="{% url 'captacao:estudio_roteiro' v.pk %}" target="_blank">Imprimir roteiro</a></div>
-    <p style="color:var(--mu);margin:6px 0 10px">{{ roteiro.formato }} · cerca de {{ roteiro.duracao }} s · {{ roteiro.takes }} take{{ roteiro.takes|pluralize }} já enviado{{ roteiro.takes|pluralize }}</p>
-    <p style="margin:0 0 10px"><b>Gancho:</b> “{{ roteiro.gancho }}”</p>
-    <ol class="rot-lista">{% for p in roteiro.planos %}<li class="{% if p.coberto %}ok{% endif %}"><b>{{ p.titulo }}</b> <small>{{ p.dur }} s</small>{% if p.coberto %} <span class="badge enviado">gravado</span>{% endif %}<br><small style="color:var(--mu)">{{ p.filmar }}</small></li>{% endfor %}</ol>
+  <header class="box cp-topo">
+    <div class="cp-foto">{% if foto %}<img src="{% url 'captacao:foto' foto.pk 480 %}" alt="{{ v.nome }}">{% else %}<span>sem foto</span>{% endif %}</div>
+    <div class="cp-info">
+      <p class="car-marca">{{ v.marca_fmt }}</p>
+      <h1>{{ v.modelo_fmt }} <span>{{ v.ano }}</span></h1>
+      {% if v.versao_fmt %}<p class="cp-versao">{{ v.versao_fmt }}</p>{% endif %}
+      <p class="cp-chips">{% if roteiro.carro.preco %}<b>R$ {{ roteiro.carro.preco }}</b>{% endif %}{% if v.cambio_fmt %}<span>{{ v.cambio_fmt }}</span>{% endif %}{% if v.cor_fmt %}<span>{{ v.cor_fmt }}</span>{% endif %}</p>
+    </div>
+    <div class="cp-acoes">
+      {% if pid %}<a class="btn" href="#videos">📥 Enviar takes</a>
+      <a class="btn sec" href="#conteudos">＋ Criar conteúdo</a>{% endif %}
+      <a class="link" href="{% url 'captacao:carro' v.pk %}">Ficha no CRM</a>
+    </div>
+  </header>
+
+  {% if erro %}<div class="box err cp-bloco">⚠ {{ erro }}</div>{% endif %}
+
+  <nav class="cp-abas" role="tablist" aria-label="Partes do carro">
+    <button type="button" role="tab" data-ir="videos"><i>🎥</i><span><b>Vídeos</b>{% include "captacao/_carro_resumo.html" with oob=False %}</span></button>
+    <button type="button" role="tab" data-ir="roteiro"><i>📝</i><span><b>Roteiro</b><small>{% if roteiro %}{{ roteiro.cobertos }} de {{ roteiro.planos|length }} planos gravados{% else %}indisponível{% endif %}</small></span></button>
+    <button type="button" role="tab" data-ir="conteudos"><i>📱</i><span><b>Conteúdos</b>{% include "captacao/_carro_resumo_conteudos.html" with oob=False %}</span></button>
+  </nav>
+
+  {% if pid %}
+  <div data-painel="videos">
+    <form class="cp-envio" id="cp-envio" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'enviar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-encoding="multipart/form-data">{% csrf_token %}
+      <label id="cp-solta"><input type="file" name="arquivos" accept="video/*" multiple class="sr">
+        <i>⬆</i><b>Enviar takes</b><span>Toque para escolher os vídeos ou arraste para cá. Pode mandar vários de uma vez.</span></label>
+      <div class="cp-prog" id="cp-prog" hidden><div class="prog"><i style="width:0"></i></div><small>Enviando… não feche esta página.</small></div>
+    </form>
   </div>
   {% endif %}
 
-  <div class="box" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">Ideias da IA para este carro</h2>
-    <button class="btn sm sec" hx-post="{% url 'captacao:estudio_ideias' v.pk %}" hx-target="#ideias" hx-swap="innerHTML" hx-indicator="#ideias-sp">Gerar ideias</button></div>
-    <p id="ideias-sp" class="htmx-indicator" style="color:var(--mu);margin:6px 0 0">A IA está pensando… (até 1 minuto)</p>
-    <div id="ideias">{% if roteiro.ideias %}{% include "captacao/_ideias_ia.html" with ideias=roteiro.ideias %}{% else %}<p style="color:var(--mu);margin:8px 0 0">Ganchos de abertura, curiosidades, ideias de Reels e de Stories feitas pela IA com os dados deste carro e as regras da loja.</p>{% endif %}</div></div>
+  {% include "captacao/_video_carro.html" with oob=False %}
 
-  <div class="box" id="videos"><h2 style="margin-top:0">2 · Takes e conteúdo</h2>
-    <span id="takes"></span>
-    <div id="vcarro" hx-get="{% url 'captacao:carro_videos' v.pk %}" hx-trigger="load" hx-swap="outerHTML"><p style="color:var(--mu)">Carregando…</p></div></div>
+  <div data-painel="roteiro">
+    {% if roteiro %}
+    <section class="box cp-bloco">
+      <div class="cp-cab"><div><h2>Roteiro de gravação</h2><small>{{ roteiro.formato }} · cerca de {{ roteiro.duracao }} s · {{ roteiro.takes }} take{{ roteiro.takes|pluralize }} já enviado{{ roteiro.takes|pluralize }}</small></div>
+        <div class="cp-botoes"><button type="button" class="btn sm sec" id="cp-copiar">Copiar as falas</button>
+          <a class="btn sm" href="{% url 'captacao:estudio_roteiro' v.pk %}" target="_blank">Imprimir roteiro</a></div></div>
+      <textarea id="cp-falas" class="sr" readonly tabindex="-1">{{ roteiro.falas }}</textarea>
+      <div class="cp-gancho"><small>Gancho de abertura</small><p>“{{ roteiro.gancho }}”</p>
+        {% if roteiro.ganchos_alternativos %}<details><summary>Outras aberturas</summary><ul>{% for g in roteiro.ganchos_alternativos %}<li>“{{ g }}”</li>{% endfor %}</ul></details>{% endif %}</div>
+      <ol class="cp-planos">
+        {% for p in roteiro.planos %}<li class="{% if p.coberto %}ok{% endif %}">
+          <span class="cp-num">{% if p.coberto %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+          <div><h3>{{ p.titulo }} <small>{{ p.dur }} s</small>{% if p.coberto %} <span class="badge enviado">gravado</span>{% endif %}</h3>
+            <p>{{ p.filmar }}</p>{% if p.fala %}<p class="cp-fala">“{{ p.fala }}”</p>{% endif %}{% if p.dica %}<p class="cp-dica">💡 {{ p.dica }}</p>{% endif %}</div></li>{% endfor %}
+      </ol>
+      {% if roteiro.fechamento %}<h3 class="cp-sub">Fechamento</h3>
+      <ol class="cp-planos">
+        {% for p in roteiro.fechamento %}<li><span class="cp-num">★</span>
+          <div><h3>{{ p.titulo }} <small>{{ p.dur }} s</small></h3><p>{{ p.filmar }}</p>{% if p.fala %}<p class="cp-fala">“{{ p.fala }}”</p>{% endif %}</div></li>{% endfor %}
+      </ol>{% endif %}
+    </section>
+    <div class="cp-duas">
+      <section class="box"><h2>Antes de gravar</h2><ul>{% for c in roteiro.checklist %}<li>{{ c }}</li>{% endfor %}</ul></section>
+      <section class="box"><h2>Regras da loja</h2><ul>{% for c in roteiro.regras %}<li>{{ c }}</li>{% endfor %}</ul></section>
+    </div>
+    {% else %}<div class="box cp-bloco"><p class="cp-vazio">Não consegui carregar o roteiro agora. Atualize a página em instantes.</p></div>{% endif %}
+  </div>
+
+  <div data-painel="conteudos">
+    <section class="box cp-bloco">
+      <div class="cp-cab"><h2>Ideias da IA para este carro</h2>
+        <button class="btn sm sec" hx-post="{% url 'captacao:estudio_ideias' v.pk %}" hx-target="#ideias" hx-swap="innerHTML" hx-indicator="#ideias-sp">Gerar ideias</button></div>
+      <p id="ideias-sp" class="htmx-indicator" style="color:var(--mu);margin:0">A IA está pensando… (até 1 minuto)</p>
+      <div id="ideias">{% if roteiro.ideias %}{% include "captacao/_ideias_ia.html" with ideias=roteiro.ideias %}{% else %}<p class="cp-vazio">Ganchos, curiosidades e ideias de Reels e Stories feitas com os dados deste carro e as regras da loja.</p>{% endif %}</div>
+    </section>
+  </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var cp = document.getElementById('cp'), abas = cp.querySelectorAll('[data-ir]');
+  var NOMES = { videos: 'videos', takes: 'videos', roteiro: 'roteiro', conteudos: 'conteudos' };
+  function mostrar() {
+    var aba = NOMES[location.hash.slice(1)] || 'videos';
+    cp.dataset.aba = aba;
+    abas.forEach(function (b) { b.setAttribute('aria-selected', b.dataset.ir === aba); });
+  }
+  abas.forEach(function (b) { b.addEventListener('click', function () { history.replaceState(null, '', '#' + b.dataset.ir); mostrar(); }); });
+  window.addEventListener('hashchange', mostrar);
+  mostrar();
+
+  var form = document.getElementById('cp-envio');
+  if (form) {
+    var campo = form.querySelector('input[type=file]'), zona = document.getElementById('cp-solta'), prog = document.getElementById('cp-prog'), barra = prog.querySelector('.prog i');
+    campo.addEventListener('change', function () { if (campo.files.length) form.requestSubmit(); });
+    ['dragenter', 'dragover'].forEach(function (n) { zona.addEventListener(n, function (e) { e.preventDefault(); zona.classList.add('sobre'); }); });
+    ['dragleave', 'drop'].forEach(function (n) { zona.addEventListener(n, function (e) { e.preventDefault(); zona.classList.remove('sobre'); }); });
+    zona.addEventListener('drop', function (e) { if (e.dataTransfer.files.length) { campo.files = e.dataTransfer.files; form.requestSubmit(); } });
+    form.addEventListener('htmx:beforeRequest', function () { prog.hidden = false; barra.style.width = '0'; zona.classList.add('enviando'); });
+    form.addEventListener('htmx:xhr:progress', function (e) { if (e.detail.lengthComputable) barra.style.width = Math.round(100 * e.detail.loaded / e.detail.total) + '%'; });
+    form.addEventListener('htmx:afterRequest', function () { prog.hidden = true; zona.classList.remove('enviando'); form.reset(); });
+  }
+
+  var copiar = document.getElementById('cp-copiar');
+  if (copiar) copiar.addEventListener('click', function () {
+    var t = document.getElementById('cp-falas');
+    function pronto() { copiar.textContent = 'Falas copiadas ✓'; setTimeout(function () { copiar.textContent = 'Copiar as falas'; }, 2000); }
+    function antigo() { t.select(); document.execCommand('copy'); pronto(); }  // celular na rede local (sem https)
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.value).then(pronto, antigo); else antigo();
+  });
+})();
+</script>
 {% endblock %}

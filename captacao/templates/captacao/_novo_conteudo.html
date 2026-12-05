@@ -1,24 +1,66 @@
-{% comment %}Diálogo "Novo conteúdo" (Carros e takes). Espera v, tipo (reels|story|dinamica), prontos, bloqueado, erro.{% endcomment %}
-<form hx-post="{% url 'captacao:estudio_novo' v.pk tipo %}" hx-target="#dlg-box" class="cfg" style="min-width:min(92vw,{% if tipo == 'story' %}640px{% else %}440px{% endif %})">{% csrf_token %}
-  <h2 style="margin:0 0 4px">{% if tipo == 'reels' %}Roteiro de gravação para Reels{% else %}Criar Story com os takes{% endif %}</h2>
-  <p style="margin:0 0 12px;color:var(--mu)">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }} · {{ prontos }} take{{ prontos|pluralize }} pronto{{ prontos|pluralize }}</p>
+{% comment %}Diálogo "Novo conteúdo" (Carros e takes). Espera v, tipo (reels|story), prontos, bloqueado, erro e, no Story, direcoes e dinamicas.{% endcomment %}
+<form hx-post="{% url 'captacao:estudio_novo' v.pk tipo %}" hx-target="#dlg-box" class="nv">{% csrf_token %}
+  <header>
+    <h2>{% if tipo == 'reels' %}Roteiro de gravação para Reels{% else %}Novo Story de venda{% endif %}</h2>
+    <p>{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }} · {{ prontos }} take{{ prontos|pluralize }} pronto{{ prontos|pluralize }}</p>
+  </header>
   {% if erro %}<p class="err">⚠ {{ erro }}</p>{% endif %}
   {% if bloqueado %}
-    <p class="err">Stories e dinâmicas usam os takes do carro, e este carro ainda não tem. Comece pelo <b>roteiro do Reels</b>: imprima, grave e envie os takes.</p>
-    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Fechar</button>
-      <a class="btn" href="{% url 'captacao:estudio_carro' v.pk %}">Ir para o carro</a></div>
+    <p class="err">Stories usam os takes do carro, e este carro ainda não tem. Comece pelo <b>roteiro do Reels</b>: imprima, grave e envie os takes.</p>
+    <footer><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Fechar</button>
+      <a class="btn" href="{% url 'captacao:estudio_carro' v.pk %}">Ir para o carro</a></footer>
   {% else %}
-    {% if tipo == 'story' %}<label class="l">Qual Story? <small style="color:var(--mu)">Takes + narração, só com dados reais do carro. Na próxima tela você revisa as cenas e aprova.</small></label>
-    <div class="nv-lista">{% for c in catalogo %}<label class="nv-op"><input type="radio" name="story" value="{{ c.tipo }}|{{ c.sub }}" {% if forloop.first %}checked{% endif %}>
-      <span class="nv-ic">{{ c.icone }}</span><span class="nv-tx"><b>{{ c.nome }}</b><small>{{ c.desc }}</small>{% if c.adesivo %}<em>Adesivo: {{ c.adesivo }}</em>{% endif %}</span></label>{% endfor %}</div>{% endif %}
-    {% if tipo == 'reels' %}<p style="margin:0 0 8px;color:var(--tx2)">O Studio monta a copy do Reels (abertura, planos e falas). Você grava, envia os takes e revisa o Reels antes de gerar.</p>{% endif %}
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Cancelar</button><button class="btn">{% if tipo == 'reels' %}Gerar a copy{% else %}Ver as cenas{% endif %} →</button></div>
+    {% if tipo == 'story' %}
+      <ol class="nv-espinha" aria-label="Todo Story segue este roteiro">
+        <li>Apresenta</li><li>Destaques</li><li>Confiança</li><li>Preço</li><li>WhatsApp</li>
+      </ol>
+
+      <fieldset>
+        <legend>O que este vídeo vai vender?</legend>
+        <div class="nv-cards">{% for d in direcoes %}
+          <label class="nv-card"><input type="radio" name="direcao" value="{{ d.chave }}" {% if forloop.first %}checked{% endif %}>
+            <b>{{ d.nome }}</b>{% if d.mais_rende %}<em class="nv-top">★ Mais rende</em>{% endif %}{% if d.resultado %}<em>{{ d.resultado.views }} views · {{ d.resultado.conversas }} conversa{{ d.resultado.conversas|pluralize }}</em>{% endif %}<small>{% if d.itens %}{{ d.itens|join:" · " }}{% else %}{{ d.desc }}{% endif %}</small></label>{% empty %}
+          <label class="nv-card"><input type="radio" name="direcao" value="completo" checked><b>Venda completa</b><small>Os melhores itens, a segurança e as condições.</small></label>{% endfor %}
+        </div>
+      </fieldset>
+
+      {% if not medidas %}<p class="nv-dica" style="margin-top:-6px">Depois de postar, anote visualizações e conversas na página do vídeo: o Studio passa a indicar o que mais rende.</p>{% endif %}
+
+      <fieldset>
+        <legend>Quer uma dinâmica junto? <small>opcional</small></legend>
+        <div class="nv-chips">
+          <label class="nv-chip"><input type="radio" name="dinamica" value="" checked><span>Sem dinâmica</span></label>
+          {% for d in dinamicas %}<label class="nv-chip" title="{{ d.desc }}"><input type="radio" name="dinamica" value="{{ d.chave }}" data-dica="{{ d.desc }} Adesivo ao postar: {{ d.adesivo }}."><span>{{ d.nome }}</span></label>{% endfor %}
+        </div>
+        <p class="nv-dica" aria-live="polite">O vídeo vai direto ao WhatsApp.</p>
+      </fieldset>
+
+      <label class="l" for="nv-ideia">Alguma ideia para este vídeo? <small>opcional · a IA usa na abertura e na chamada</small></label>
+      <input id="nv-ideia" type="text" name="ideia" maxlength="160" placeholder="Ex.: clima de fim de semana na praia">
+    {% else %}
+      <p class="nv-dica">O Studio monta a copy do Reels (abertura, planos e falas). Você grava, envia os takes e revisa antes de gerar.</p>
+    {% endif %}
+    <footer><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Cancelar</button>
+      <button class="btn">{% if tipo == 'reels' %}Gerar a copy{% else %}Ver as cenas{% endif %} →</button></footer>
   {% endif %}
 </form>
 <style>
-  .nv-lista{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:44vh;overflow:auto;margin:6px 0 12px}
-  .nv-op{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--line2);border-radius:var(--r-sm);padding:9px;background:var(--sf2);cursor:pointer}
-  .nv-op:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}.nv-op input{position:absolute;opacity:0}
-  .nv-ic{font-size:20px;line-height:1.2}.nv-tx{display:flex;flex-direction:column;min-width:0;gap:1px}.nv-tx small{color:var(--mu);font-size:12px}.nv-tx em{font-style:normal;color:var(--brand);font-size:11px;font-weight:700}
-  @media(max-width:560px){.nv-lista{grid-template-columns:1fr}}
+  .nv{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .nv header h2{margin:0}.nv header p{margin:2px 0 0;color:var(--mu);font-size:13px}
+  .nv fieldset{border:0;margin:0;padding:0;min-width:0}
+  .nv legend{padding:0;margin:0 0 7px;font-weight:700;font-size:13.5px}.nv small{color:var(--mu);font-weight:400}
+  .nv-espinha{display:flex;gap:4px;list-style:none;margin:0;padding:0;counter-reset:p}
+  .nv-espinha li{flex:1;min-width:0;text-align:center;font-size:11px;font-weight:600;color:var(--mu);border-top:3px solid var(--brand-line);padding-top:5px}
+  .nv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .nv-card{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line2);border-radius:var(--r-sm);padding:10px 11px;background:var(--sf2);cursor:pointer}
+  .nv-card small{font-size:11.5px;line-height:1.35}.nv-card em{font-style:normal;font-size:11px;color:var(--tx2)}.nv-card em.nv-top{color:var(--brand);font-weight:700}
+  .nv-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .nv-chip span{display:inline-block;border:1px solid var(--line2);border-radius:999px;padding:6px 12px;background:var(--sf2);font-size:12.5px;cursor:pointer}
+  .nv input[type=radio]{position:absolute;opacity:0;width:1px;height:1px}
+  .nv-card:has(input:checked),.nv-chip input:checked+span{border-color:var(--brand);background:var(--brand-soft)}
+  .nv-card:has(input:focus-visible),.nv-chip input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}
+  .nv-chip{position:relative}.nv-card{position:relative}
+  .nv-dica{margin:8px 0 0;color:var(--mu);font-size:12.5px}
+  .nv label.l{margin:0 0 -8px}
+  .nv footer{position:sticky;bottom:0;display:flex;gap:8px;justify-content:flex-end;margin:0 -20px -20px;padding:12px 20px;background:var(--sf);border-top:1px solid var(--line2)}
 </style>
