@@ -147,6 +147,7 @@ META_CAPI_ACCESS_TOKEN = env("META_CAPI_ACCESS_TOKEN")
 META_GRAPH_API_VERSION = env("META_GRAPH_API_VERSION", "v23.0")
 META_TEST_EVENT_CODE = env("META_TEST_EVENT_CODE")
 META_CAPI_ENABLED = env_bool("META_CAPI_ENABLED", False)
+META_CAPI_ANUNCIO_WHATSAPP = env_bool("META_CAPI_ANUNCIO_WHATSAPP", False)   # informar etapas de quem veio de anúncio no WhatsApp
 
 # --- Medição do formulário, teste A/B e consentimento (LGPD) ---
 AB_ATIVO = env_bool("AB_ATIVO", True)
@@ -175,14 +176,13 @@ ESTOQUE_FONTE = env("ESTOQUE_FONTE", "autocerto").strip().lower() or "autocerto"
 ESTOQUE_PG = {"host": env("ESTOQUE_PG_HOST"), "porta": int(env("ESTOQUE_PG_PORTA", "5432") or 5432), "banco": env("ESTOQUE_PG_BANCO"),
               "usuario": env("ESTOQUE_PG_USUARIO"), "senha": env("ESTOQUE_PG_SENHA")}
 ESTOQUE_PG_INTERVALO_SEG = int(env("ESTOQUE_PG_INTERVALO_SEG", "60") or 60)
-# WhatsApp Business Platform (API oficial da Meta). Vazio = desligado (follow-up vira tarefa do SDR).
-WHATSAPP_PHONE_ID = env("WHATSAPP_PHONE_ID")          # ID do número (não é o telefone)
-WHATSAPP_WABA_ID = env("WHATSAPP_WABA_ID")
-WHATSAPP_TOKEN = env("WHATSAPP_TOKEN")                # token permanente do usuário do sistema
-WHATSAPP_APP_SECRET = env("WHATSAPP_APP_SECRET")      # valida a assinatura do webhook
-WHATSAPP_VERIFY_TOKEN = env("WHATSAPP_VERIFY_TOKEN")  # texto que você escolhe e informa na Meta ao cadastrar o webhook
-WHATSAPP_LIMITE_DIARIO = int(env("WHATSAPP_LIMITE_DIARIO", "250") or 250)   # mensagens de campanha por 24 h (tier da conta)
-WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION", "v21.0") or "v21.0"
+# WhatsApp pela Evolution API (roda no próprio servidor; ver docs/WHATSAPP.md). Vazio = WhatsApp desligado.
+EVOLUTION_URL = env("EVOLUTION_URL").rstrip("/")                     # ex.: http://127.0.0.1:8080
+EVOLUTION_API_KEY = env("EVOLUTION_API_KEY")                         # a mesma AUTHENTICATION_API_KEY da Evolution
+EVOLUTION_INSTANCIA = env("EVOLUTION_INSTANCIA", "topcar") or "topcar"
+EVOLUTION_WEBHOOK_TOKEN = env("EVOLUTION_WEBHOOK_TOKEN")             # a Evolution manda este valor ao entregar mensagens
+EVOLUTION_WEBHOOK_URL = env("EVOLUTION_WEBHOOK_URL") or f"{SITE_URL}/whatsapp/webhook/"
+WHATSAPP_MIDIA_DIR = Path(env("WHATSAPP_MIDIA_DIR") or BASE_DIR / "media_cache" / "whatsapp")
 # Caixa de e-mail que recebe os leads dos portais (Napista, Mobiauto, OLX). Vazio = leitura desligada.
 PORTAIS_IMAP_HOST = env("PORTAIS_IMAP_HOST")
 PORTAIS_IMAP_PORTA = int(env("PORTAIS_IMAP_PORTA", "993") or 993)

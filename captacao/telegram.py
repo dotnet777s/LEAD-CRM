@@ -201,8 +201,12 @@ def avisar_mensagem_whatsapp(lead, texto, wamid, followup_parou=False):
 def alertas_followup(agora=None):
     """Resumo das tarefas de follow-up que venceram agora (um aviso por janela de 15 min, com os nomes)."""
     from . import followup
+    from .models import FollowUpConfig
     agora = agora or timezone.now()
     novos = [f for f in followup.devidos(agora) if f.proximo_em >= agora - timedelta(minutes=20)]
+    from . import whatsapp
+    if FollowUpConfig.obter().envio_automatico and whatsapp.conectado():
+        novos = [f for f in novos if f.falhas]                 # os outros saem sozinhos
     if not novos:
         return 0
     linhas = [f"• {esc(f.lead.nome)} · {esc((f.lead.carro_texto or 'sem carro').split(' · ')[0])}" for f in novos[:10]]

@@ -6,12 +6,13 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from captacao import avisos, campanhas, classificacao, modelos, services, whatsapp
-from captacao.models import (Agendamento, Atividade, Aviso, Campanha, CampanhaEnvio, Etiqueta, Lead, ModeloWhatsApp, Procura,
+from captacao import avisos, campanhas, classificacao, envios, modelos, services, whatsapp
+from captacao.models import (Agendamento, Atividade, Aviso, Campanha, CampanhaEnvio, Etiqueta, FollowUpConfig, Lead, ModeloWhatsApp, Procura,
                              Profissional)
 
 from .helpers import novo_veiculo
-from .test_central import API, Logado, lead, resposta_ok
+from .falso_wa import API, ROTA, conectar_wa, resposta_erro, resposta_ok
+from .test_central import Logado, lead
 
 
 def modelo_ok(nome="retomada", corpo="Olá, {{1}}! {{2}}.", variaveis=("nome", "saudacao"), **kw):
@@ -44,34 +45,15 @@ class VariaveisTests(TestCase):
 
 @override_settings(**API)
 class EnvioModeloTests(TestCase):
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_envia_variaveis_e_cabecalho(self, post):
         post.return_value = resposta_ok()
         m = modelo_ok(header_tipo="IMAGE", header_url="https://x/foto.jpg")
-        msg = whatsapp.enviar_modelo(lead(), m)
-        comp = post.call_args.kwargs["json"]["template"]["components"]
-        self.assertEqual(comp[0], {"type": "header", "parameters": [{"type": "image", "image": {"link": "https://x/foto.jpg"}}]})
-        self.assertEqual([p["text"] for p in comp[1]["parameters"]][0], "Maria")
-        self.assertTrue(msg.texto.startswith("Olá, Maria!"))
-
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_criar_modelo_nomeado(self, post):
-        post.return_value = mock.Mock(status_code=200, json=lambda: {"status": "PENDING"})
-        whatsapp.criar_modelo_nomeado("retomada", "UTILITY", "Olá, {{nome}}! Aqui é da {{remetente}}.")
-        corpo = post.call_args.kwargs["json"]["components"][0]
-        self.assertEqual(corpo["text"], "Olá, {{1}}! Aqui é da {{2}}.")
-        self.assertEqual(corpo["example"], {"body_text": [["Maria", "TopCar Veículos"]]})
-        m = ModeloWhatsApp.objects.get()
-        self.assertEqual((m.variaveis, m.corpo_local), (["nome", "remetente"], "Olá, {{nome}}! Aqui é da {{remetente}}."))
-        with self.assertRaises(whatsapp.WhatsAppErro):
-            whatsapp.criar_modelo_nomeado("x", "UTILITY", "Oi {{inventada}}")
-
-    @mock.patch("captacao.whatsapp.requests.get")
-    def test_sincronizar_detecta_cabecalho_de_midia(self, get):
-        get.return_value = mock.Mock(status_code=200, json=lambda: {"data": [{"name": "foto", "language": "pt_BR", "status": "APPROVED", "category": "MARKETING",
-                                     "components": [{"type": "HEADER", "format": "IMAGE"}, {"type": "BODY", "text": "Oi {{1}}"}]}]})
-        whatsapp.sincronizar_modelos()
-        self.assertEqual(ModeloWhatsApp.objects.get().header_tipo, "IMAGE")
+        enviada = whatsapp.enviar_modelo(lead(), m)
+        corpo = post.call_args.kwargs["json"]
+        self.assertEqual((corpo["mediatype"], corpo["media"]), ("image", "https://x/foto.jpg"))
+        self.assertTrue(corpo["caption"].startswith("Olá, Maria!"))
+        self.assertTrue(enviada.texto.startswith("Olá, Maria!"))
 
 
 @override_settings(**API)
@@ -99,7 +81,7 @@ class AvisosTests(Logado):
         self.assertIn("erro", r["Location"])
         self.assertEqual(Aviso.objects.count(), 0)
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_recorrencia_agenda_a_proxima(self, post):
         post.return_value = resposta_ok()
         a = Aviso.objects.create(lead=self.l1, modelo=self.m, enviar_em=timezone.now() - timedelta(minutes=1), recorrencia="semanal")
@@ -116,9 +98,9 @@ class AvisosTests(Logado):
         self.assertEqual(avisos.proxima_data(d, "trimestral").month, 4)
         self.assertIsNone(avisos.proxima_data(d, ""))
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_falha_e_reenviar_cancelar_arquivar(self, post):
-        post.return_value = mock.Mock(status_code=400, json=lambda: {"error": {"message": "Business eligibility payment issue"}})
+        post.return_value = resposta_erro("Business eligibility payment issue")
         a = Aviso.objects.create(lead=self.l1, modelo=self.m, enviar_em=timezone.now() - timedelta(minutes=1))
         avisos.rodar()
         a.refresh_from_db()
@@ -133,7 +115,7 @@ class AvisosTests(Logado):
         self.client.post(f"/historico/{a.pk}/arquivar/")
         self.assertContains(self.client.get("/historico/?ver=arquivados"), "Maria")
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_quem_saiu_nao_recebe_e_limite_diario(self, post):
         post.return_value = resposta_ok()
         self.l1.nao_contatar = True
@@ -142,9 +124,10 @@ class AvisosTests(Logado):
         self.assertEqual(avisos.rodar(), 0)
         a.refresh_from_db()
         self.assertEqual(a.status, "cancelado")
-        with override_settings(WHATSAPP_LIMITE_DIARIO=0):
-            Aviso.objects.create(lead=self.l2, modelo=self.m, enviar_em=timezone.now() - timedelta(minutes=1))
-            self.assertEqual(avisos.rodar(), 0)
+        FollowUpConfig.obter()
+        FollowUpConfig.objects.update(limite_diario=0)
+        Aviso.objects.create(lead=self.l2, modelo=self.m, enviar_em=timezone.now() - timedelta(minutes=1))
+        self.assertIsNone(envios.rodar())
         post.assert_not_called()
 
 
@@ -193,7 +176,7 @@ class CampanhaTiposTests(Logado):
         self.assertIn("R$ 59.900", e.extras["preco"])
         self.assertIn("/v/", e.extras["link"])
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_regua_inscreve_quem_recebe_a_etiqueta_depois_de_ativa(self, post):
         post.return_value = resposta_ok()
         m2 = modelo_ok(nome="segundo", corpo="Passando de novo, {{1}}", variaveis=("nome",))
@@ -208,7 +191,7 @@ class CampanhaTiposTests(Logado):
         self.assertEqual(sorted(c.envios.values_list("passo", flat=True)), [1, 2])
         self.assertEqual(campanhas.ao_etiquetar(self.a, self.tag), 0)               # não duplica
         self.assertEqual(campanhas.rodar_lote(), 1)                                 # o passo de 3 dias ainda não venceu
-        self.assertEqual(post.call_args.kwargs["json"]["template"]["name"], "retomada")
+        self.assertTrue(post.call_args.kwargs["json"]["text"].startswith("Olá, "))
 
     def test_aniversario_envia_so_no_dia(self):
         hoje = timezone.localdate()

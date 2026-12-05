@@ -10,6 +10,8 @@ import re
 from django.db import transaction
 
 from . import campanhas, funil, services, utils
+from django.utils import timezone
+
 from .models import Etiqueta, Historico, Lead, RegraClassificacao
 
 
@@ -18,7 +20,10 @@ ETIQUETAS_PADRAO = [
     ("Quer visitar", "#a78bfa", False), ("Quente", "#ef5350", False), ("OLX", "#7c3aed", False), ("Napista", "#fb923c", False),
     ("Mobiauto", "#14b8a6", False), ("Instagram", "#ec4899", False), ("Facebook", "#3b82f6", False), ("Anúncio pago", "#22c55e", False),
     ("Site", "#94a3b8", False), ("Não contatar", "#6b7280", True),
+    ("Landing page", "#0ea5e9", False), ("Anúncio WhatsApp", "#16a34a", False),
 ]
+# etiquetas que dizem de onde o lead veio: criadas na hora se faltarem (CRM que já existia antes delas)
+ETIQUETAS_DE_ORIGEM = {"OLX", "Napista", "Mobiauto", "Anúncio pago", "Landing page", "Anúncio WhatsApp"}
 
 REGRAS_PADRAO = [
     ("Pediu preço ou condições", "preço, preco, valor, quanto, quanto é, quanto custa, parcela, simular, simulação, ainda tem, está disponível, tem disponível",
@@ -53,6 +58,9 @@ def etiqueta(nome):
 def etiquetar(lead, nome, texto_historico=""):
     """Põe a etiqueta (pelo nome) no lead se ele ainda não tiver. Devolve True se pôs agora."""
     e = etiqueta(nome)
+    if not e and nome in ETIQUETAS_DE_ORIGEM:
+        cor = next(c for n, c, _ in ETIQUETAS_PADRAO if n == nome)
+        e = Etiqueta.objects.get_or_create(nome=nome, defaults={"cor": cor, "ordem": Etiqueta.objects.count()})[0]
     if not e or lead.etiquetas.filter(pk=e.pk).exists():
         return False
     lead.etiquetas.add(e)
@@ -63,11 +71,24 @@ def etiquetar(lead, nome, texto_historico=""):
 
 
 def etiquetar_origem(lead):
-    """Etiqueta de onde veio: portal, anúncio pago ou site."""
+    """Etiqueta de onde veio: o portal, ou o anúncio que levou à página de captura."""
     if lead.portal:
         etiquetar(lead, lead.get_portal_display())
     elif lead.origem == Lead.Origem.META_LP:
         etiquetar(lead, "Anúncio pago")
+        etiquetar(lead, "Landing page")
+
+
+def veio_de_anuncio_no_whatsapp(lead, anuncio=None, quando=None):
+    """O cliente clicou num anúncio que abre direto o WhatsApp: etiqueta e guarda de qual anúncio veio."""
+    anuncio = anuncio or {}
+    lead.anuncio_wa_em = lead.anuncio_wa_em or quando or timezone.now()
+    lead.anuncio_id = str(anuncio.get("sourceId") or "")[:60] or lead.anuncio_id
+    lead.ctwa_clid = str(anuncio.get("ctwaClid") or "")[:500] or lead.ctwa_clid
+    lead.utm_content = lead.utm_content or lead.anuncio_id
+    lead.save(update_fields=["anuncio_wa_em", "anuncio_id", "ctwa_clid", "utm_content", "atualizado_em"])
+    etiquetar(lead, "Anúncio pago")
+    etiquetar(lead, "Anúncio WhatsApp")
 
 
 def _norm(t):

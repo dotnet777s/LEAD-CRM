@@ -4,14 +4,14 @@
 {% block content %}
 {% include "captacao/_abas.html" with grupo="config" ativa="modelos" %}
 <div class="pg">
-  <div class="titulo-pg"><div><h1>Modelos de mensagem</h1><small>Os modelos da Meta permitem falar com o cliente fora da janela de 24 h e fazer campanhas. Precisam ser aprovados.</small></div>
-    {% if gestor %}<form method="post" action="{% url 'captacao:modelos_acao' 'sincronizar' %}">{% csrf_token %}<button class="btn sec sm" {% if not api or not tem_waba %}disabled title="Conecte a API e informe o WHATSAPP_WABA_ID"{% endif %}>Sincronizar com a Meta</button></form>{% endif %}</div>
+  <div class="titulo-pg"><div><h1>Modelos de mensagem</h1><small>Textos com variáveis para avisos e campanhas. Ficam prontos para usar assim que salvos.</small></div></div>
   {% if msg %}<p class="ok-msg">{{ msg }}</p>{% endif %}{% if erro %}<p class="err">{{ erro }}</p>{% endif %}
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
-  {% for m in modelos %}<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>{{ m.nome }}</b><span class="badge {% if m.aprovado %}enviado{% elif m.status == 'REJECTED' %}erro{% else %}pendente{% endif %}">{{ m.status|default:"?" }}</span></div>
-    <small style="color:var(--mu)">{{ m.categoria }} · {{ m.idioma }} · {{ m.n_variaveis }} variável(is)</small><p style="margin:8px 0 0;white-space:pre-wrap">{{ m.corpo }}</p>
-    {% if m.header_tipo and gestor %}<form method="post" action="{% url 'captacao:modelos_acao' 'cabecalho' %}" style="display:flex;gap:6px;margin-top:8px">{% csrf_token %}<input type="hidden" name="modelo" value="{{ m.pk }}"><input type="text" name="url" value="{{ m.header_url }}" placeholder="Link https da {% if m.header_tipo == 'VIDEO' %}vídeo{% else %}imagem{% endif %} do cabeçalho"><button class="btn sec sm">Salvar</button></form>{% endif %}</div>
-  {% empty %}<div class="vazio-g" style="grid-column:1/-1">Nenhum modelo ainda. {% if api %}Clique em “Sincronizar com a Meta” ou crie um abaixo.{% else %}Conecte a API do WhatsApp para sincronizar.{% endif %}</div>{% endfor %}
+  {% for m in modelos %}<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>{{ m.nome }}</b>{% if not m.aprovado %}<span class="badge pendente">inativo</span>{% endif %}</div>
+    <p style="margin:8px 0 0;white-space:pre-wrap">{{ m.corpo_local|default:m.corpo }}</p>
+    {% if m.header_tipo %}<small style="color:var(--mu)">Com {% if m.header_tipo == 'VIDEO' %}vídeo{% else %}imagem{% endif %}: {{ m.header_url|truncatechars:60 }}</small>{% endif %}
+    {% if gestor %}<form method="post" action="{% url 'captacao:modelos_acao' 'excluir' %}" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="modelo" value="{{ m.pk }}"><button class="link" style="color:var(--rd);padding:2px 0">Apagar</button></form>{% endif %}</div>
+  {% empty %}<div class="vazio-g" style="grid-column:1/-1">Nenhum modelo ainda. Crie um abaixo.</div>{% endfor %}
   </div>
   {% if gestor %}
   <div class="box" style="margin-top:14px"><h2>Novo modelo</h2>
@@ -19,11 +19,12 @@
       <div class="grid" style="grid-template-columns:minmax(0,1fr) 340px;align-items:start">
       <div>
         <label class="l">Nome do modelo * (letras minúsculas e _)<input type="text" name="nome" placeholder="ex.: retomada_interesse" maxlength="100" required></label>
-        <label class="l">Categoria<select name="categoria"><option value="UTILITY">Utilidade (atendimento, retomada)</option><option value="MARKETING">Marketing (ofertas)</option></select></label>
+        <label class="l">Imagem ou vídeo junto (opcional)<select name="header_tipo"><option value="">Só texto</option><option value="IMAGE">Com imagem</option><option value="VIDEO">Com vídeo</option></select></label>
+        <label class="l">Link https da imagem ou do vídeo<input type="text" name="url" maxlength="500" placeholder="https://..."></label>
         <label class="l">Conteúdo * <span style="float:right" id="cont-c">0/800</span><textarea name="corpo" id="corpo-m" rows="6" maxlength="800" placeholder="Digite {% templatetag openvariable %} para ver as variáveis disponíveis" required></textarea></label>
         <div class="vars">{% for k, v in variaveis.items %}<button type="button" data-v="{{ k }}" title="{{ v.0 }}">{% templatetag openvariable %}{{ k }}{% templatetag closevariable %}</button>{% endfor %}</div>
-        <small style="color:var(--mu)">A Meta exige que o texto não comece nem termine com uma variável e analisa o conteúdo antes de aprovar.</small>
-        <button class="btn" style="margin-top:10px;display:block" {% if not api or not tem_waba %}disabled{% endif %}>Enviar para aprovação da Meta</button>
+        <small style="color:var(--mu)">Salvar um modelo com o mesmo nome substitui o texto anterior.</small>
+        <button class="btn" style="margin-top:10px;display:block">Salvar modelo</button>
       </div>
       <div><div class="sec-t" style="margin-top:0">Pré-visualização</div><div class="previa-wa"><small style="color:#8a9aa5">João Silva · (11) 99999-9999</small><div class="m" id="previa-m">Sua mensagem aparecerá aqui...</div></div></div>
       </div>

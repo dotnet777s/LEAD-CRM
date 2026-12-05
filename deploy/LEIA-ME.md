@@ -48,13 +48,11 @@ bash /opt/adcrm/deploy/atualizar.sh
 2. No `/opt/adcrm/.env`: `PORTAIS_IMAP_HOST`, `PORTAIS_IMAP_USER`, `PORTAIS_IMAP_PASS` (Gmail: ative o IMAP e use senha de app) e `PORTAIS_ATIVOS=olx`.
 3. `systemctl restart adcrm-portais` e acompanhe com `journalctl -u adcrm-portais -f`. A tela **Portais** do CRM mostra cada e-mail lido.
 
-## WhatsApp (API oficial da Meta)
-1. No `.env`: `WHATSAPP_PHONE_ID`, `WHATSAPP_WABA_ID`, `WHATSAPP_TOKEN` (usuário do sistema, permanente), `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` (texto que você inventa) e, se quiser, `WHATSAPP_LIMITE_DIARIO`.
-2. `systemctl restart adcrm-web adcrm-telegram`.
-3. Na Meta (app > WhatsApp > Configuração): URL de callback `https://contato.topcarpe.com.br/whatsapp/webhook/`, o mesmo token de verificação, e assine o campo **messages**.
-   Atenção: a conta só tem um webhook por vez; ao trocar, o Avise Aí deixa de receber as mensagens novas.
-4. No CRM: **WhatsApp** (confere a conexão), **Modelos** (sincronize ou crie os templates e espere a aprovação), **Follow-up > Configurar** (preencha o nome do template de cada tentativa e, se quiser, ligue o envio automático) e **Campanhas**.
-5. Conversas, follow-up e campanhas só enviam pela API depois dos passos acima; antes disso o CRM continua funcionando com o WhatsApp do celular.
+## WhatsApp (Evolution API)
+1. `bash /opt/adcrm/deploy/evolution/instalar.sh` (Docker; gera as chaves no servidor e liga o `adcrm-whatsapp`).
+2. No CRM: **Configurações > WhatsApp > Conectar** e ler o QR Code com o celular da loja.
+3. Opcional: **Follow-up > Configurar** para ligar o envio automático e ajustar o ritmo.
+Detalhes e riscos em `docs/WHATSAPP.md`.
 
 ## Motor de vídeo na máquina da loja (se o VPS não der conta)
 O CRM fica no VPS e o Studio roda no computador da loja. As duas máquinas se enxergam por uma rede privada (ex.: Tailscale);

@@ -10,12 +10,16 @@ import hashlib
 import html
 import imaplib
 import re
-from email.utils import parseaddr
+from datetime import timedelta
+from email.utils import parseaddr, parsedate_to_datetime
 
 from django.conf import settings
+from django.utils import timezone
 
-from . import services, utils
+from . import followup, services, utils
 from .models import PortalMensagem
+
+RECENTE = timedelta(hours=2)          # e-mail mais antigo que isso não dispara o contato na hora
 
 # remetente (domínio) -> portal. Se o e-mail for encaminhado de outra caixa, usamos palavras do assunto/corpo.
 DOMINIOS = {"napista": ("napista.com.br",), "mobiauto": ("mobiauto.com.br", "mobiauto.com"), "olx": ("olx.com.br", "olxbr.com.br")}
@@ -153,6 +157,18 @@ def achar_veiculo(dados):
     return certos[0] if len(certos) == 1 else None
 
 
+def _data_do_email(msg, agora):
+    """(quando o e-mail chegou, se é recente). Sem data legível, não conta como recente."""
+    try:
+        data = parsedate_to_datetime(str(msg.get("Date")))
+        if timezone.is_naive(data):
+            return agora, False
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return agora, False
+    data = min(data, agora)
+    return data, agora - data <= RECENTE
+
+
 def processar(msg):
     """Processa um e-mail já lido. Devolve o PortalMensagem gravado. Idempotente pelo Message-ID."""
     mid = (msg.get("Message-ID") or "").strip()[:250]
@@ -180,8 +196,13 @@ def processar(msg):
         reg.status, reg.erro = PortalMensagem.Status.SEM_TELEFONE, "Telefone não encontrado no e-mail."
         reg.save()
         return reg
+    agora = timezone.now()
+    quando, recente = _data_do_email(msg, agora)
     lead, criado = services.criar_lead_portal(portal, dados["nome"] or "Cliente do portal", dados["telefone"], dados["carro"],
-                                              achar_veiculo(dados), dados["mensagem"], dados["email"], tipo=dados["tipo"])
+                                              achar_veiculo(dados), dados["mensagem"], dados["email"], agora=quando,
+                                              tipo=dados["tipo"])
+    if criado and recente and portal == "olx":      # chegou agora: o follow-up começa já (a fila respeita o ritmo)
+        followup.iniciar(lead, agora, imediato=True)
     reg.lead = lead
     reg.status = PortalMensagem.Status.CRIADO if criado else PortalMensagem.Status.ATUALIZADO
     reg.save()

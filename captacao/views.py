@@ -17,7 +17,7 @@ from django.views.generic import TemplateView
 from catalogo.models import Veiculo
 
 from . import followup, funil, services, utils, whatsapp
-from .forms import LeadManualForm
+from .forms import LeadManualForm, origens_manuais
 from .models import Etiqueta, EventoMeta, Lead
 
 LIMITE_COLUNA = 60
@@ -152,7 +152,7 @@ def render_detalhe(request, lead, erro_wa=""):
         "com_form": [c for c in funil.chaves() if funil.com_form(c)],
         "etiquetas_todas": Etiqueta.objects.all(), "fu": fu, "ultimo_fu": lead.followups.exclude(status__in=["ativo", "pausado"]).order_by("-id").first(),
         "conversa": list(lead.mensagens_wa.order_by("-criado_em")[:20])[::-1], "wa_ligado": whatsapp.configurado(),
-        "wa_janela": whatsapp.configurado() and whatsapp.janela_aberta(lead.telefone), "erro_wa": erro_wa})
+        "erro_wa": erro_wa})
 
 
 class DetalheView(Base, View):
@@ -258,14 +258,14 @@ class MoverDiretoView(Base, View):
 class NovoLeadView(Base, View):
     def get(self, request):
         return render(request, "captacao/_novo.html", {
-            "origens": [c for c in Lead.Origem.choices if c[0] != Lead.Origem.META_LP],
+            "origens": origens_manuais(),
             "carros": Veiculo.objects.filter(status__in=Veiculo.EM_LOJA).order_by("marca", "modelo"), "erros": {}})
 
     def post(self, request):
         f = LeadManualForm(request.POST)
         if not f.is_valid():
             r = render(request, "captacao/_novo.html", {
-                "origens": [c for c in Lead.Origem.choices if c[0] != Lead.Origem.META_LP], "erros": f.errors,
+                "origens": origens_manuais(), "erros": f.errors,
                 "carros": Veiculo.objects.filter(status__in=Veiculo.EM_LOJA).order_by("marca", "modelo"), "dados": request.POST})
             return r
         d = f.cleaned_data

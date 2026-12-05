@@ -35,11 +35,10 @@
 {% empty %}<small style="color:var(--mu)">Sem mensagens ainda.</small>{% endfor %}</div>
 {% if wa_ligado %}
 {% if erro_wa %}<p class="err">{{ erro_wa }}</p>{% endif %}
-{% if wa_janela %}
 <form hx-post="{% url 'captacao:lead_enviar' lead.pk %}" hx-target="#dlg-box" style="display:flex;gap:6px;margin-top:8px">
-  <input type="text" name="texto" placeholder="Responder pelo WhatsApp…" maxlength="1500" autocomplete="off"><button class="btn sm">Enviar</button>
+  <input type="text" name="texto" placeholder="Responder pelo WhatsApp…" maxlength="1500" autocomplete="off" {% if lead.nao_contatar %}disabled{% endif %}><button class="btn sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar</button>
 </form>
-{% else %}<small style="color:var(--am)">Fora da janela de 24 h: só dá para enviar template aprovado (o cliente precisa responder primeiro).</small>{% endif %}
+<a href="{% url 'captacao:conversas' %}?lead={{ lead.pk }}" style="display:inline-block;margin-top:6px">Abrir a conversa completa</a>
 {% endif %}
 {% endif %}
 

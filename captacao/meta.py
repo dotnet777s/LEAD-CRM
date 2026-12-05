@@ -42,6 +42,8 @@ def user_data(lead=None, ip="", user_agent="", fbp="", fbc=""):
         if ln:
             ud["ln"] = [utils.sha256(ln)]
         ud["external_id"] = [utils.sha256(str(lead.uuid))]
+        if lead.email:
+            ud["em"] = [utils.sha256(lead.email.strip().lower())]
     if ip:
         ud["client_ip_address"] = str(ip)
     if user_agent:
@@ -97,18 +99,38 @@ def enfileirar_evento_web(nome, event_id, request_info, veiculo=None, lead=None,
     return enfileirar(nome, event_id, montar_evento(nome, event_id, ud, cd, "website", url), lead)
 
 
+def pode_informar(lead):
+    """Que leads podem ser informados à Meta: os da página que aceitaram os cookies e, se ligado no .env, os que
+    vieram de anúncio que abre o WhatsApp (esses nunca viram o aviso de cookies)."""
+    if lead.de_anuncio and lead.consent_meta:
+        return "site"
+    if settings.META_CAPI_ANUNCIO_WHATSAPP and lead.anuncio_wa_em and lead.origem != Lead.Origem.META_LP:
+        return "whatsapp"
+    return ""
+
+
 def enfileirar_evento_crm(lead, etapa):
     """QualifiedLead / Schedule / Purchase: no máximo um por lead (event_id = '<uuid>:<evento>').
-    Só leads de anúncio entram. Devolve o EventoMeta ou None."""
-    if etapa not in EVENTOS_CRM or not lead.de_anuncio or not lead.consent_meta:
-        return None      # sem consentimento de marketing, nada vai à Meta
+    Devolve o EventoMeta ou None. Quem pulou direto para visita ou venda também conta como qualificado."""
+    canal = pode_informar(lead) if etapa in EVENTOS_CRM else ""
+    if not canal:
+        return None
+    if etapa != Lead.Etapa.QUALIFICADO:
+        _enfileirar_do_crm(lead, Lead.Etapa.QUALIFICADO, canal)
+    return _enfileirar_do_crm(lead, etapa, canal)
+
+
+def _enfileirar_do_crm(lead, etapa, canal):
     nome, fonte = EVENTOS_CRM[etapa]
+    if canal == "whatsapp" and fonte == "system_generated":
+        fonte = "chat"
     event_id = f"{lead.uuid}:{nome}"
     if nome == "Purchase":
         veiculo, valor = lead.veiculo_vendido or lead.veiculo, lead.valor_venda
     else:
         veiculo, valor = lead.veiculo, None
-    cd = custom_data(veiculo=veiculo, valor=valor, classe=lead.classe)
+    cd = custom_data(veiculo=veiculo, valor=valor, classe=lead.classe,
+                     extra={"event_source": "crm", "lead_event_source": "CRM TopCar"})
     ev = montar_evento(nome, event_id, user_data(lead=lead), cd, fonte)
     ev, criado = enfileirar(nome, event_id, ev, lead)
     if criado:

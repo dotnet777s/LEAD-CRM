@@ -1,6 +1,8 @@
 """Conversas: a caixa de entrada do WhatsApp dentro do CRM (no estilo do Avise Aí): lista com abas e filtros,
 conversa com barra de ações, funil na própria conversa, anexos, simulação de parcela, localização e notas."""
 import io
+import mimetypes
+import re
 from datetime import timedelta
 
 from django.conf import settings
@@ -23,6 +25,9 @@ ABAS = [("todas", "Todas"), ("meus", "Meus"), ("portais", "Portais"), ("arquivad
 FILTROS = [("todas", "Todas"), ("nao_lidas", "Não lidas"), ("minhas", "Minhas"), ("agendados", "Agendados"), ("programadas", "Programadas"),
            ("loja", "Esperando cliente"), ("cliente", "Cliente esperando"), ("sem_humano", "Sem humano"), ("sem_conversa", "Sem conversa")]
 LIMITE_ARQUIVO = 16 * 1024 * 1024
+REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+INLINE = {"image/jpeg", "image/png", "image/webp", "image/gif", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "audio/amr",
+          "audio/webm", "audio/wav", "video/mp4", "video/3gpp", "video/webm", "application/pdf"}
 
 
 def _conversas(user, filtro="todas", q="", tag="", aba="todas"):
@@ -71,18 +76,6 @@ def total_nao_lidas(user):
     return (WhatsAppMensagem.objects.filter(direcao="in", lida=False, lead__in=leads_visiveis(user)).values("lead").distinct().count())
 
 
-def _restante(ultima_entrada, agora=None):
-    """Tempo que falta para fechar a janela de 24 h: (texto 'HHhMM', segundos) ou (None, 0)."""
-    agora = agora or timezone.now()
-    if not ultima_entrada:
-        return None, 0
-    falta = whatsapp.JANELA - (agora - ultima_entrada)
-    seg = int(falta.total_seconds())
-    if seg <= 0:
-        return None, 0
-    return f"{seg // 3600}h{(seg % 3600) // 60:02d}", seg
-
-
 class ConversasView(Base, TemplateView):
     template_name = "captacao/conversas.html"
 
@@ -98,12 +91,8 @@ class ListaView(Base, View):
     def get(self, request):
         g = request.GET
         filtro, aba = g.get("f", "todas"), g.get("aba", "todas")
-        agora = timezone.now()
         itens = list(_conversas(request.user, filtro, g.get("q", ""), g.get("tag", ""), aba))
         for l in itens:
-            l.janela = bool(l.ultima_entrada and (agora - l.ultima_entrada) < whatsapp.JANELA)
-            l.restante, seg = _restante(l.ultima_entrada, agora)
-            l.urgente = 0 < seg < 7200
             l.hoje = timezone.localtime(l.ultima).date() == timezone.localdate() if l.ultima else True
             l.cor_etapa = funil.cor(l.etapa)
             l.nome_etapa = funil.nome(l.etapa)
@@ -134,16 +123,13 @@ def _eventos_e_mensagens(lead, msgs):
 
 
 def _contexto_conversa(request, lead, erro=""):
-    msgs = list(lead.mensagens_wa.select_related("usuario").order_by("-criado_em", "-id")[:80])[::-1]
+    msgs = list(lead.mensagens_wa.select_related("usuario", "resposta_a").order_by("-criado_em", "-id")[:80])[::-1]
     fu = followup.ativo_do_lead(lead)
     if fu:
         fu.pos, fu.total = followup.posicao(fu)
-    ultima_in = lead.mensagens_wa.filter(direcao="in").order_by("-criado_em").values_list("criado_em", flat=True).first()
-    restante, seg = _restante(ultima_in)
     etapa = funil.mapa().get(lead.etapa)
-    return {"lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "janela": seg > 0,
-            "restante": restante, "urgente": 0 < seg < 7200,
-            "rapidas": RespostaRapida.objects.all(), "modelos": ModeloWhatsApp.objects.filter(status="APPROVED"),
+    return {"lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "conectado": whatsapp.conectado(),
+            "rapidas": RespostaRapida.objects.all(), "modelos": ModeloWhatsApp.objects.filter(status="APPROVED"), "reacoes": REACOES,
             "carros": Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0).order_by("marca", "modelo"),
             "erro": erro, "etiquetas_todas": Etiqueta.objects.all(), "programadas": lead.programadas.filter(status="pendente"), "fu": fu,
             "etapas_lista": funil.todas(), "etapa_atual": etapa, "cor_av": AVATARES[lead.pk % len(AVATARES)],
@@ -155,7 +141,7 @@ def _marcar_lidas(lead):
     nao = list(lead.mensagens_wa.filter(direcao="in", lida=False))
     if nao:
         lead.mensagens_wa.filter(direcao="in", lida=False).update(lida=True)
-        whatsapp.confirmar_leitura(nao[-1].wamid)
+        whatsapp.confirmar_leitura(nao)
     if lead.marcada_nao_lida:
         lead.marcada_nao_lida = False
         lead.save(update_fields=["marcada_nao_lida"])
@@ -187,28 +173,57 @@ class EnviarView(Base, View):
         texto = (request.POST.get("texto") or "").strip()[:1500]
         if not texto:
             return _resposta(request, lead)
+        if lead.nao_contatar:
+            return _resposta(request, lead, "Este cliente pediu para não receber mensagens.")
         try:
-            whatsapp.enviar_texto(lead, texto, request.user)
+            whatsapp.enviar_texto(lead, texto, request.user, resposta_a=_citada(request, lead))
             services.marcar_atendimento(lead, request.user)
         except whatsapp.WhatsAppErro as e:
             return _resposta(request, lead, str(e))
         return _resposta(request, lead)
 
 
+def _citada(request, lead):
+    pk = request.POST.get("responder", "")
+    return lead.mensagens_wa.filter(pk=pk).exclude(wamid="").first() if pk.isdigit() else None
+
+
+class MensagemAcaoView(Base, View):
+    """Reagir a uma mensagem ou apagar para todos (acao = reagir | apagar)."""
+    def post(self, request, pk, acao):
+        m = get_object_or_404(WhatsAppMensagem.objects.select_related("lead"), pk=pk, lead__in=leads_visiveis(request.user))
+        try:
+            if acao == "reagir":
+                emoji = request.POST.get("emoji", "")
+                if emoji and emoji not in REACOES:
+                    return HttpResponse(status=400)
+                whatsapp.reagir(m, emoji)
+            elif acao == "apagar":
+                whatsapp.apagar(m, request.user)
+            else:
+                return HttpResponse(status=404)
+        except whatsapp.WhatsAppErro as e:
+            return _resposta(request, m.lead, str(e))
+        return _resposta(request, m.lead)
+
+
 class EnviarArquivoView(Base, View):
-    """Anexo (foto, vídeo, áudio ou documento) enviado pelo CRM, dentro da janela de 24 h."""
+    """Anexo (foto, vídeo, áudio ou documento) enviado pelo CRM."""
     def post(self, request, pk):
         lead = self.lead(request, pk)
         arq = request.FILES.get("arquivo")
         if not arq:
             return _resposta(request, lead, "Escolha um arquivo.")
+        if lead.nao_contatar:
+            return _resposta(request, lead, "Este cliente pediu para não receber mensagens.")
         if arq.size > LIMITE_ARQUIVO:
             return _resposta(request, lead, "O arquivo passa de 16 MB.")
         conteudo, nome, mime = arq.read(), arq.name, arq.content_type or "application/octet-stream"
         try:
             if request.POST.get("gravado"):                 # gravação do microfone: converte para OGG/Opus (mensagem de voz)
                 conteudo, nome, mime = audio.para_ogg_opus(conteudo, mime), "audio.ogg", "audio/ogg"
-            whatsapp.enviar_arquivo(lead, conteudo, nome, mime, (request.POST.get("legenda") or "")[:900], request.user)
+            whatsapp.enviar_arquivo(lead, conteudo, nome, mime, (request.POST.get("legenda") or "")[:900], request.user,
+                                    resposta_a=_citada(request, lead))
             services.marcar_atendimento(lead, request.user)
         except (whatsapp.WhatsAppErro, audio.ErroAudio) as e:
             return _resposta(request, lead, str(e))
@@ -232,12 +247,14 @@ class ModeloEnvioView(Base, View):
 
 
 class CarroEnvioView(Base, View):
-    """Manda a foto principal do carro com preço e o link da página (dentro da janela de 24 h)."""
+    """Manda a foto principal do carro com preço e o link da página."""
     def post(self, request, pk):
         lead = self.lead(request, pk)
         carro = Veiculo.objects.filter(pk=request.POST.get("carro", "")).first() if request.POST.get("carro", "").isdigit() else None
         if not carro:
             return _resposta(request, lead, "Escolha um carro.")
+        if lead.nao_contatar:
+            return _resposta(request, lead, "Este cliente pediu para não receber mensagens.")
         capa = fotos.capas([carro.pk]).get(carro.pk)
         link = f"{settings.SITE_URL}{reverse('captacao:captura', args=[carro.pk, utils.slug_veiculo(carro)])}"
         legenda = (f"{carro.marca_fmt} {carro.modelo_fmt} {carro.versao_fmt} {carro.ano}".replace("  ", " ").strip()
@@ -354,6 +371,8 @@ class NovaConversaView(Base, View):
             return render(request, "captacao/_nova_conversa.html", {"erro": "Informe um telefone válido com DDD.", "dados": p})
         lead = Lead.objects.filter(telefone=tel).order_by("-criado_em").first()
         if not lead:
+            if whatsapp.verificar_numero(tel) is False:
+                return render(request, "captacao/_nova_conversa.html", {"erro": "Este número não tem WhatsApp.", "dados": p})
             if not nome:
                 return render(request, "captacao/_nova_conversa.html", {"erro": "Informe o nome do contato.", "dados": p})
             lead = services.criar_lead_manual(nome, tel, None, Lead.Origem.WHATSAPP, request.user)
@@ -363,17 +382,22 @@ class NovaConversaView(Base, View):
 
 
 class MidiaView(Base, View):
-    """Mostra a imagem/áudio/documento da conversa (baixado da Meta na hora, só para quem está logado)."""
+    """Mostra a imagem/áudio/vídeo/documento da conversa (só para quem está logado e pode ver o lead).
+    O arquivo vem de um desconhecido: só tipos inofensivos abrem na tela, o resto é baixado."""
     def get(self, request, pk):
         m = get_object_or_404(WhatsAppMensagem, pk=pk, lead__in=leads_visiveis(request.user))
         if not m.midia_id:
             raise Http404
         try:
-            dados, mime = whatsapp.baixar_midia(m.midia_id)
+            dados, mime = whatsapp.baixar_midia(m)
         except whatsapp.WhatsAppErro as e:
             return HttpResponse(str(e), status=404)
-        r = FileResponse(io.BytesIO(dados), content_type=m.midia_tipo or mime)
+        seguro = mime in INLINE
+        nome = re.sub(r"[^\w. -]", "_", m.texto if m.tipo == "document" else "")[:80] or f"arquivo-{m.pk}{mimetypes.guess_extension(mime) or ''}"
+        r = FileResponse(io.BytesIO(dados), content_type=mime if seguro else "application/octet-stream",
+                         as_attachment=not seguro, filename=nome)
         r["Cache-Control"] = "private, max-age=3600"
+        r["X-Content-Type-Options"] = "nosniff"
         return r
 
 

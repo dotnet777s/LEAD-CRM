@@ -1,0 +1,15 @@
+<div id="wa-painel" class="grid" {% if api and not c.conectado %}hx-get="{% url 'captacao:wa_painel' %}" hx-trigger="every 4s" hx-swap="outerHTML"{% endif %}>
+  <div class="box"><h2>Situação</h2>
+    {% if erro %}<p class="err">{{ erro }}</p>{% endif %}
+    <p style="font-size:18px;margin:0 0 8px"><b style="color:{% if c.conectado %}var(--gr){% else %}var(--am){% endif %}">{% if not api %}Não configurado{% elif c.conectado %}Conectado{% elif qr %}Aguardando a leitura do QR Code{% elif c.estado == 'connecting' %}Conectando…{% else %}Desconectado{% endif %}</b></p>
+    {% if c.conectado %}<dl class="kv"><dt>Número</dt><dd>{{ c.numero|default:"—" }}</dd><dt>Nome</dt><dd>{{ c.nome_perfil|default:"—" }}</dd><dt>Envios automáticos (24 h)</dt><dd>{{ enviadas_24h }} de {{ limite }}</dd></dl>{% endif %}
+    {% if not api %}<small style="color:var(--mu)">O serviço do WhatsApp ainda não foi instalado no servidor. Enquanto isso o CRM funciona normalmente: as conversas abrem pelo WhatsApp do celular e o follow-up vira tarefa.</small>
+    {% elif gestor %}
+      {% if c.conectado %}<form hx-post="{% url 'captacao:wa_acao' 'desconectar' %}" hx-target="#wa-painel" hx-swap="outerHTML" hx-confirm="Desconectar o WhatsApp do CRM? As mensagens param de chegar e de sair."><button class="btn sec sm">Desconectar</button></form>
+      {% else %}<form hx-post="{% url 'captacao:wa_acao' 'conectar' %}" hx-target="#wa-painel" hx-swap="outerHTML" hx-disabled-elt="find button"><button class="btn">{% if qr %}Gerar outro QR Code{% else %}Conectar o WhatsApp{% endif %}</button></form>{% endif %}
+    {% else %}<small style="color:var(--mu)">Só o gestor conecta ou desconecta o número.</small>{% endif %}
+  </div>
+  {% if qr and gestor %}<div class="box" style="text-align:center"><h2>Leia no celular da loja</h2>
+    <img src="{{ qr }}" alt="QR Code do WhatsApp" width="264" height="264" style="background:#fff;padding:8px;border-radius:8px;max-width:100%;height:auto">
+    <small style="color:var(--mu);display:block;margin-top:8px">No celular: WhatsApp &gt; Aparelhos conectados &gt; Conectar um aparelho. O código se renova sozinho.</small></div>{% endif %}
+</div>

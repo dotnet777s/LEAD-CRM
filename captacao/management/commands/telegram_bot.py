@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from catalogo import fonte
-from captacao import agendamentos, avisos, campanhas, followup, telegram, whatsapp
+from captacao import telegram
 
 log = logging.getLogger(__name__)
 
@@ -39,19 +39,6 @@ class Command(BaseCommand):
                     telegram.alertas_lead_parado()
                     telegram.alertas_requalificar()
                     telegram.alertas_followup()
-                    try:
-                        whatsapp.rodar_followup_automatico()     # só age com a API conectada e o envio automático ligado
-                    except Exception:  # noqa: BLE001
-                        log.exception("followup automático falhou")
-                    try:
-                        followup.sincronizar()                   # leads que entraram numa etapa com follow-up
-                        whatsapp.enviar_programadas()
-                        campanhas.rodar_automaticas()
-                        avisos.rodar()
-                        agendamentos.rodar()
-                        campanhas.rodar_lote()
-                    except Exception:  # noqa: BLE001
-                        log.exception("campanhas falhou")
                     ultima_verificacao = time.time()
                     if fonte.configurada() and time.time() - ultimo_estoque >= fonte.intervalo_seg():
                         ultimo_estoque = time.time()

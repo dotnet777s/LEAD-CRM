@@ -9,7 +9,8 @@ from django.utils import timezone
 from captacao import agendamentos, audio, whatsapp
 from captacao.models import (AgendaConfig, Agendamento, AgendamentoMensagem, Lead, ModeloWhatsApp, Profissional, WhatsAppMensagem)
 
-from .test_central import API, Logado, lead, msg, resposta_ok
+from .falso_wa import API, DESLIGADA, ROTA, conectar_wa, resposta_ok
+from .test_central import Logado, lead, msg
 
 
 def agendar(client, l, horas=48, **extra):
@@ -19,43 +20,34 @@ def agendar(client, l, horas=48, **extra):
 
 @override_settings(**API)
 class MensagensDoAgendamentoTests(Logado):
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_marcar_envia_a_confirmacao_e_programa_lembretes_e_agradecimento(self, post):
         post.return_value = resposta_ok()
         l = lead()
-        msg(l)                                                         # janela aberta
+        msg(l)
         agendar(self.client, l, 72)
         a = Agendamento.objects.get()
         tipos = {m.tipo: m for m in a.mensagens.all()}
         self.assertEqual(set(tipos), {"confirmacao", "lembrete_24h", "lembrete_2h", "pos"})
         self.assertEqual(tipos["confirmacao"].status, "enviada")
-        enviado = post.call_args.kwargs["json"]["text"]["body"]
+        enviado = post.call_args.kwargs["json"]["text"]
         self.assertIn("Olá, Maria!", enviado)
         self.assertIn("Shopping do Automóvel", enviado)
         self.assertEqual((tipos["lembrete_24h"].status, tipos["pos"].status), ("pendente", "pendente"))
         self.assertEqual(tipos["lembrete_24h"].enviar_em, a.inicio - timedelta(hours=24))
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_fora_da_janela_usa_o_modelo_aprovado_ou_avisa(self, post):
+    @mock.patch(ROTA)
+    def test_desconectado_fica_pendente_e_sai_ao_reconectar(self, post):
         post.return_value = resposta_ok()
-        l = lead()
-        agendar(self.client, l, 72)                                    # sem mensagem do cliente: janela fechada
+        conectar_wa("close")
+        agendar(self.client, lead(), 72)
         m = AgendamentoMensagem.objects.get(tipo="confirmacao")
-        self.assertEqual(m.status, "falhou")
-        self.assertIn("sem modelo aprovado", m.erro)
-        mod = ModeloWhatsApp.objects.create(nome="confirma_visita", status="APPROVED", corpo="Olá, {{1}}! Visita {{2}} às {{3}}.",
-                                            n_variaveis=3, variaveis=["nome", "dia_semana", "hora"])
-        cfg = AgendaConfig.obter()
-        cfg.modelo_confirmacao = mod
-        cfg.save()
-        self.client.post(f"/agenda/mensagem/{m.pk}/reenviar/")
-        m.refresh_from_db()
-        self.assertEqual(m.status, "enviada")
-        params = post.call_args.kwargs["json"]["template"]["components"][0]["parameters"]
-        self.assertEqual(params[0]["text"], "Maria")
-        self.assertIn("-feira", params[1]["text"] + "-feira")
+        self.assertEqual(m.status, "pendente")
+        post.assert_not_called()
+        conectar_wa()
+        self.assertEqual(agendamentos.rodar(), 1)
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_lembrete_so_sai_na_hora_e_agendamento_cancelado_nao_envia(self, post):
         post.return_value = resposta_ok()
         l = lead()
@@ -72,7 +64,7 @@ class MensagensDoAgendamentoTests(Logado):
         post.assert_not_called()
         self.assertEqual(AgendamentoMensagem.objects.get(tipo="lembrete_2h").status, "cancelada")
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_agradecimento_so_depois_de_realizado(self, post):
         post.return_value = resposta_ok()
         l = lead()
@@ -83,10 +75,10 @@ class MensagensDoAgendamentoTests(Logado):
         self.assertEqual(agendamentos.rodar(), 0)                       # equipe ainda não marcou "realizado"
         self.client.post(f"/agenda/{a.pk}/realizado/")
         self.assertEqual(agendamentos.rodar(), 1)
-        self.assertIn("Obrigado pela visita", post.call_args.kwargs["json"]["text"]["body"])
+        self.assertIn("Obrigado pela visita", post.call_args.kwargs["json"]["text"])
 
     def test_sem_api_fica_programada_com_link_do_celular(self):
-        with override_settings(WHATSAPP_PHONE_ID="", WHATSAPP_TOKEN=""):
+        with override_settings(**DESLIGADA):
             l = lead()
             agendar(self.client, l, 72)
             m = AgendamentoMensagem.objects.get(tipo="confirmacao")
@@ -109,7 +101,7 @@ class MensagensDoAgendamentoTests(Logado):
         c = AgendaConfig.obter()
         self.assertEqual((c.txt_confirmacao, c.confirmar, c.lembrete_24h, c.lembrete_2h, c.pos_visita), ("Oi {nome}, te esperamos {dia}!", False, False, True, False))
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_nada_de_lembrete_passado(self, post):
         post.return_value = resposta_ok()
         l = lead()
@@ -138,18 +130,18 @@ class AudioTests(Logado):
             audio.para_ogg_opus(b"isto nao e audio", "audio/webm")
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_audio_gravado_e_convertido_e_enviado_como_ogg(self, post):
-        post.side_effect = [mock.Mock(status_code=200, json=lambda: {"id": "AUD1"}), resposta_ok("wa1")]
+    @mock.patch(ROTA)
+    def test_audio_gravado_e_convertido_e_enviado_como_voz(self, post):
+        post.return_value = resposta_ok("wa1")
         l = lead()
         msg(l)
         with mock.patch("captacao.audio.para_ogg_opus", return_value=b"OggSfake") as conv:
             self.client.post(f"/conversas/{l.pk}/arquivo/", {"arquivo": SimpleUploadedFile("audio.webm", b"webm", content_type="audio/webm"), "gravado": "1"})
         conv.assert_called_once()
         m = l.mensagens_wa.filter(direcao="out").get()
-        self.assertEqual((m.tipo, m.midia_id, m.midia_tipo), ("audio", "AUD1", "audio/ogg"))
-        self.assertEqual(post.call_args_list[0].kwargs["files"]["file"][2], "audio/ogg")
-        self.assertEqual(post.call_args.kwargs["json"]["audio"], {"id": "AUD1"})
+        self.assertEqual((m.tipo, m.midia_id, m.midia_tipo), ("audio", "wa1", "audio/ogg"))
+        self.assertTrue(post.call_args.args[1].endswith("/message/sendWhatsAppAudio/topcar"))
+        self.assertEqual(post.call_args.kwargs["json"]["audio"], "T2dnU2Zha2U=")
 
     @override_settings(**API)
     def test_erro_de_conversao_aparece_para_o_usuario(self):

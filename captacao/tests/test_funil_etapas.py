@@ -3,6 +3,7 @@ from django.test import TestCase
 from captacao import classificacao, funil, services, whatsapp
 from captacao.models import EtapaFunil, Etiqueta, FollowUpConfig, Historico, Lead
 
+from .falso_wa import upsert
 from .test_central import Logado, lead
 from .test_funil_auto import msg_cliente
 
@@ -136,8 +137,7 @@ class GatilhosTests(TestCase):
         EtapaFunil.objects.filter(pk=e.pk).update(por_arquivo=True)
         funil.invalidar()
         l = lead()
-        whatsapp.processar_webhook({"entry": [{"changes": [{"value": {"messages": [
-            {"from": l.telefone, "id": "d1", "type": "document", "document": {"id": "D1", "mime_type": "application/pdf"}}]}}]}]})
+        whatsapp.processar_webhook(upsert(l.telefone, wamid="d1", conteudo={"documentMessage": {"mimetype": "application/pdf"}}))
         l.refresh_from_db()
         self.assertEqual(l.etapa, e.chave)
 

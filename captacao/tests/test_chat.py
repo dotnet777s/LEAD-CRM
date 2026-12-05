@@ -9,7 +9,8 @@ from captacao import followup, funil, whatsapp
 from captacao.models import FollowUp, Lead, WhatsAppMensagem
 
 from .helpers import novo_veiculo
-from .test_central import API, Logado, lead, msg, resposta_ok
+from .falso_wa import API, ROTA, resposta_ok
+from .test_central import Logado, lead, msg
 
 
 class ChatTests(Logado):
@@ -54,13 +55,6 @@ class ChatTests(Logado):
         self.assertIn("Novo", html)                                   # chip da etapa
         self.assertIn("#64748b", html)                                # cor da etapa vinda do funil
 
-    def test_contagem_da_janela_na_lista(self):
-        l = lead()
-        msg(l, quando=timezone.now() - timedelta(hours=3))
-        self.assertIn("20h", self.client.get("/conversas/lista/").content.decode())
-        l2 = lead(nome="Velha", telefone="5581911110000")
-        msg(l2, quando=timezone.now() - timedelta(hours=30))
-        self.assertNotIn("⏰ 0", self.client.get("/conversas/lista/").content.decode())
 
     def test_acoes_da_conversa(self):
         l = lead()
@@ -146,26 +140,28 @@ class ChatTests(Logado):
         funil.invalidar()
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_enviar_arquivo(self, post):
         from django.core.files.uploadedfile import SimpleUploadedFile
-        post.side_effect = [mock.Mock(status_code=200, json=lambda: {"id": "MEDIA1"}), resposta_ok("w9")]
+        post.return_value = resposta_ok("w9")
         l = lead()
         msg(l)
         self.client.post(f"/conversas/{l.pk}/arquivo/", {"arquivo": SimpleUploadedFile("foto.jpg", b"\xff\xd8x", content_type="image/jpeg")})
         m = l.mensagens_wa.filter(direcao="out").get()
-        self.assertEqual((m.tipo, m.midia_id, m.wamid), ("image", "MEDIA1", "w9"))
-        self.assertEqual(post.call_args.kwargs["json"]["image"], {"id": "MEDIA1"})
-        self.assertIn("/media", post.call_args_list[0].args[0])
+        self.assertEqual((m.tipo, m.midia_id, m.wamid), ("image", "w9", "w9"))
+        corpo = post.call_args.kwargs["json"]
+        self.assertEqual((corpo["mediatype"], corpo["media"], corpo["fileName"]), ("image", "/9h4", "foto.jpg"))
+        r = self.client.get(f"/whatsapp/midia/{m.pk}/")             # o que o CRM enviou abre sem baixar de novo
+        self.assertEqual(b"".join(r.streaming_content), b"\xff\xd8x")
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_arquivo_fora_da_janela_e_muito_grande(self, post):
+    @mock.patch(ROTA)
+    def test_arquivo_muito_grande_nao_sai(self, post):
         from django.core.files.uploadedfile import SimpleUploadedFile
         l = lead()
-        msg(l, quando=timezone.now() - timedelta(hours=30))
-        r = self.client.post(f"/conversas/{l.pk}/arquivo/", {"arquivo": SimpleUploadedFile("a.pdf", b"x", content_type="application/pdf")})
-        self.assertContains(r, "24 h")
+        msg(l)
+        grande = SimpleUploadedFile("a.pdf", b"x" * (16 * 1024 * 1024 + 1), content_type="application/pdf")
+        self.assertContains(self.client.post(f"/conversas/{l.pk}/arquivo/", {"arquivo": grande}), "16 MB")
         post.assert_not_called()
 
     def test_agenda_preseleciona_o_contato_da_conversa(self):

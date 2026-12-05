@@ -1,4 +1,4 @@
-"""Central de atendimento: fila de follow-up, configuração, leads dos portais, webhook e envio do WhatsApp (API oficial)."""
+"""Central de atendimento: fila de follow-up, configuração, leads dos portais, webhook e envio do WhatsApp (Evolution API)."""
 import json
 from urllib.parse import quote
 
@@ -10,7 +10,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import TemplateView
 
-from . import followup, funil, services, whatsapp
+from . import envios, followup, funil, services, whatsapp
 from .models import FollowUp, FollowUpConfig, FollowUpPasso, Lead, PortalMensagem
 from .views import Base, eh_gestor, leads_visiveis, render_detalhe, trigger
 
@@ -37,7 +37,6 @@ def _itens(aba, user, agora):
         f.letra = followup.LETRAS[f.variante % 3]
         f.wa = f"https://wa.me/{f.lead.telefone}?text={quote(f.texto)}" if f.texto else f.lead.whatsapp_url
         f.atrasado = bool(f.proximo_em and f.proximo_em < agora)
-        f.janela = whatsapp.janela_aberta(f.lead.telefone, agora) if whatsapp.configurado() else False
     return lista
 
 
@@ -61,7 +60,7 @@ class FollowUpListaView(Base, View):
         followup.sincronizar(agora)
         return render(request, "captacao/_followup_lista.html", {
             "itens": _itens(aba, request.user, agora), "aba": aba, "abas": ABAS, "contagens": followup.contagens(agora),
-            "api": whatsapp.configurado(), "auto": FollowUpConfig.obter().envio_automatico})
+            "api": whatsapp.conectado(), "auto": FollowUpConfig.obter().envio_automatico})
 
 
 class FollowUpAcaoView(Base, View):
@@ -73,8 +72,7 @@ class FollowUpAcaoView(Base, View):
             services.marcar_atendimento(fu.lead, u)
         elif acao == "enviar_api":
             if not whatsapp.enviar_followup(fu):
-                return HttpResponse("Não foi possível enviar pela API: sem conexão, ou conversa fora das 24 h sem template aprovado.",
-                                    status=409)
+                return HttpResponse("Não foi possível enviar: confira a conexão do WhatsApp.", status=409)
         elif acao == "respondeu":
             followup.cliente_respondeu(fu.lead, usuario=u)
         elif acao == "pausar":
@@ -107,7 +105,7 @@ class LeadFollowUpView(Base, View):
 
 
 class LeadEnviarView(Base, View):
-    """Resposta livre pelo CRM (API oficial, dentro das 24 h)."""
+    """Resposta pelo CRM, direto da ficha do lead."""
     def post(self, request, pk):
         lead = self.lead(request, pk)
         texto = (request.POST.get("texto") or "").strip()[:1500]
@@ -130,9 +128,9 @@ class FollowUpConfigView(Base, View):
             v = list(p.variantes) + [""] * 3
             p.v = v[:3]
         return {"cfg": FollowUpConfig.obter(), "passos": passos, "salvo": salvo, "erro": erro, "api": whatsapp.configurado(),
+                "conectado": whatsapp.conectado(), "enviadas_24h": envios.enviadas_24h(),
                 "desempenho": followup.desempenho(), "contagens": followup.contagens(), "n_agora": followup.contagens()["agora"],
-                "webhook": f"{settings.SITE_URL}/whatsapp/webhook/", "tem_verify": bool(settings.WHATSAPP_VERIFY_TOKEN),
-                "tem_segredo": bool(settings.WHATSAPP_APP_SECRET), "etapas": [(e.chave, e.nome) for e in funil.todas() if e.tipo == "normal"]}
+                "etapas": [(e.chave, e.nome) for e in funil.todas() if e.tipo == "normal"]}
 
     def get(self, request):
         if not eh_gestor(request.user):
@@ -150,7 +148,20 @@ class FollowUpConfigView(Base, View):
                 raise ValueError("A hora inicial precisa ser menor que a final.")
             cfg.hora_inicio, cfg.hora_fim = ini, fim
             cfg.ativo, cfg.enviar_domingo = "ativo" in p, "enviar_domingo" in p
-            cfg.primeiro_nome, cfg.envio_automatico = "primeiro_nome" in p, "envio_automatico" in p
+            cfg.primeiro_nome = "primeiro_nome" in p
+            cfg.texto_portal = (p.get("texto_portal") or "").strip()[:900] or cfg.texto_portal
+            auto = "envio_automatico" in p
+            if auto and not cfg.envio_automatico:
+                cfg.auto_desde = timezone.now()    # o que já estava atrasado continua como tarefa da equipe
+            cfg.envio_automatico = auto
+            menor = int(p.get("intervalo_min_seg") or cfg.intervalo_min_seg)
+            maior = int(p.get("intervalo_max_seg") or cfg.intervalo_max_seg)
+            teto = int(p.get("limite_diario") or cfg.limite_diario)
+            if not (20 <= menor <= maior <= 3600):
+                raise ValueError("O intervalo entre envios vai de 20 a 3600 segundos, com o mínimo menor que o máximo.")
+            if not 1 <= teto <= 500:
+                raise ValueError("O máximo em 24 h vai de 1 a 500 mensagens.")
+            cfg.intervalo_min_seg, cfg.intervalo_max_seg, cfg.limite_diario = menor, maior, teto
             novas = [e for e in p.getlist("etapas") if e in funil.abertas()]
             if novas != list(cfg.etapas_gatilho):
                 cfg.vale_desde = timezone.now()    # mudou o gatilho: vale daqui para a frente
@@ -168,7 +179,6 @@ class FollowUpConfigView(Base, View):
                 passo.variantes = [v for v in vs if v]
                 if passo.ativo and not passo.variantes:
                     raise ValueError(f"A tentativa {passo.ordem} precisa de ao menos uma mensagem.")
-                passo.template_nome = (p.get(k + "template") or "").strip()[:100]
                 passo.save()
             cfg.save()
         except ValueError as e:
@@ -189,21 +199,18 @@ class PortaisView(Base, TemplateView):
         return ctx
 
 
-# ---- webhook da API oficial ----------------------------------------------------------------------
+# ---- webhook da Evolution ------------------------------------------------------------------------
 @csrf_exempt
 def webhook_whatsapp(request):
-    if request.method == "GET":                       # verificação ao cadastrar o webhook na Meta
-        if (settings.WHATSAPP_VERIFY_TOKEN and request.GET.get("hub.mode") == "subscribe"
-                and request.GET.get("hub.verify_token") == settings.WHATSAPP_VERIFY_TOKEN):
-            return HttpResponse(request.GET.get("hub.challenge", ""), content_type="text/plain")
-        return HttpResponse(status=403)
     if request.method != "POST":
         return HttpResponse(status=405)
-    if not whatsapp.assinatura_valida(request.body, request.META.get("HTTP_X_HUB_SIGNATURE_256", "")):
+    if not whatsapp.token_valido(request.headers.get("X-Webhook-Token", "")):
         return HttpResponse(status=403)
     try:
-        payload = json.loads(request.body or b"{}")
+        payload = json.loads(request.read(10 * 1024 * 1024) or b"{}")
+        if not isinstance(payload, dict):
+            raise ValueError
     except ValueError:
         return HttpResponse(status=400)
-    whatsapp.processar_webhook(payload)
+    whatsapp.processar_webhook(payload)      # um erro aqui vira 500 e a Evolution entrega de novo
     return JsonResponse({"ok": True})

@@ -4,10 +4,10 @@
 {% block content %}
 {% include "captacao/_abas.html" with grupo="campanhas" ativa="enviar" %}
 <div class="pg" style="max-width:760px">
-  <div class="titulo-pg"><div><h1>Enviar</h1><small>Programe um modelo aprovado para um ou mais contatos, uma vez ou com recorrência.</small></div></div>
+  <div class="titulo-pg"><div><h1>Enviar</h1><small>Programe um modelo para um ou mais contatos, uma vez ou com recorrência.</small></div></div>
   {% if erro %}<p class="err">{{ erro }}</p>{% endif %}
   <div class="box" style="margin-bottom:12px"><b>Política de envio</b><p style="margin:6px 0 0;color:var(--mu);font-size:13.5px">O WhatsApp trata mensagens em massa para contatos frios como spam. O sistema respeita o limite diário da conta e nunca envia a quem pediu para não receber.</p></div>
-  {% if not api %}<p class="aviso-jan" style="margin-bottom:12px">A API do WhatsApp ainda não está conectada: dá para programar, mas os avisos só saem depois da conexão.</p>{% endif %}
+  {% if not api %}<p class="aviso-jan" style="margin-bottom:12px">O WhatsApp ainda não está ligado: dá para programar, mas os avisos só saem depois da conexão.</p>{% endif %}
   <form method="post" class="box cfg">{% csrf_token %}
     <label class="l">Contato(s) *</label>
     <input type="search" id="busca-c" placeholder="Filtrar contatos…" style="margin-bottom:6px">

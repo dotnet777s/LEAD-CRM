@@ -45,13 +45,14 @@
 <div class="c-comp">
   {% if lead.nao_contatar %}<div class="aviso-jan">Este cliente pediu para não receber mensagens. Respeite o pedido.</div>{% endif %}
   {% if erro %}<div class="err" style="margin:0">{{ erro }}</div>{% endif %}
-  {% if not api %}<div class="aviso-jan">A API do WhatsApp ainda não está conectada. <a class="btn sm" style="margin-left:6px" target="_blank" rel="noopener" href="{{ lead.whatsapp_url }}">Abrir no WhatsApp do celular</a></div>
-  {% elif not janela %}<div class="aviso-jan">Passaram 24 h desde a última mensagem do cliente: só dá para enviar um <b>modelo aprovado</b> (use “Mais ferramentas”). Quando ele responder, a conversa livre volta.</div>{% endif %}
+  {% if not api %}<div class="aviso-jan">O WhatsApp ainda não está ligado ao CRM. <a class="btn sm" style="margin-left:6px" target="_blank" rel="noopener" href="{{ lead.whatsapp_url }}">Abrir no WhatsApp do celular</a></div>
+  {% elif not conectado %}<div class="aviso-jan">O WhatsApp está desconectado: as mensagens não saem. <a href="{% url 'captacao:wa_conexao' %}">Reconectar</a></div>{% endif %}
+  <div id="responder-box" class="responder-box" hidden><div><small>Respondendo a</small><span id="responder-txt"></span></div><button type="button" id="responder-x" title="Cancelar">×</button></div>
   {% if api %}
   <form id="f-anexo" hx-post="{% url 'captacao:conversa_arquivo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" hx-encoding="multipart/form-data">
     <input type="file" name="arquivo" id="in-anexo" hidden>
     <div id="anexo-prev" class="anexo-prev" hidden><div class="ap-info"><span id="ap-thumb"></span><div><b id="ap-nome"></b><small id="ap-tam"></small></div></div>
-      <input type="text" name="legenda" placeholder="Adicionar legenda (opcional)" maxlength="900" autocomplete="off"><button class="btn sm">Enviar</button><button type="button" class="btn sec sm" id="ap-cancelar">Cancelar</button></div></form>
+      <input type="hidden" name="responder" class="in-responder"><input type="text" name="legenda" placeholder="Adicionar legenda (opcional)" maxlength="900" autocomplete="off"><button class="btn sm">Enviar</button><button type="button" class="btn sec sm" id="ap-cancelar">Cancelar</button></div></form>
   <div id="gravando" class="gravando" hidden><span class="rec-dot"></span><b id="rec-tempo">0:00</b><span style="flex:1;color:var(--mu)">Gravando…</span><button type="button" class="btn sec sm" id="rec-cancelar">Cancelar</button><button type="button" class="btn sm" id="rec-enviar">Enviar áudio</button></div>
   <div class="linha-comp" id="linha-comp">
     <details class="pop anexo"><summary title="Anexar">＋</summary>
@@ -62,17 +63,18 @@
       </div></details>
     <details class="pop emoji"><summary title="Emoji">😊</summary><div class="pop-box grade-emoji">{% for e in "😊😁😂🙏👍👏🔥🚗🔑💰📅✅😉🤝📍⭐🎉" %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div></details>
     <form hx-post="{% url 'captacao:conversa_enviar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" id="c-form">
-      <textarea name="texto" rows="1" placeholder="{% if janela %}Digite uma mensagem...{% else %}Fora da janela de 24 h: use um modelo{% endif %}" maxlength="1500" {% if not janela or lead.nao_contatar %}disabled{% endif %}></textarea>
-      <button class="enviar" title="Enviar" {% if not janela or lead.nao_contatar %}disabled{% endif %}>➤</button>
-      <button type="button" class="mic" id="mic" title="Gravar áudio" {% if not janela or lead.nao_contatar %}disabled{% endif %}>🎤</button></form>
+      <input type="hidden" name="responder" class="in-responder">
+      <textarea name="texto" rows="1" placeholder="Digite uma mensagem..." maxlength="1500" {% if lead.nao_contatar %}disabled{% endif %}></textarea>
+      <button class="enviar" title="Enviar" {% if lead.nao_contatar %}disabled{% endif %}>➤</button>
+      <button type="button" class="mic" id="mic" title="Gravar áudio" {% if lead.nao_contatar %}disabled{% endif %}>🎤</button></form>
   </div>
   {% endif %}
   <details class="mais-ferr" {% if programadas %}open{% endif %}><summary>Mais ferramentas</summary>
     <div class="c-ferr">
       <select id="c-rapidas" aria-label="Respostas rápidas"><option value="">Respostas rápidas</option>{% for r in rapidas %}<option value="{{ r.texto }}">{{ r.titulo }}</option>{% endfor %}</select>
       {% if api %}
-      <form hx-post="{% url 'captacao:conversa_modelo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" style="display:flex;gap:6px"><select name="modelo" aria-label="Modelo"><option value="">Modelos aprovados</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select><button class="btn sec sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar modelo</button></form>
-      <form hx-post="{% url 'captacao:conversa_carro' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" style="display:flex;gap:6px"><select name="carro" aria-label="Carro"><option value="">Enviar um carro</option>{% for c in carros %}<option value="{{ c.pk }}">{{ c.marca_fmt }} {{ c.modelo_fmt }} {{ c.ano }}</option>{% endfor %}</select><button class="btn sec sm" {% if not janela %}disabled{% endif %}>Enviar foto</button></form>
+      <form hx-post="{% url 'captacao:conversa_modelo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" style="display:flex;gap:6px"><select name="modelo" aria-label="Modelo"><option value="">Modelos</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select><button class="btn sec sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar modelo</button></form>
+      <form hx-post="{% url 'captacao:conversa_carro' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" style="display:flex;gap:6px"><select name="carro" aria-label="Carro"><option value="">Enviar um carro</option>{% for c in carros %}<option value="{{ c.pk }}">{{ c.marca_fmt }} {{ c.modelo_fmt }} {{ c.ano }}</option>{% endfor %}</select><button class="btn sec sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar foto</button></form>
       {% endif %}
     </div>
     <details class="dprog" id="prog-box" {% if programadas %}open{% endif %}><summary>Programar uma mensagem{% if programadas %} ({{ programadas|length }}){% endif %}</summary>

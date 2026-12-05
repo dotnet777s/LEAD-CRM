@@ -3,7 +3,7 @@
 Estáticas (criam a lista na hora; você revisa e inicia): todos os contatos, por etiqueta, por etapa do funil,
 por leads cadastrados e item do catálogo. Automáticas (ficam "ativas" e agem sozinhas): régua de disparos (a etiqueta
 entra -> mensagens nos dias definidos), data de aniversário e "avise quando chegar".
-Segurança: nunca envia a quem pediu para não receber, só usa modelo APROVADO, envia aos poucos e para no limite diário."""
+Segurança: nunca envia a quem pediu para não receber; o ritmo e o teto diário são da fila de envios (envios.py)."""
 from datetime import timedelta
 
 from django.conf import settings
@@ -97,8 +97,7 @@ def _modelo_do_passo(passo):
 def iniciar(c, agora=None):
     usados = [c.modelo] + [m for m in (_modelo_do_passo(p) for p in c.config.get("passos", [])) if m]
     if any(not m.aprovado for m in usados):
-        raise whatsapp.WhatsAppErro("O modelo ainda não foi aprovado pela Meta." if len(usados) == 1
-                                    else "Todos os modelos da campanha precisam estar aprovados pela Meta.")
+        raise whatsapp.WhatsAppErro("O modelo desta campanha não está ativo.")
     if c.tipo in ESTATICAS and not c.envios.filter(status="pendente").exists():
         raise whatsapp.WhatsAppErro("Não há ninguém na fila desta campanha.")
     c.status, c.iniciada_em = Campanha.Status.ENVIANDO, c.iniciada_em or (agora or timezone.now())
@@ -179,25 +178,29 @@ def registrar_procura(lead):
 
 # ---------------------------------------------------------------- envio
 def rodar_lote(agora=None, limite=LOTE):
-    """Chamado pelo worker. Devolve quantas mensagens saíram neste ciclo."""
+    """Envia as próximas mensagens das campanhas ativas (a fila de envios chama com limite=1)."""
     agora = agora or timezone.now()
-    if not whatsapp.configurado():
+    if not whatsapp.conectado():
         return 0
-    folga = settings.WHATSAPP_LIMITE_DIARIO - enviados_24h(agora)
     enviados = 0
     for c in Campanha.objects.filter(status=Campanha.Status.ENVIANDO).select_related("modelo"):
         pend = c.envios.filter(status="pendente").filter(enviar_em__isnull=True) | c.envios.filter(status="pendente", enviar_em__lte=agora)
         for e in pend.select_related("lead", "modelo").order_by("enviar_em", "id")[:limite * 4]:
             if e.lead.nao_contatar:                      # quem pediu para sair não gasta o limite
                 e.status, e.erro = CampanhaEnvio.Status.FALHOU, "Pediu para não receber mensagens."
-            elif enviados >= limite or folga <= 0:
+            elif enviados >= limite:
                 break
             else:
                 try:
-                    whatsapp.enviar_modelo(e.lead, e.modelo or c.modelo, extras=e.extras)
+                    whatsapp.enviar_modelo(e.lead, e.modelo or c.modelo, extras=e.extras, origem="campanha")
                     e.status, e.enviado_em = CampanhaEnvio.Status.ENVIADO, agora
                     enviados += 1
-                    folga -= 1
+                except whatsapp.Indisponivel:
+                    return enviados                            # continua pendente
+                except whatsapp.Incerto as erro:               # pode ter saído: não repete nem emenda no próximo
+                    e.status, e.erro = CampanhaEnvio.Status.FALHOU, str(erro)[:300]
+                    e.save(update_fields=["status", "erro"])
+                    return enviados
                 except whatsapp.WhatsAppErro as erro:
                     e.status, e.erro = CampanhaEnvio.Status.FALHOU, str(erro)[:300]
             e.save(update_fields=["status", "erro", "enviado_em"])

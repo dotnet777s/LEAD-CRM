@@ -5,7 +5,7 @@ import re
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -13,8 +13,9 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from catalogo import fonte
-from . import campanhas, followup, funil, modelos, services, utils, whatsapp
-from .models import Agendamento, Atividade, Campanha, Etiqueta, Historico, Lead, ModeloWhatsApp, Profissional, RespostaRapida
+from . import campanhas, envios, followup, funil, modelos, services, utils, whatsapp
+from .models import (Agendamento, Atividade, Campanha, Etiqueta, FollowUpConfig, Historico, Lead, ModeloWhatsApp, Profissional,
+                     RespostaRapida, WhatsAppConexao)
 from .views import Base, eh_gestor, leads_visiveis, trigger
 
 PAGINA = 100
@@ -170,8 +171,7 @@ class ModelosView(Base, TemplateView):
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
-        ctx.update(modelos=ModeloWhatsApp.objects.all(), rapidas=RespostaRapida.objects.all(), api=whatsapp.configurado(),
-                   tem_waba=bool(settings.WHATSAPP_WABA_ID), gestor=eh_gestor(self.request.user),
+        ctx.update(modelos=ModeloWhatsApp.objects.all(), rapidas=RespostaRapida.objects.all(), gestor=eh_gestor(self.request.user),
                    msg=self.request.GET.get("msg", ""), erro=self.request.GET.get("erro", ""), variaveis=modelos.VARIAVEIS)
         return ctx
 
@@ -182,26 +182,31 @@ class ModelosAcaoView(Base, View):
             return HttpResponseForbidden()
         p = request.POST
         try:
-            if acao == "sincronizar":
-                n = whatsapp.sincronizar_modelos()
-                return redirect(f"/modelos/?msg={n} modelo(s) atualizado(s)")
             if acao == "criar":
                 nome = re.sub(r"[^a-z0-9_]", "_", utils.sem_acento(p.get("nome", "")).lower().strip())[:100]
-                corpo = (p.get("corpo") or "").strip()
-                if not nome or not corpo or len(corpo) > 1024:
+                texto = (p.get("corpo") or "").strip()
+                if not nome or not texto or len(texto) > 1024:
                     raise whatsapp.WhatsAppErro("Informe o nome e o texto (até 1024 caracteres).")
-                if modelos.RE_VAR.search(corpo):             # texto com variáveis nomeadas: {{nome}}, {{saudacao}}...
-                    if len(corpo) > 800:
-                        raise whatsapp.WhatsAppErro("O texto pode ter até 800 caracteres.")
-                    whatsapp.criar_modelo_nomeado(nome, p.get("categoria") if p.get("categoria") in ("UTILITY", "MARKETING") else "UTILITY", corpo)
-                    return redirect("/modelos/?msg=Modelo enviado para aprovação da Meta")
-                exemplos = [e.strip() for e in (p.get("exemplos") or "").split(",") if e.strip()]
-                nvars = len(set(re.findall(r"\{\{(\d+)\}\}", corpo)))
-                if nvars and len(exemplos) < nvars:
-                    raise whatsapp.WhatsAppErro(f"O texto tem {nvars} variável(is): informe {nvars} exemplo(s), separados por vírgula.")
-                whatsapp.criar_modelo(nome, p.get("categoria") if p.get("categoria") in ("UTILITY", "MARKETING") else "UTILITY",
-                                      corpo, exemplos[:nvars])
-                return redirect("/modelos/?msg=Modelo enviado para aprovação da Meta")
+                erradas = modelos.invalidas(texto)
+                if erradas:
+                    raise whatsapp.WhatsAppErro("Variável desconhecida: " + ", ".join("{{%s}}" % e for e in erradas))
+                url = (p.get("url") or "").strip()
+                header = p.get("header_tipo") if p.get("header_tipo") in ("IMAGE", "VIDEO") else ""
+                if header and not url.startswith("https://"):
+                    raise whatsapp.WhatsAppErro("Informe o link (https) da imagem ou do vídeo.")
+                corpo, ordem, _ = modelos.para_meta(texto)          # guarda {{1}}, {{2}}... e a ordem das variáveis
+                ModeloWhatsApp.objects.update_or_create(nome=nome, idioma="pt_BR", defaults=dict(
+                    status="APPROVED", corpo=corpo, corpo_local=texto, variaveis=ordem, n_variaveis=len(ordem),
+                    header_tipo=header, header_url=url if header else "", atualizado_em=timezone.now()))
+                return redirect("/modelos/?msg=Modelo salvo")
+            if acao == "excluir":
+                m = ModeloWhatsApp.objects.filter(pk=p.get("modelo", "")).first() if p.get("modelo", "").isdigit() else None
+                if m:
+                    try:
+                        m.delete()
+                    except ProtectedError:
+                        raise whatsapp.WhatsAppErro("Este modelo está em uso numa campanha ou aviso e não pode ser apagado.")
+                return redirect("/modelos/?msg=Modelo apagado")
             if acao == "cabecalho":
                 m = ModeloWhatsApp.objects.filter(pk=p.get("modelo", "")).first() if p.get("modelo", "").isdigit() else None
                 url = (p.get("url") or "").strip()
@@ -238,7 +243,7 @@ class CampanhasView(Base, TemplateView):
             c.n = campanhas.numeros(c)
         ctx.update(campanhas=lista, modelos=ModeloWhatsApp.objects.filter(status="APPROVED"), api=whatsapp.configurado(),
                    etapas=funil.choices(), etiquetas=Etiqueta.objects.all(), origens=Lead.Origem.choices, portais=Lead.Portal.choices, gestor=eh_gestor(self.request.user),
-                   enviados_24h=campanhas.enviados_24h(), limite=settings.WHATSAPP_LIMITE_DIARIO, erro=self.request.GET.get("erro", ""))
+                   enviados_24h=envios.enviadas_24h(), limite=FollowUpConfig.obter().limite_diario, erro=self.request.GET.get("erro", ""))
         return ctx
 
 
@@ -285,36 +290,49 @@ class CampanhaAcaoView(Base, View):
 
 
 # ---------------------------------------------------------------- conexão do WhatsApp
+def _ctx_conexao(request, erro=""):
+    c = WhatsAppConexao.obter()
+    qr_vale = bool(c.qr and c.qr_em and timezone.now() - c.qr_em < timedelta(seconds=90))
+    return {"api": whatsapp.configurado(), "c": c, "qr": c.qr if qr_vale and not c.conectado else "", "erro": erro,
+            "gestor": eh_gestor(request.user), "enviadas_24h": envios.enviadas_24h(), "limite": FollowUpConfig.obter().limite_diario}
+
+
 class ConexaoView(Base, TemplateView):
     template_name = "captacao/whatsapp_conexao.html"
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
-        info, erro = None, ""
         if whatsapp.configurado():
-            try:
-                info = whatsapp.info_numero()
-            except whatsapp.WhatsAppErro as e:
-                erro = str(e)
-        ctx.update(api=whatsapp.configurado(), info=info, erro=erro, gestor=eh_gestor(self.request.user),
-                   webhook=f"{settings.SITE_URL}/whatsapp/webhook/", msg=self.request.GET.get("msg", ""), erro_acao=self.request.GET.get("erro", ""),
-                   passos=[("Número e token no .env", bool(settings.WHATSAPP_PHONE_ID and settings.WHATSAPP_TOKEN)),
-                           ("ID da conta (WABA) no .env", bool(settings.WHATSAPP_WABA_ID)),
-                           ("Segredo do app (assinatura do webhook)", bool(settings.WHATSAPP_APP_SECRET)),
-                           ("Token de verificação do webhook", bool(settings.WHATSAPP_VERIFY_TOKEN))])
+            whatsapp.atualizar_estado()
+        ctx.update(_ctx_conexao(self.request))
         return ctx
 
 
-class WebhookAssinarView(Base, View):
-    """Inscreve este app na conta do WhatsApp para receber as mensagens (depois de cadastrar o webhook no app da Meta)."""
-    def post(self, request):
+class ConexaoPainelView(Base, View):
+    """Cartão da conexão, atualizado sozinho enquanto o QR Code está na tela (o webhook traz o QR novo)."""
+    def get(self, request):
+        c = WhatsAppConexao.obter()
+        if whatsapp.configurado() and not c.conectado and (not c.atualizado_em or timezone.now() - c.atualizado_em > timedelta(seconds=10)):
+            whatsapp.atualizar_estado()
+        return render(request, "captacao/_wa_conexao.html", _ctx_conexao(request))
+
+
+class ConexaoAcaoView(Base, View):
+    """acao = conectar | desconectar"""
+    def post(self, request, acao):
         if not eh_gestor(request.user):
             return HttpResponseForbidden()
+        erro = ""
         try:
-            whatsapp.assinar_webhook()
+            if acao == "conectar":
+                whatsapp.conectar()
+            elif acao == "desconectar":
+                whatsapp.desconectar()
+            else:
+                return HttpResponse(status=404)
         except whatsapp.WhatsAppErro as e:
-            return redirect(f"/whatsapp/?erro={e}")
-        return redirect("/whatsapp/?msg=Recebimento de mensagens ativado para este app")
+            erro = str(e)
+        return render(request, "captacao/_wa_conexao.html", _ctx_conexao(request, erro))
 
 
 class ConfiguracoesView(Base, TemplateView):
@@ -328,7 +346,7 @@ class ConfiguracoesView(Base, TemplateView):
         cfg = FollowUpConfig.obter()
         funil.garantir_padroes()
         ctx.update(
-            wa_ok=whatsapp.configurado(), n_modelos=ModeloWhatsApp.objects.filter(status="APPROVED").count(), n_etapas=EtapaFunil.objects.count(),
+            wa_ok=whatsapp.conectado(), n_modelos=ModeloWhatsApp.objects.filter(status="APPROVED").count(), n_etapas=EtapaFunil.objects.count(),
             n_etiquetas=Etiqueta.objects.count(), fu_ativo=cfg.ativo, fu_etapas=len(cfg.etapas_gatilho), n_equipe=get_user_model().objects.filter(is_active=True).count(),
             imap_ok=bool(settings.PORTAIS_IMAP_HOST and settings.PORTAIS_IMAP_USER), estoque_ok=fonte.configurada(), gestor=eh_gestor(self.request.user))
         return ctx

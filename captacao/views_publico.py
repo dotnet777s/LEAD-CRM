@@ -522,8 +522,11 @@ def obrigado(request, pk, lead_uuid):
     lead = get_object_or_404(Lead, uuid=lead_uuid)
     veiculo = lead.veiculo or get_object_or_404(Veiculo, pk=pk)
     texto = utils.mensagem_whatsapp(veiculo, lead.respostas or {}, lead.nome)
+    consent = consentiu(request)
+    dados = meta.user_data(lead=lead)          # já em hash: o Pixel recebe os mesmos valores que o servidor
+    pixel_dados = json.dumps({k: dados[k][0] for k in ("ph", "fn", "ln", "external_id", "country") if k in dados}) if consent else ""
     return render(request, "captacao/obrigado.html", {
-        "lead": lead, "veiculo": veiculo, "pixel_id": settings.META_PIXEL_ID, "consent": consentiu(request), "loja": settings.LOJA,
+        "pixel_dados": pixel_dados, "lead": lead, "veiculo": veiculo, "pixel_id": settings.META_PIXEL_ID, "consent": consentiu(request), "loja": settings.LOJA,
         "wa_url": utils.link_whatsapp(settings.LOJA["whatsapp"], texto),
         "event_id_lead": lead.event_id_lead, "event_id_contact": _contact_event_id(lead),
         "preco": float(veiculo.valor_venda or 0), "pk": pk})

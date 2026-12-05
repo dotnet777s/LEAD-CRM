@@ -16,4 +16,5 @@ if [ ! -f /etc/systemd/system/adcrm-studio.service ]; then
   echo "ATENCAO: confira STUDIO_TOKEN, CRM_URL, STUDIO_URL e GEMINI_API_KEY no /opt/adcrm/.env e atualize o /etc/caddy/Caddyfile (deploy/Caddyfile)."
 fi
 systemctl restart adcrm-web adcrm-telegram adcrm-meta adcrm-portais adcrm-studio
+if [ -f /etc/systemd/system/adcrm-whatsapp.service ]; then systemctl restart adcrm-whatsapp; fi
 systemctl --no-pager --lines=0 status adcrm-web adcrm-telegram adcrm-meta adcrm-portais adcrm-studio | grep -E "●|Active"

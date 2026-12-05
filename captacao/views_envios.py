@@ -299,7 +299,7 @@ class AgendaMensagensView(Base, TemplateView):
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
-        ctx.update(cfg=AgendaConfig.obter(), modelos=ModeloWhatsApp.objects.filter(status="APPROVED"), gestor=eh_gestor(self.request.user),
+        ctx.update(cfg=AgendaConfig.obter(), gestor=eh_gestor(self.request.user),
                    msg=self.request.GET.get("msg", ""), api=whatsapp.configurado(), variaveis=modelos.VARIAVEIS)
         return ctx
 
@@ -311,9 +311,6 @@ class AgendaMensagensView(Base, TemplateView):
         c.txt_confirmacao = (p.get("txt_confirmacao") or c.txt_confirmacao).strip()[:900]
         c.txt_lembrete = (p.get("txt_lembrete") or c.txt_lembrete).strip()[:900]
         c.txt_pos = (p.get("txt_pos") or c.txt_pos).strip()[:900]
-        for campo in ("modelo_confirmacao", "modelo_lembrete", "modelo_pos"):
-            v = p.get(campo, "")
-            setattr(c, campo, ModeloWhatsApp.objects.filter(pk=v, status="APPROVED").first() if v.isdigit() else None)
         c.save()
         return redirect("/agenda/mensagens/?msg=Mensagens do agendamento salvas")
 
@@ -324,7 +321,7 @@ class AgendamentoMensagemAcaoView(Base, View):
         m = get_object_or_404(AgendamentoMensagem, pk=pk, agendamento__lead__in=leads_visiveis(request.user))
         if acao == "reenviar" and m.status in ("falhou", "pendente"):
             m.status = "pendente"
-            agendamentos.enviar(m)
+            agendamentos.enviar(m, automatico=False)
         elif acao == "marcar_enviada":                        # a equipe mandou pelo celular
             m.status, m.enviada_em, m.erro = "enviada", timezone.now(), ""
             m.save(update_fields=["status", "enviada_em", "erro"])

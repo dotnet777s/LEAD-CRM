@@ -9,7 +9,8 @@ from captacao import classificacao, followup, portais, whatsapp
 from captacao.models import (Etiqueta, FollowUp, FollowUpConfig, Historico, Lead, MensagemProgramada, RegraClassificacao,
                              WhatsAppMensagem)
 
-from .test_central import API, Logado, lead, msg, resposta_ok
+from .falso_wa import API, ROTA, conectar_wa, resposta_ok, upsert
+from .test_central import Logado, lead, msg
 from .test_portais import OLX, WHATSAPP, email_de
 
 
@@ -22,8 +23,7 @@ def ativar_followup():
 
 
 def msg_cliente(l, texto, wamid="x1"):
-    payload = {"entry": [{"changes": [{"value": {"messages": [{"from": l.telefone, "id": wamid, "type": "text", "text": {"body": texto}}]}}]}]}
-    whatsapp.processar_webhook(payload)
+    whatsapp.processar_webhook(upsert(l.telefone, texto, wamid))
     l.refresh_from_db()
 
 
@@ -214,7 +214,7 @@ class TelasFunilTests(Logado):
 
 @override_settings(**API)
 class ProgramadasTests(Logado):
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_programar_cancelar_e_enviar(self, post):
         post.return_value = resposta_ok()
         l = lead()
@@ -226,7 +226,7 @@ class ProgramadasTests(Logado):
         self.assertEqual(whatsapp.enviar_programadas(), 0)                       # ainda não é a hora
         MensagemProgramada.objects.update(enviar_em=timezone.now() - timedelta(minutes=1))
         self.assertEqual(whatsapp.enviar_programadas(), 1)
-        self.assertEqual(post.call_args.kwargs["json"]["text"]["body"], "Bom dia!")
+        self.assertEqual(post.call_args.kwargs["json"]["text"], "Bom dia!")
         p.refresh_from_db()
         self.assertEqual(p.status, "enviada")
 
@@ -236,14 +236,14 @@ class ProgramadasTests(Logado):
         self.client.post(f"/conversas/{l.pk}/programar/", {"texto": "x", "quando": passado})
         self.assertEqual(MensagemProgramada.objects.count(), 0)
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_fora_da_janela_falha_com_motivo(self, post):
-        l = lead()
-        p = MensagemProgramada.objects.create(lead=l, texto="x", enviar_em=timezone.now() - timedelta(minutes=1))
-        whatsapp.enviar_programadas()
+    @mock.patch(ROTA)
+    def test_desconectado_continua_programada(self, post):
+        conectar_wa("close")
+        p = MensagemProgramada.objects.create(lead=lead(), texto="x", enviar_em=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(whatsapp.enviar_programadas(), 0)
         p.refresh_from_db()
-        self.assertEqual(p.status, "falhou")
-        self.assertIn("24 h", p.erro)
+        self.assertEqual(p.status, "pendente")
+        post.assert_not_called()
 
     def test_cancelar(self):
         l = lead()
@@ -252,9 +252,3 @@ class ProgramadasTests(Logado):
         p.refresh_from_db()
         self.assertEqual(p.status, "cancelada")
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_assinar_webhook(self, post):
-        post.return_value = mock.Mock(status_code=200, json=lambda: {"success": True})
-        r = self.client.post("/whatsapp/assinar/")
-        self.assertIn("ativado", r["Location"])
-        self.assertTrue(post.call_args.args[0].endswith("/999/subscribed_apps"))

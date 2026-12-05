@@ -1,16 +1,18 @@
-import hashlib
-import hmac
 import json
 from datetime import datetime, timedelta, timezone as tz
+from email.message import EmailMessage
+from email.utils import format_datetime
 from unittest import mock
 
+import requests
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from captacao import followup, services, whatsapp
-from captacao.models import FollowUp, FollowUpConfig, FollowUpPasso, Historico, Lead, WhatsAppMensagem
+from captacao import campanhas, classificacao, envios, followup, portais, services, whatsapp
+from captacao.models import Etiqueta, FollowUp, FollowUpConfig, FollowUpPasso, Historico, Lead, ModeloWhatsApp, WhatsAppConexao, WhatsAppMensagem
 
+from .falso_wa import API, DESLIGADA, ROTA, conectar_wa, resposta, resposta_ok, status, upsert
 from .helpers import novo_veiculo
 
 
@@ -179,100 +181,327 @@ class TelasTests(TestCase):
         self.assertEqual(self.client.get("/followup/configurar/").status_code, 403)
 
 
-SEGREDO = "segredo-teste"
-
-
-def assinar(corpo):
-    return "sha256=" + hmac.new(SEGREDO.encode(), corpo, hashlib.sha256).hexdigest()
-
-
-def evento_msg(de="558199998888", texto="Oi, ainda tem o Argo?", wamid="wamid.1"):
-    return {"entry": [{"changes": [{"value": {"contacts": [{"wa_id": de, "profile": {"name": "Cliente Teste"}}],
-                                              "messages": [{"from": de, "id": wamid, "type": "text", "text": {"body": texto}}]}}]}]}
-
-
-@override_settings(WHATSAPP_APP_SECRET=SEGREDO, WHATSAPP_VERIFY_TOKEN="tok", WHATSAPP_PHONE_ID="123", WHATSAPP_TOKEN="t")
+@override_settings(**API)
 class WhatsAppTests(TestCase):
-    def post(self, payload, assinatura=None):
-        corpo = json.dumps(payload).encode()
-        return self.client.post("/whatsapp/webhook/", corpo, content_type="application/json",
-                                HTTP_X_HUB_SIGNATURE_256=assinatura if assinatura is not None else assinar(corpo))
+    """Webhook da Evolution."""
 
-    def test_verificacao_do_webhook(self):
-        ok = self.client.get("/whatsapp/webhook/", {"hub.mode": "subscribe", "hub.verify_token": "tok", "hub.challenge": "999"})
-        self.assertEqual((ok.status_code, ok.content), (200, b"999"))
-        self.assertEqual(self.client.get("/whatsapp/webhook/", {"hub.mode": "subscribe", "hub.verify_token": "x"}).status_code, 403)
+    def post(self, payload, token="segredo-teste"):
+        return self.client.post("/whatsapp/webhook/", json.dumps(payload), content_type="application/json", HTTP_X_WEBHOOK_TOKEN=token)
 
-    def test_assinatura_invalida_recusa(self):
-        self.assertEqual(self.post(evento_msg(), "sha256=errado").status_code, 403)
+    def test_sem_o_token_certo_recusa(self):
+        self.assertEqual(self.post(upsert(), "errado").status_code, 403)
+        with override_settings(EVOLUTION_WEBHOOK_TOKEN=""):
+            self.assertEqual(self.post(upsert(), "").status_code, 403)
+        self.assertEqual(self.client.get("/whatsapp/webhook/").status_code, 405)
         self.assertEqual(WhatsAppMensagem.objects.count(), 0)
 
     def test_mensagem_do_cliente_para_o_follow_up(self):
         l = novo_lead(telefone="5581999998888")
         fu = followup.iniciar(l, SEGUNDA_10H)
-        self.assertEqual(self.post(evento_msg()).status_code, 200)     # 558199998888 = mesmo número sem o 9
+        self.assertEqual(self.post(upsert()).status_code, 200)     # 558199998888 = mesmo número sem o 9
         fu.refresh_from_db()
         self.assertEqual(fu.status, FollowUp.Status.RESPONDEU)
         m = WhatsAppMensagem.objects.get()
-        self.assertEqual((m.lead_id, m.direcao), (l.pk, "in"))
+        self.assertEqual((m.lead_id, m.direcao, m.lida), (l.pk, "in", False))
         self.assertTrue(Historico.objects.filter(lead=l, texto__icontains="respondeu").exists())
 
     def test_reenvio_do_webhook_nao_duplica(self):
         novo_lead()
-        self.post(evento_msg())
-        self.post(evento_msg())
+        self.post(upsert())
+        self.post(upsert())
         self.assertEqual(WhatsAppMensagem.objects.count(), 1)
 
     def test_numero_desconhecido_vira_lead(self):
-        r = self.post(evento_msg(de="5581977776666", wamid="wamid.9"))
-        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.post(upsert("5581977776666", wamid="w9")).status_code, 200)
         l = Lead.objects.get()
         self.assertEqual((l.origem, l.nome, l.telefone), (Lead.Origem.WHATSAPP, "Cliente Teste", "5581977776666"))
 
-    def test_status_de_entrega_atualiza(self):
+    def test_grupo_status_e_outra_instancia_ficam_de_fora(self):
+        self.post(upsert(jid="12036302@g.us"))
+        self.post(upsert(jid="status@broadcast", wamid="m2"))
+        self.post(dict(upsert(wamid="m3"), instance="outra"))
+        self.assertEqual((Lead.objects.count(), WhatsAppMensagem.objects.count()), (0, 0))
+
+    def test_endereco_anonimo_usa_o_telefone_alternativo(self):
+        l = novo_lead(telefone="5581999998888")
+        self.post(upsert(jid="9988776655@lid", remoteJidAlt="558199998888@s.whatsapp.net"))
+        self.assertEqual(WhatsAppMensagem.objects.get().lead, l)
+
+    def test_enviada_pelo_celular_so_entra_em_conversa_de_cliente(self):
+        self.post(upsert("5581955554444", de_mim=True, wamid="c0"))      # fornecedor, família: fora do CRM
+        self.assertEqual((Lead.objects.count(), WhatsAppMensagem.objects.count()), (0, 0))
+        l = novo_lead(telefone="5581999998888")
+        self.post(upsert(de_mim=True, wamid="c1", texto="Bom dia, aqui é da loja"))
+        m = WhatsAppMensagem.objects.get()
+        self.assertEqual((m.direcao, m.origem, m.lead), ("out", "celular", l))
+        l.refresh_from_db()
+        self.assertEqual(l.etapa, Lead.Etapa.ATENDIMENTO)
+
+    def test_status_de_entrega_so_avanca(self):
         l = novo_lead()
         WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="out", wamid="w.out", status="sent")
-        self.post({"entry": [{"changes": [{"value": {"statuses": [{"id": "w.out", "status": "read"}]}}]}]})
+        self.post(status("w.out", "READ"))
+        self.post(status("w.out", "DELIVERY_ACK"))                     # chegou atrasado: não volta
         self.assertEqual(WhatsAppMensagem.objects.get().status, "read")
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_envio_so_dentro_da_janela_de_24h(self, post):
-        post.return_value = mock.Mock(status_code=200, json=lambda: {"messages": [{"id": "w1"}]})
+    def test_resposta_citada_reacao_e_apagada(self):
+        l = novo_lead(telefone="5581999998888")
+        nossa = WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="out", wamid="n1", status="sent", texto="Proposta")
+        self.post(upsert(wamid="r1", conteudo={"extendedTextMessage": {"text": "Gostei", "contextInfo": {"stanzaId": "n1"}}}))
+        self.post(upsert(wamid="r2", conteudo={"reactionMessage": {"key": {"id": "n1"}, "text": "👍"}}))
+        self.assertEqual(WhatsAppMensagem.objects.get(wamid="r1").resposta_a, nossa)
+        self.post({"event": "messages.delete", "instance": "topcar", "data": {"id": "r1"}})
+        nossa.refresh_from_db()
+        self.assertEqual(nossa.reacao_cliente, "👍")
+        self.assertTrue(WhatsAppMensagem.objects.get(wamid="r1").apagada)
+        self.assertEqual(WhatsAppMensagem.objects.count(), 2)
+
+    def test_queda_da_conexao_e_gravada_e_qr_so_aceita_imagem(self):
+        conectar_wa()
+        self.post({"event": "connection.update", "instance": "topcar", "data": {"state": "close"}})
+        self.assertFalse(whatsapp.conectado())
+        self.post({"event": "qrcode.updated", "instance": "topcar", "data": {"qrcode": {"base64": "javascript:alert(1)"}}})
+        self.assertEqual(WhatsAppConexao.obter().qr, "")
+
+    def test_arquivo_perigoso_do_cliente_e_baixado_e_nao_aberto(self):
+        u = get_user_model().objects.create_user("g", password="x", is_staff=True)
+        self.client.force_login(u)
         l = novo_lead()
-        with self.assertRaises(whatsapp.JanelaFechada):
-            whatsapp.enviar_texto(l, "Olá")
-        WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="in", texto="oi")
-        m = whatsapp.enviar_texto(l, "Olá")
-        self.assertEqual((m.wamid, m.status), ("w1", "sent"))
-        self.assertEqual(post.call_args.kwargs["json"]["text"]["body"], "Olá")
+        m = WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="in", tipo="document", texto="a.html",
+                                            wamid="h1", midia_id="h1", midia_tipo="text/html")
+        with mock.patch(ROTA, return_value=resposta({"base64": "PHNjcmlwdD4="})):
+            r = self.client.get(f"/whatsapp/midia/{m.pk}/")
+        self.assertEqual(r["Content-Type"], "application/octet-stream")
+        self.assertIn("attachment", r["Content-Disposition"])
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_followup_automatico_usa_template_fora_da_janela(self, post):
-        post.return_value = mock.Mock(status_code=200, json=lambda: {"messages": [{"id": "w2"}]})
-        l = novo_lead()
-        fu = followup.iniciar(l, timezone.now() - timedelta(hours=3))
-        self.assertFalse(whatsapp.enviar_followup(fu))                  # sem janela e sem template: fica para a equipe
-        FollowUpPasso.objects.filter(ordem=1).update(template_nome="followup_1")
-        self.assertTrue(whatsapp.enviar_followup(fu))
-        self.assertEqual(post.call_args.kwargs["json"]["template"]["name"], "followup_1")
-        fu.refresh_from_db()
-        self.assertEqual(fu.passo_atual, 2)
-
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_automatico_so_com_a_opcao_ligada(self, post):
-        followup.iniciar(novo_lead(), timezone.now() - timedelta(hours=3))
-        self.assertEqual(whatsapp.rodar_followup_automatico(), 0)
-        post.assert_not_called()
-
-    @override_settings(WHATSAPP_APP_SECRET="")
-    def test_sem_segredo_recusa_tudo(self):
-        self.assertEqual(self.post(evento_msg(), "sha256=qualquer").status_code, 403)
-
-    def test_api_desligada_por_padrao(self):
-        with override_settings(WHATSAPP_PHONE_ID="", WHATSAPP_TOKEN=""):
+    def test_desligado_por_padrao(self):
+        with override_settings(**DESLIGADA):
             self.assertFalse(whatsapp.configurado())
             with self.assertRaises(whatsapp.WhatsAppErro):
                 whatsapp.enviar_texto(novo_lead(), "x")
 
     def test_veiculo_helper_importado(self):
         self.assertTrue(novo_veiculo())
+
+
+@override_settings(**API)
+class FilaDeEnviosTests(TestCase):
+    """Follow-up automático e o ritmo dos envios."""
+
+    def setUp(self):
+        conectar_wa()
+        cfg = FollowUpConfig.obter()
+        cfg.envio_automatico, cfg.auto_desde = True, timezone.now() - timedelta(days=1)
+        cfg.save()
+
+    def vencido(self, telefone="5581999998888", **kw):
+        fu = followup.iniciar(novo_lead(telefone=telefone, **kw), manual=True)
+        FollowUp.objects.filter(pk=fu.pk).update(proximo_em=timezone.now() - timedelta(minutes=5))
+        fu.refresh_from_db()
+        return fu
+
+    def liberar(self):
+        WhatsAppConexao.objects.update(proximo_envio_em=None)
+
+    @mock.patch(ROTA)
+    def test_envia_um_por_vez_com_intervalo(self, req):
+        req.return_value = resposta_ok()
+        a, b = self.vencido(), self.vencido("5581988887777")
+        self.assertEqual(envios.rodar(), "followup")
+        self.assertIsNone(envios.rodar())                       # ainda não é a vez
+        self.assertEqual(req.call_count, 1)
+        espera = (WhatsAppConexao.obter().proximo_envio_em - timezone.now()).total_seconds()
+        self.assertTrue(50 < espera <= 180, espera)
+        self.liberar()
+        self.assertEqual(envios.rodar(), "followup")
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual((a.passo_atual, b.passo_atual), (2, 2))
+        m = WhatsAppMensagem.objects.first()
+        self.assertEqual((m.automatica, m.origem, m.usuario), (True, "followup", None))
+
+    @mock.patch(ROTA)
+    def test_so_com_a_opcao_ligada_e_conectado(self, req):
+        self.vencido()
+        conectar_wa("close")
+        self.assertIsNone(envios.rodar())
+        conectar_wa()
+        FollowUpConfig.objects.update(envio_automatico=False)
+        self.assertIsNone(envios.rodar())
+        self.assertIsNone(WhatsAppConexao.obter().proximo_envio_em)     # nada saiu: a vez não foi gasta
+        req.assert_not_called()
+
+    @mock.patch(ROTA)
+    def test_o_que_venceu_antes_de_ligar_continua_tarefa(self, req):
+        self.vencido()
+        FollowUpConfig.objects.update(auto_desde=timezone.now())
+        self.assertIsNone(envios.rodar())
+        req.assert_not_called()
+
+    @mock.patch(ROTA)
+    def test_espera_se_alguem_da_loja_falou(self, req):
+        fu = self.vencido()
+        WhatsAppMensagem.objects.create(lead=fu.lead, telefone=fu.lead.telefone, direcao="out", status="sent", origem="celular")
+        self.assertIsNone(envios.rodar())
+        req.assert_not_called()
+        fu.refresh_from_db()
+        self.assertGreater(fu.proximo_em, timezone.now() + timedelta(hours=23))
+
+    @mock.patch(ROTA)
+    def test_teto_diario(self, req):
+        req.return_value = resposta_ok()
+        FollowUpConfig.objects.update(limite_diario=1)
+        self.vencido()
+        self.vencido("5581988887777")
+        self.assertEqual(envios.rodar(), "followup")
+        self.liberar()
+        self.assertIsNone(envios.rodar())
+        self.assertEqual(req.call_count, 1)
+
+    @mock.patch(ROTA)
+    def test_tres_falhas_pausam_e_anotam(self, req):
+        req.return_value = resposta({"response": {"message": [{"exists": False}]}}, 400)
+        fu = self.vencido()
+        for _ in range(3):
+            FollowUp.objects.filter(pk=fu.pk).update(proximo_em=timezone.now() - timedelta(minutes=1))
+            self.liberar()
+            envios.rodar()
+        fu.refresh_from_db()
+        self.assertEqual((fu.status, fu.falhas), ("pausado", 3))
+        self.assertIn("não tem WhatsApp", fu.ultimo_erro)
+        self.assertTrue(Historico.objects.filter(lead=fu.lead, texto__icontains="falhou 3 vezes").exists())
+
+    @mock.patch(ROTA)
+    def test_sem_resposta_a_tempo_nao_repete(self, req):
+        req.side_effect = requests.ReadTimeout()
+        fu = self.vencido()
+        envios.rodar()
+        fu.refresh_from_db()
+        self.assertEqual(fu.passo_atual, 2)                     # conta como enviada
+        self.assertEqual(WhatsAppMensagem.objects.get().status, "pendente")
+
+    @mock.patch(ROTA)
+    def test_evolution_fora_do_ar_deixa_para_depois(self, req):
+        req.side_effect = requests.ConnectionError()
+        fu = self.vencido()
+        antes = fu.proximo_em
+        envios.rodar()
+        fu.refresh_from_db()
+        self.assertEqual((fu.passo_atual, fu.proximo_em, fu.falhas), (1, antes, 0))
+
+    @mock.patch(ROTA)
+    def test_campanha_sem_resposta_a_tempo_nao_emenda_no_proximo(self, req):
+        req.side_effect = requests.ReadTimeout()
+        modelo = ModeloWhatsApp.objects.create(nome="r", status="APPROVED", corpo="Oi")
+        novo_lead()
+        novo_lead(telefone="5581988887777")
+        c = campanhas.criar("x", modelo, {})
+        campanhas.iniciar(c)
+        envios.rodar()
+        self.assertEqual(req.call_count, 1)
+        self.assertEqual((c.envios.filter(status="falhou").count(), c.envios.filter(status="pendente").count()), (1, 1))
+        self.assertIsNotNone(WhatsAppConexao.obter().proximo_envio_em)
+
+    @mock.patch(ROTA)
+    def test_botao_enviar_pelo_crm(self, req):
+        req.return_value = resposta_ok()
+        fu = self.vencido()
+        self.assertTrue(whatsapp.enviar_followup(fu))
+        fu.refresh_from_db()
+        self.assertEqual(fu.passo_atual, 2)
+
+
+@override_settings(**API, PORTAIS_ATIVOS=("olx",))
+class PortalNaHoraTests(TestCase):
+    """Lead que chega por e-mail de portal recebe o primeiro contato na hora."""
+
+    def setUp(self):
+        conectar_wa()
+        cfg = FollowUpConfig.obter()
+        cfg.envio_automatico, cfg.auto_desde = True, timezone.now() - timedelta(days=30)
+        cfg.save()
+
+    def chegar(self, telefone="81999998888", idade=timedelta(minutes=1), mid="<a@olx>"):
+        m = EmailMessage()
+        m["From"], m["Subject"], m["Message-ID"] = "contato@olx.com.br", "Novo contato", mid
+        m["Date"] = format_datetime(timezone.now() - idade)
+        m.set_content(f"Nome: joao silva\nTelefone: {telefone}\nVeículo: Fiat Argo 2022")
+        return portais.processar(m).lead
+
+    @mock.patch(ROTA)
+    def test_dispara_assim_que_o_email_e_lido(self, req):
+        req.return_value = resposta_ok()
+        l = self.chegar()
+        self.assertEqual(envios.rodar(), "followup")
+        texto = req.call_args.kwargs["json"]["text"]
+        self.assertIn("Olá, Joao! Aqui é da TopCar Veículos. Recebemos seu interesse em Fiat Argo 2022", texto)
+        fu = l.followups.get()
+        self.assertEqual((fu.imediato, fu.passo_atual), (False, 2))
+        self.assertTrue(fu.tentativas.get().primeiro_contato)
+        self.assertEqual(followup.desempenho(), [])
+        self.assertEqual(followup.sincronizar(), 0)                 # não abre uma segunda sequência
+
+    @mock.patch(ROTA)
+    def test_email_antigo_nao_dispara(self, req):
+        for i, idade in enumerate((timedelta(hours=3), timedelta(days=5))):
+            self.chegar(f"8198888{i:04d}", idade, f"<{i}@olx>")
+        followup.sincronizar()
+        FollowUp.objects.filter(lead__criado_em__lt=timezone.now() - timedelta(days=4)).update(proximo_em=timezone.now() - timedelta(days=4))
+        self.assertFalse(FollowUp.objects.filter(imediato=True).exists())
+        self.assertFalse(Lead.objects.filter(followups__proximo_em__lte=timezone.now(), criado_em__gt=timezone.now() - timedelta(hours=1)).exists())
+        envios.rodar()
+        for chamada in req.call_args_list:
+            self.assertNotIn("81988880001", chamada.kwargs["json"].get("number", ""))     # o de 5 dias nunca sai sozinho
+
+    def test_com_o_automatico_desligado_vira_tarefa_na_hora(self):
+        FollowUpConfig.objects.update(envio_automatico=False)
+        l = self.chegar()
+        self.assertEqual([f.lead for f in followup.devidos()], [l])
+
+    def test_napista_e_mobiauto_cadastrados_a_mao_ganham_portal_e_etiqueta(self):
+        for i, portal in enumerate(("napista", "mobiauto")):
+            l = services.criar_lead_manual("Ana", f"558198888000{i}", None, f"portal:{portal}")
+            self.assertEqual((l.origem, l.portal), ("portal", portal))
+            self.assertEqual([e.nome for e in l.etiquetas.all()], [dict(Lead.Portal.choices)[portal]])
+
+
+@override_settings(**API)
+class EtiquetasDeOrigemTests(TestCase):
+    def nomes(self, lead):
+        return set(lead.etiquetas.values_list("nome", flat=True))
+
+    def test_olx_e_etiquetado_mesmo_em_crm_que_ja_tinha_etiquetas(self):
+        Etiqueta.objects.create(nome="Antiga")
+        l, _ = services.criar_lead_portal("olx", "Ana", "5581988880000", "Argo", None)
+        self.assertEqual(self.nomes(l), {"OLX"})
+
+    def test_quem_ja_era_lead_e_volta_pela_olx_ganha_a_etiqueta(self):
+        antigo = services.criar_lead_manual("Ana", "5581988880000")
+        l, criado = services.criar_lead_portal("olx", "Ana", "5581988880000", "Argo", None)
+        self.assertEqual((l.pk, criado), (antigo.pk, False))
+        self.assertIn("OLX", self.nomes(l))
+
+    def test_anuncio_que_abre_o_whatsapp(self):
+        for i, contexto in enumerate(({"externalAdReply": {"sourceType": "ad", "title": "Argo 2022"}},
+                                      {"entryPointConversionSource": "ctwa_ad"}, {"conversionSource": "FB_Ads"})):
+            whatsapp.processar_webhook(upsert(f"55819777700{i:02d}", wamid=f"a{i}", conteudo={
+                "extendedTextMessage": {"text": "Oi, vi o anúncio", "contextInfo": contexto}}))
+            l = Lead.objects.get(telefone=f"55819777700{i:02d}")
+            self.assertTrue({"Anúncio pago", "Anúncio WhatsApp"} <= self.nomes(l), contexto)
+        self.assertTrue(Historico.objects.filter(texto__icontains="anúncio: Argo 2022").exists())
+
+    def test_anuncio_informado_fora_da_mensagem(self):
+        evento = upsert("5581977771111", wamid="fora")
+        evento["data"]["contextInfo"] = {"externalAdReply": {"ctwaClid": "x"}}
+        whatsapp.processar_webhook(evento)
+        self.assertIn("Anúncio WhatsApp", self.nomes(Lead.objects.get()))
+
+    def test_link_com_previa_nao_e_anuncio(self):
+        whatsapp.processar_webhook(upsert(conteudo={"extendedTextMessage": {
+            "text": "olha este", "contextInfo": {"externalAdReply": {"title": "Notícia", "sourceUrl": "https://x"}}}}))
+        self.assertNotIn("Anúncio pago", self.nomes(Lead.objects.get()))
+
+    def test_pagina_de_captura(self):
+        l = novo_lead(origem=Lead.Origem.META_LP, portal="")
+        classificacao.etiquetar_origem(l)
+        self.assertEqual(self.nomes(l), {"Anúncio pago", "Landing page"})

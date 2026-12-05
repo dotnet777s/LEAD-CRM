@@ -13,7 +13,7 @@
   </section>
   <section class="c-conv" id="c-conv">
     {% if lead_id %}<div hx-get="{% url 'captacao:conversa' lead_id %}" hx-trigger="load" hx-target="#c-conv" hx-swap="innerHTML"></div>
-    {% else %}<div class="c-vazio"><svg class="i"><use href="#s-chat"/></svg><h3>Mensagens</h3><p>Selecione uma conversa para visualizar{% if not api %}<br><small>A API do WhatsApp ainda não está conectada: as conversas aparecem aqui assim que for.</small>{% endif %}</p></div>{% endif %}
+    {% else %}<div class="c-vazio"><svg class="i"><use href="#s-chat"/></svg><h3>Mensagens</h3><p>Selecione uma conversa para visualizar{% if not api %}<br><small>O WhatsApp ainda não está ligado ao CRM: as conversas aparecem aqui assim que for.</small>{% endif %}</p></div>{% endif %}
   </section>
 </div>
 {% endblock %}

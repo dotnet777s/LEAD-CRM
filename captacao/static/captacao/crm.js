@@ -203,6 +203,29 @@
   });
   d.addEventListener('DOMContentLoaded', function () { rolarFim(d.getElementById('c-msgs'), true); });
 
+  // ---- responder e reagir a uma mensagem ----
+  function responderA(id, trecho) {
+    d.querySelectorAll('.in-responder').forEach(function (i) { i.value = id; });
+    var box = d.getElementById('responder-box'); if (!box) return;
+    box.hidden = !id; d.getElementById('responder-txt').textContent = trecho || '';
+    var ta = d.querySelector('#c-form textarea'); if (id && ta && !ta.disabled) ta.focus();
+  }
+  d.addEventListener('click', function (e) {
+    var r = e.target.closest('[data-responder]');
+    if (r) { responderA(r.dataset.responder, r.dataset.trecho); return; }
+    if (e.target.closest('#responder-x')) { responderA('', ''); return; }
+    var rg = e.target.closest('[data-reagir]');
+    var meu = rg && rg.parentNode.querySelector('.menu-reacao');
+    d.querySelectorAll('.menu-reacao').forEach(function (m) { if (m !== meu && !m.contains(e.target)) m.hidden = true; });
+    if (meu) meu.hidden = !meu.hidden;
+  });
+  // a conversa se atualiza sozinha, mas não pode fechar o menu de reação nem cortar um áudio ou vídeo tocando
+  d.body.addEventListener('htmx:beforeRequest', function (e) {
+    var t = e.detail.elt; if (!t || t.id !== 'c-msgs') return;
+    var tocando = [].some.call(t.querySelectorAll('audio,video'), function (m) { return !m.paused; });
+    if (tocando || t.querySelector('.menu-reacao:not([hidden])')) e.preventDefault();
+  });
+
   // ---- barra de ações da conversa (estilo Avise Aí) ----
   d.addEventListener('click', function (e) {
     var b = e.target.closest('[data-preencher]');
@@ -211,7 +234,7 @@
         var ta = d.querySelector('#c-form textarea');
         if (j.erro) { mostrar(j.erro); return; }
         if (ta && !ta.disabled) { ta.value = j.texto; ta.dispatchEvent(new Event('input')); ta.focus(); }
-        else { try { navigator.clipboard.writeText(j.texto); mostrar('Texto copiado (a conversa está fora da janela de 24 h)'); } catch (x) {} }
+        else { try { navigator.clipboard.writeText(j.texto); mostrar('Texto copiado'); } catch (x) {} }
       });
       return;
     }
@@ -292,6 +315,7 @@
         var blob = new Blob(trechos, { type: rec.mimeType || 'audio/webm' }); trechos = []; encerrarGravacao();
         if (blob.size < 800) { mostrar('Áudio muito curto.'); return; }
         var fd = new FormData(); fd.append('arquivo', blob, 'audio.webm'); fd.append('gravado', '1');
+        var resp = d.querySelector('#c-form .in-responder'); if (resp && resp.value) fd.append('responder', resp.value);
         fetch(url, { method: 'POST', body: fd, headers: { 'X-CSRFToken': csrf() }, credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (html) {
           var alvo = d.getElementById('c-conv'); alvo.innerHTML = html; if (window.htmx) htmx.process(alvo); rolarFim(d.getElementById('c-msgs'), true);
           htmx.trigger(d.body, 'conversasAtualizar');

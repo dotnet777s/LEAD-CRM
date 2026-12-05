@@ -34,6 +34,14 @@ def resumo_respostas(r):
     return " · ".join(partes)
 
 
+def _clique_mais_recente(lead, campos, ip):
+    """Os identificadores da Meta são os da última visita (os UTMs continuam os da primeira)."""
+    for k in ("fbclid", "fbp", "fbc", "user_agent"):
+        if campos.get(k):
+            setattr(lead, k, campos[k])
+    lead.ip = ip or lead.ip
+
+
 @transaction.atomic
 def capturar_lead(veiculo, nome, telefone, respostas, tracking, agora=None, parcial=False):
     """Cria o lead ou, se o telefone já existe nos últimos 30 dias, registra nova interação.
@@ -58,7 +66,8 @@ def capturar_lead(veiculo, nome, telefone, respostas, tracking, agora=None, parc
     if existente and parcial:
         existente.veiculo, existente.carro_texto = veiculo, carro      # voltou à página: não apaga respostas já dadas
         existente.consent_meta = existente.consent_meta or consent
-        existente.save(update_fields=["veiculo", "carro_texto", "consent_meta"])
+        _clique_mais_recente(existente, campos, ip)
+        existente.save()
         Historico.objects.create(lead=existente, tipo=Historico.Tipo.FORM, criado_em=agora,
                                  texto=f"Voltou à página: {carro}"[:500])
         return existente, False
@@ -72,6 +81,7 @@ def capturar_lead(veiculo, nome, telefone, respostas, tracking, agora=None, parc
         for k, v in campos.items():
             if v and not getattr(existente, k):
                 setattr(existente, k, v)
+        _clique_mais_recente(existente, campos, ip)
         existente.event_id_lead = event_id or existente.event_id_lead
         existente.consent_meta = existente.consent_meta or consent
         existente.save()
@@ -131,6 +141,7 @@ def criar_lead_portal(portal, nome, telefone, carro_texto, veiculo, mensagem="",
             campos.append("email")
         if campos:
             existente.save(update_fields=campos + ["atualizado_em"])
+        _etiquetar_origem(existente)                    # quem já era lead e voltou pelo portal também é etiquetado
         try:
             telegram.avisar_retorno_portal(existente, rotulo, carro)
         except Exception:  # noqa: BLE001
@@ -160,9 +171,11 @@ def _etiquetar_origem(lead):
 def criar_lead_manual(nome, telefone, veiculo=None, origem=Lead.Origem.WHATSAPP, usuario=None, observacao=""):
     """Cadastro rápido (WhatsApp direto, portais, loja). Não dispara eventos de site (sem fbp/fbc)."""
     carro = f"{veiculo.marca_fmt} {veiculo.modelo_fmt} {veiculo.ano} · {utils.preco_brl(veiculo.valor_venda)}" if veiculo else ""
+    origem, _, portal = str(origem).partition(":")           # "portal:napista"
     lead = Lead.objects.create(nome=nome[:120], telefone=telefone, veiculo=veiculo, carro_texto=carro, origem=origem,
-                               vendedor=usuario, observacao=observacao)
+                               portal=portal, vendedor=usuario, observacao=observacao)
     Historico.objects.create(lead=lead, tipo=Historico.Tipo.CRIADO, usuario=usuario, texto="Cadastro manual")
+    _etiquetar_origem(lead)
     return lead
 
 

@@ -7,11 +7,11 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from captacao import campanhas, followup, whatsapp
-from captacao.models import (Campanha, CampanhaEnvio, Lead, ModeloWhatsApp, RespostaRapida, WhatsAppMensagem)
+from captacao.models import (Campanha, CampanhaEnvio, Lead, ModeloWhatsApp, RespostaRapida, WhatsAppConexao, WhatsAppMensagem)
 
+from .falso_wa import API, ROTA, conectar_wa, resposta, resposta_erro, resposta_ok, upsert
 from .helpers import novo_veiculo
 
-API = dict(WHATSAPP_PHONE_ID="123", WHATSAPP_TOKEN="t", WHATSAPP_WABA_ID="999", WHATSAPP_APP_SECRET="s", WHATSAPP_VERIFY_TOKEN="v")
 
 
 def lead(**kw):
@@ -26,14 +26,11 @@ def msg(l, direcao="in", texto="oi", lida=None, quando=None, **kw):
                                            criado_em=quando or timezone.now(), **kw)
 
 
-def resposta_ok(wamid="w1"):
-    return mock.Mock(status_code=200, json=lambda: {"messages": [{"id": wamid}]})
-
-
 class Logado(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("gestor", password="x", is_staff=True)
         self.client.force_login(self.user)
+        conectar_wa()
 
 
 class TelasTests(Logado):
@@ -89,34 +86,35 @@ class ConversasTests(Logado):
         self.assertNotIn("Maria", self.client.get("/conversas/lista/?q=zzz").content.decode())
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_responder_dentro_da_janela(self, post):
-        post.return_value = resposta_ok()
+    @mock.patch(ROTA)
+    def test_responder_pelo_crm(self, req):
+        req.return_value = resposta_ok()
         l = lead()
         msg(l)
         r = self.client.post(f"/conversas/{l.pk}/enviar/", {"texto": "Olá, tudo bem?"})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(l.mensagens_wa.filter(direcao="out").get().texto, "Olá, tudo bem?")
+        m = l.mensagens_wa.filter(direcao="out").get()
+        self.assertEqual((m.texto, m.usuario, m.automatica, m.status), ("Olá, tudo bem?", self.user, False, "sent"))
+        self.assertTrue(req.call_args.args[1].endswith("/message/sendText/topcar"))
+        self.assertEqual(req.call_args.kwargs["headers"], {"apikey": "k"})
         l.refresh_from_db()
         self.assertEqual(l.etapa, Lead.Etapa.ATENDIMENTO)         # responder tira o lead de "Novo"
         self.assertEqual(l.followups.count(), 0)                  # o follow-up é por estágio (sincronizar), não por clique
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_fora_da_janela_recusa_texto_e_aceita_modelo(self, post):
-        post.return_value = resposta_ok()
+    @mock.patch(ROTA)
+    def test_sem_janela_de_24h_e_modelo_preenchido(self, req):
+        req.return_value = resposta_ok()
         l = lead()
-        msg(l, quando=timezone.now() - timedelta(hours=30))
-        self.assertContains(self.client.post(f"/conversas/{l.pk}/enviar/", {"texto": "x"}), "24 h")
-        post.assert_not_called()
+        msg(l, quando=timezone.now() - timedelta(hours=300))
+        self.client.post(f"/conversas/{l.pk}/enviar/", {"texto": "x"})
         mod = ModeloWhatsApp.objects.create(nome="retomada", status="APPROVED", corpo="Olá, {{1}}!", n_variaveis=1)
         self.client.post(f"/conversas/{l.pk}/modelo/", {"modelo": mod.pk})
-        corpo = post.call_args.kwargs["json"]
-        self.assertEqual((corpo["type"], corpo["template"]["name"]), ("template", "retomada"))
-        self.assertEqual(corpo["template"]["components"][0]["parameters"][0]["text"], "Maria")
+        self.assertEqual(req.call_args.kwargs["json"]["text"], "Olá, Maria!")
+        self.assertEqual(l.mensagens_wa.filter(direcao="out").count(), 2)
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_nao_envia_a_quem_pediu_para_sair(self, post):
         l = lead(nao_contatar=True)
         mod = ModeloWhatsApp.objects.create(nome="retomada", status="APPROVED", corpo="Oi", n_variaveis=0)
@@ -124,18 +122,18 @@ class ConversasTests(Logado):
         post.assert_not_called()
 
     @override_settings(**API, SITE_URL="https://contato.topcarpe.com.br")
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_enviar_foto_do_carro(self, post):
-        post.return_value = resposta_ok()
+    @mock.patch(ROTA)
+    def test_enviar_foto_do_carro(self, req):
+        req.return_value = resposta_ok()
         l = lead()
         msg(l)
         v = novo_veiculo()
         self.client.post(f"/conversas/{l.pk}/carro/", {"carro": v.pk})
-        corpo = post.call_args.kwargs["json"]
-        self.assertEqual(corpo["type"], "image")
-        self.assertIn("https://contato.topcarpe.com.br/foto/", corpo["image"]["link"])
-        self.assertIn("R$ 59.900", corpo["image"]["caption"])
-        self.assertIn("/v/", corpo["image"]["caption"])
+        corpo = req.call_args.kwargs["json"]
+        self.assertEqual(corpo["mediatype"], "image")
+        self.assertIn("https://contato.topcarpe.com.br/foto/", corpo["media"])
+        self.assertIn("R$ 59.900", corpo["caption"])
+        self.assertIn("/v/", corpo["caption"])
         l.refresh_from_db()
         self.assertEqual(l.veiculo_id, v.pk)
 
@@ -153,25 +151,24 @@ class ConversasTests(Logado):
         self.assertEqual(self.client.post(f"/conversas/{l.pk}/etapa/", {"etapa": "vendido"}).status_code, 400)
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.get")
-    def test_midia_do_cliente(self, get):
+    @mock.patch(ROTA)
+    def test_midia_do_cliente_vem_da_evolution_uma_vez(self, req):
         l = lead()
-        m = msg(l, tipo="image", midia_id="MID1", midia_tipo="image/jpeg")
-        get.side_effect = [mock.Mock(status_code=200, json=lambda: {"url": "https://x/y", "mime_type": "image/jpeg"}),
-                           mock.Mock(status_code=200, content=b"\xff\xd8jpg")]
-        r = self.client.get(f"/whatsapp/midia/{m.pk}/")
-        self.assertEqual((r.status_code, b"".join(r.streaming_content)), (200, b"\xff\xd8jpg"))
-        self.assertEqual(r["Content-Type"], "image/jpeg")
+        m = msg(l, tipo="image", wamid="MID1", midia_id="MID1", midia_tipo="image/jpeg")
+        req.return_value = resposta({"base64": "/9hqcGc=", "mimetype": "image/jpeg"})
+        for _ in range(2):
+            r = self.client.get(f"/whatsapp/midia/{m.pk}/")
+            self.assertEqual((r.status_code, b"".join(r.streaming_content)), (200, b"\xff\xd8jpg"))
+        self.assertEqual((r["Content-Type"], r["X-Content-Type-Options"]), ("image/jpeg", "nosniff"))
+        self.assertEqual(req.call_count, 1)          # a segunda vez sai do disco
 
+    @override_settings(**API)
     def test_mensagem_recebida_com_midia_e_pedido_de_saida(self):
-        from captacao.tests.test_followup import SEGREDO, assinar, evento_msg  # noqa: F401
         l = lead()
-        payload = {"entry": [{"changes": [{"value": {"messages": [
-            {"from": "5581999998888", "id": "m1", "type": "image", "image": {"id": "IMG9", "mime_type": "image/png", "caption": "olha"}},
-            {"from": "5581999998888", "id": "m2", "type": "text", "text": {"body": "SAIR"}}]}}]}]}
-        whatsapp.processar_webhook(payload)
+        whatsapp.processar_webhook(upsert(wamid="m1", conteudo={"imageMessage": {"mimetype": "image/png", "caption": "olha"}}))
+        whatsapp.processar_webhook(upsert(wamid="m2", texto="SAIR"))
         m1 = WhatsAppMensagem.objects.get(wamid="m1")
-        self.assertEqual((m1.midia_id, m1.midia_tipo, m1.lida, m1.texto), ("IMG9", "image/png", False, "[imagem] olha"))
+        self.assertEqual((m1.lead, m1.midia_id, m1.midia_tipo, m1.lida, m1.texto), (l, "m1", "image/png", False, "olha"))
         l.refresh_from_db()
         self.assertTrue(l.nao_contatar)
         self.assertEqual(followup.iniciar(l), None)               # e não entra mais em follow-up
@@ -224,24 +221,21 @@ class AgendaTests(Logado):
 
 @override_settings(**API)
 class ModelosTests(Logado):
-    @mock.patch("captacao.whatsapp.requests.get")
-    def test_sincronizar(self, get):
-        get.return_value = mock.Mock(status_code=200, json=lambda: {"data": [
-            {"name": "retomada", "language": "pt_BR", "category": "UTILITY", "status": "APPROVED",
-             "components": [{"type": "BODY", "text": "Olá, {{1}}! Tudo bem?"}]}]})
-        self.client.post("/modelos/sincronizar/")
+    def test_criar_e_apagar_modelo(self):
+        self.client.post("/modelos/criar/", {"nome": "Retomada Interesse", "corpo": "Olá, {{nome}}! Aqui é da {{remetente}}."})
         m = ModeloWhatsApp.objects.get()
-        self.assertEqual((m.nome, m.status, m.n_variaveis, m.aprovado), ("retomada", "APPROVED", 1, True))
+        self.assertEqual((m.nome, m.aprovado, m.corpo, m.variaveis),
+                         ("retomada_interesse", True, "Olá, {{1}}! Aqui é da {{2}}.", ["nome", "remetente"]))
+        self.assertContains(self.client.get("/modelos/"), "Olá, {{nome}}!")
+        self.client.post("/modelos/excluir/", {"modelo": m.pk})
+        self.assertEqual(ModeloWhatsApp.objects.count(), 0)
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_criar_modelo_valida_exemplos(self, post):
-        post.return_value = mock.Mock(status_code=200, json=lambda: {"status": "PENDING"})
-        r = self.client.post("/modelos/criar/", {"nome": "Retomada Interesse", "corpo": "Olá, {{1}}!", "exemplos": ""}, follow=True)
-        self.assertContains(r, "exemplo")
-        post.assert_not_called()
-        self.client.post("/modelos/criar/", {"nome": "Retomada Interesse", "corpo": "Olá, {{1}}!", "exemplos": "Maria", "categoria": "UTILITY"})
-        self.assertEqual(ModeloWhatsApp.objects.get().nome, "retomada_interesse")
-        self.assertEqual(post.call_args.kwargs["json"]["components"][0]["example"], {"body_text": [["Maria"]]})
+    def test_modelo_com_variavel_inventada_ou_midia_sem_link_e_recusado(self):
+        r = self.client.post("/modelos/criar/", {"nome": "x", "corpo": "Oi {{inventada}}"}, follow=True)
+        self.assertContains(r, "Variável desconhecida")
+        r = self.client.post("/modelos/criar/", {"nome": "x", "corpo": "Oi", "header_tipo": "IMAGE"}, follow=True)
+        self.assertContains(r, "link (https)")
+        self.assertEqual(ModeloWhatsApp.objects.count(), 0)
 
     def test_respostas_rapidas(self):
         self.client.post("/modelos/rapida/", {"titulo": "Endereço", "texto": "Loja 11, Shopping do Automóvel"})
@@ -251,7 +245,7 @@ class ModelosTests(Logado):
         self.assertEqual(RespostaRapida.objects.count(), 0)
 
 
-@override_settings(**API, WHATSAPP_LIMITE_DIARIO=2)
+@override_settings(**API)
 class CampanhasTests(Logado):
     def setUp(self):
         super().setUp()
@@ -272,35 +266,33 @@ class CampanhasTests(Logado):
         self.assertEqual((c.status, c.envios.count()), ("rascunho", 4))
         self.assertContains(self.client.get("/campanhas/"), "Teste")
 
-    def test_so_inicia_com_modelo_aprovado(self):
+    def test_so_inicia_com_modelo_ativo(self):
         pend = ModeloWhatsApp.objects.create(nome="novo", status="PENDING", corpo="x")
         c = campanhas.criar("x", pend, {})
         with self.assertRaises(whatsapp.WhatsAppErro):
             campanhas.iniciar(c)
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_envia_em_lotes_e_respeita_o_limite_diario(self, post):
-        post.return_value = resposta_ok()
+    @mock.patch(ROTA)
+    def test_envia_em_lotes_e_conclui(self, req):
+        req.return_value = resposta_ok()
         c = campanhas.criar("Retomada", self.modelo, {})
         campanhas.iniciar(c)
-        self.assertEqual(campanhas.rodar_lote(), 2)               # limite diário = 2
-        self.assertEqual(campanhas.rodar_lote(), 0)               # já bateu o limite
-        c.refresh_from_db()
-        self.assertEqual((c.status, c.envios.filter(status="enviado").count(), c.envios.filter(status="pendente").count()), ("enviando", 2, 2))
-        CampanhaEnvio.objects.filter(status="enviado").update(enviado_em=timezone.now() - timedelta(hours=25))
-        self.assertEqual(campanhas.rodar_lote(), 2)
+        self.assertEqual(campanhas.rodar_lote(limite=2), 2)
+        self.assertEqual((c.envios.filter(status="enviado").count(), c.envios.filter(status="pendente").count()), (2, 2))
+        self.assertEqual(WhatsAppMensagem.objects.filter(automatica=True, origem="campanha").count(), 2)
+        self.assertEqual(campanhas.rodar_lote(limite=2), 2)
         c.refresh_from_db()
         self.assertEqual(c.status, Campanha.Status.CONCLUIDA)
 
-    @mock.patch("captacao.whatsapp.requests.post")
-    def test_falha_nao_trava_a_fila(self, post):
-        post.side_effect = [mock.Mock(status_code=400, json=lambda: {"error": {"message": "numero invalido"}}), resposta_ok(), resposta_ok(), resposta_ok()]
+    @mock.patch(ROTA)
+    def test_falha_nao_trava_a_fila(self, req):
+        req.side_effect = [resposta_erro("numero invalido"), resposta_ok(), resposta_ok(), resposta_ok()]
         c = campanhas.criar("x", self.modelo, {})
         campanhas.iniciar(c)
-        self.assertEqual(campanhas.rodar_lote(), 2)       # a falha não gasta o limite nem trava os demais
+        self.assertEqual(campanhas.rodar_lote(), 3)
         self.assertEqual(c.envios.filter(status="falhou").get().erro, "numero invalido")
 
-    @mock.patch("captacao.whatsapp.requests.post")
+    @mock.patch(ROTA)
     def test_pedido_de_saida_depois_de_criar_a_campanha(self, post):
         c = campanhas.criar("x", self.modelo, {})
         Lead.objects.update(nao_contatar=True)
@@ -315,14 +307,30 @@ class CampanhasTests(Logado):
 
 
 class ConexaoTests(Logado):
-    def test_desconectado(self):
-        self.assertContains(self.client.get("/whatsapp/"), "Não conectado")
+    def test_nao_configurado(self):
+        self.assertContains(self.client.get("/whatsapp/"), "Não configurado")
 
     @override_settings(**API)
-    @mock.patch("captacao.whatsapp.requests.get")
-    def test_conectado_mostra_numero_e_qualidade(self, get):
-        get.return_value = mock.Mock(status_code=200, json=lambda: {
-            "display_phone_number": "+55 81 6000-2209", "verified_name": "Topcar", "quality_rating": "GREEN", "messaging_limit_tier": "TIER_1K"})
-        html = self.client.get("/whatsapp/").content.decode()
-        self.assertIn("Conectado", html)
-        self.assertIn("GREEN", html)
+    @mock.patch(ROTA)
+    def test_conectado_mostra_o_numero(self, req):
+        req.return_value = resposta({"instance": {"state": "open"}}, 200)
+        WhatsAppConexao.objects.filter(pk=1).update(numero="5581960002209", nome_perfil="TopCar")
+        r = self.client.get("/whatsapp/")
+        self.assertContains(r, "Conectado")
+        self.assertContains(r, "5581960002209")
+
+    @override_settings(**API)
+    @mock.patch(ROTA)
+    def test_conectar_cria_a_instancia_com_webhook_protegido_e_mostra_o_qr(self, req):
+        conectar_wa("")
+        req.side_effect = [resposta({}, 404), resposta({"qrcode": {"base64": "data:image/png;base64,QRQR"}})]
+        r = self.client.post("/whatsapp/acao/conectar/")
+        self.assertContains(r, "data:image/png;base64,QRQR")
+        corpo = req.call_args.kwargs["json"]
+        self.assertEqual((corpo["instanceName"], corpo["integration"], corpo["groupsIgnore"]), ("topcar", "WHATSAPP-BAILEYS", True))
+        self.assertEqual(corpo["webhook"]["headers"], {"X-Webhook-Token": "segredo-teste"})
+
+    @override_settings(**API)
+    def test_vendedor_nao_conecta(self):
+        self.client.force_login(get_user_model().objects.create_user("vend2", password="x"))
+        self.assertEqual(self.client.post("/whatsapp/acao/conectar/").status_code, 403)

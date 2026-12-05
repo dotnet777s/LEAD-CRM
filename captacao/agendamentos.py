@@ -1,8 +1,8 @@
 """Mensagens do agendamento: confirmação ao marcar, lembretes (1 dia e 2 horas antes) e agradecimento depois da visita.
 
-- Dentro da janela de 24 h vai o texto configurado; fora dela, o modelo aprovado escolhido na configuração.
-- Sem API conectada (ou sem janela e sem modelo), a mensagem fica "programada"/"não enviada" e a agenda mostra o botão
-  para enviar pelo WhatsApp do celular com o texto já pronto.
+- Vai o texto configurado, pela fila de envios (captacao/envios.py).
+- Sem o WhatsApp conectado, a mensagem fica "programada" e a agenda mostra o botão para enviar pelo WhatsApp do celular
+  com o texto já pronto.
 - Cancelou, faltou ou o cliente pediu para não receber: nada sai."""
 from datetime import timedelta
 from urllib.parse import quote
@@ -61,43 +61,38 @@ def cancelar_pendentes(ag, motivo="Agendamento cancelado."):
     ag.mensagens.filter(status="pendente").update(status="cancelada", erro=motivo)
 
 
-def _modelo(cfg, tipo):
-    return {M.Tipo.CONFIRMACAO: cfg.modelo_confirmacao, M.Tipo.POS: cfg.modelo_pos}.get(tipo, cfg.modelo_lembrete)
-
-
-def enviar(m, agora=None):
-    """Tenta enviar uma mensagem. Devolve True se saiu pela API."""
+def enviar(m, agora=None, automatico=True):
+    """Tenta enviar uma mensagem. Devolve True se saiu."""
     agora = agora or timezone.now()
-    ag, cfg = m.agendamento, AgendaConfig.obter()
+    ag = m.agendamento
     if ag.lead.nao_contatar:
         m.status, m.erro = "cancelada", "Cliente pediu para não receber mensagens."
-    elif not whatsapp.configurado():
-        m.status, m.erro = "pendente", "API do WhatsApp ainda não conectada."
+    elif not whatsapp.conectado():
+        m.status, m.erro = "pendente", "WhatsApp não conectado."
         m.save(update_fields=["status", "erro"])
         return False
     else:
         try:
-            if whatsapp.janela_aberta(ag.lead.telefone, agora):
-                whatsapp.enviar_texto(ag.lead, texto(ag, m.tipo))
-            else:
-                mod = _modelo(cfg, m.tipo)
-                if not (mod and mod.aprovado):
-                    raise whatsapp.WhatsAppErro("Fora da janela de 24 h e sem modelo aprovado configurado para esta mensagem.")
-                whatsapp.enviar_modelo(ag.lead, mod, extras=extras(ag))
+            whatsapp.enviar_texto(ag.lead, texto(ag, m.tipo), origem="agenda" if automatico else "")
             m.status, m.enviada_em, m.erro = "enviada", agora, ""
+        except whatsapp.Indisponivel as e:
+            m.status, m.erro = "pendente", str(e)[:300]
         except whatsapp.WhatsAppErro as e:
             m.status, m.erro = "falhou", str(e)[:300]
+            m.incerto = isinstance(e, whatsapp.Incerto)
     m.save(update_fields=["status", "erro", "enviada_em"])
     return m.status == "enviada"
 
 
-def rodar(agora=None, limite=30):
-    """Worker: envia as mensagens vencidas dos agendamentos ainda válidos."""
+def rodar(agora=None, limite=30, maximo=None):
+    """Envia as mensagens vencidas dos agendamentos ainda válidos (no máximo `maximo`)."""
     agora = agora or timezone.now()
-    if not whatsapp.configurado():
+    if not whatsapp.conectado():
         return 0
     n = 0
     for m in M.objects.filter(status="pendente", enviar_em__lte=agora).select_related("agendamento", "agendamento__lead")[:limite]:
+        if maximo is not None and n >= maximo:
+            break
         st = m.agendamento.status
         valido = (st in ("agendado", "confirmado", "realizado")) if m.tipo == M.Tipo.POS else st in ("agendado", "confirmado")
         if m.tipo == M.Tipo.POS and st != "realizado" and agora < m.agendamento.fim + timedelta(hours=12):
@@ -107,4 +102,6 @@ def rodar(agora=None, limite=30):
             m.save(update_fields=["status", "erro"])
             continue
         n += enviar(m, agora)
+        if getattr(m, "incerto", False):               # sem resposta a tempo: não emenda no próximo
+            break
     return n

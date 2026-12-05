@@ -84,20 +84,22 @@ def bloqueado_por_etiqueta(lead):
 
 
 @transaction.atomic
-def iniciar(lead, agora=None, manual=False):
+def iniciar(lead, agora=None, manual=False, imediato=False):
     """Inicia a sequência. Automático: só leads numa etapa que aciona follow-up e sem etiqueta que impeça.
-    Manual (botão no lead): vale em qualquer etapa aberta. Nunca para quem pediu para não receber mensagens."""
+    Manual (botão no lead): vale em qualquer etapa aberta. Imediato (lead que acabou de chegar por e-mail de portal):
+    a 1ª tentativa vence agora, com o texto de primeiro contato. Nunca para quem pediu para não receber mensagens."""
     agora = agora or timezone.now()
     cfg = FollowUpConfig.obter()
     if not cfg.ativo or lead.nao_contatar or lead.etapa in (Lead.Etapa.VENDIDO, Lead.Etapa.PERDIDO) or ativo_do_lead(lead):
         return None
-    if not manual and (lead.etapa not in cfg.etapas_gatilho or bloqueado_por_etiqueta(lead)):
+    if not manual and ((not imediato and lead.etapa not in cfg.etapas_gatilho) or bloqueado_por_etiqueta(lead)):
         return None
     passos = passos_ativos()
     if not passos:
         return None
     fu = FollowUp.objects.create(lead=lead, passo_atual=passos[0].ordem, variante=lead.pk % len(LETRAS),
-                                 proximo_em=agendar(passos[0], agora, cfg), iniciado_em=agora)
+                                 proximo_em=ajustar_horario(agora, cfg) if imediato else agendar(passos[0], agora, cfg),
+                                 iniciado_em=agora, imediato=imediato)
     Historico.objects.create(lead=lead, tipo=Historico.Tipo.NOTA, criado_em=agora,
                              texto=f"Follow-up iniciado ({len(passos)} tentativas, 1ª em {timezone.localtime(fu.proximo_em):%d/%m %H:%M})")
     return fu
@@ -171,9 +173,12 @@ def montar_mensagem(fu, passo=None, usuario=None):
     passo = passo or passo_do(fu)
     if not passo or not passo.variantes:
         return ""
-    texto = passo.variantes[fu.variante % len(passo.variantes)]
+    cfg = FollowUpConfig.obter()
+    texto = cfg.texto_portal if fu.imediato and cfg.texto_portal.strip() else passo.variantes[fu.variante % len(passo.variantes)]
     nome = (fu.lead.nome or "").strip()
-    if FollowUpConfig.obter().primeiro_nome and nome:
+    if nome.startswith("Cliente do portal"):
+        nome = ""
+    if cfg.primeiro_nome and nome:
         nome = nome.split()[0]
     carro = (fu.lead.carro_texto or "").split(" · ")[0] or "o carro que você viu"
     return texto.replace("{nome}", nome.title() if nome else "tudo bem").replace("{carro}", carro)
@@ -198,7 +203,10 @@ def registrar_tentativa(fu, usuario=None, agora=None, via_api=False, mensagem=No
         return None
     texto = mensagem if mensagem is not None else montar_mensagem(fu, passo, usuario)
     t = FollowUpTentativa.objects.create(followup=fu, passo=passo.ordem, variante=fu.variante, mensagem=texto,
-                                         via_api=via_api, usuario=usuario, feita_em=agora)
+                                         via_api=via_api, usuario=usuario, feita_em=agora, primeiro_contato=fu.imediato)
+    if fu.imediato:
+        fu.imediato = False
+        fu.save(update_fields=["imediato"])
     n, total = posicao(fu)
     Historico.objects.create(lead=fu.lead, tipo=Historico.Tipo.NOTA, usuario=usuario, criado_em=agora,
                              texto=f"Follow-up {n}/{total} enviado{' (automático)' if via_api else ''}: {texto}"[:500])
@@ -217,8 +225,8 @@ def pular(fu, usuario=None, agora=None):
     passo = passo_do(fu)
     seguinte = next((p for p in passos_ativos() if passo and p.ordem > passo.ordem), None)
     if seguinte:
-        fu.passo_atual, fu.proximo_em = seguinte.ordem, agendar(seguinte, agora, FollowUpConfig.obter())
-        fu.save(update_fields=["passo_atual", "proximo_em"])
+        fu.passo_atual, fu.proximo_em, fu.imediato = seguinte.ordem, agendar(seguinte, agora, FollowUpConfig.obter()), False
+        fu.save(update_fields=["passo_atual", "proximo_em", "imediato"])
     else:
         _fechar(fu, FollowUp.Status.ESGOTADO, agora, "Follow-up encerrado: último passo pulado", usuario)
 
@@ -232,7 +240,7 @@ def devidos(agora=None):
     agora = agora or timezone.now()
     lista = list(FollowUp.objects.select_related("lead", "lead__veiculo", "lead__vendedor")
                  .filter(status=FollowUp.Status.ATIVO, proximo_em__lte=agora))
-    lista.sort(key=lambda f: (PESO_CLASSE.get(f.lead.classe, 1), f.proximo_em))
+    lista.sort(key=lambda f: (not f.imediato, PESO_CLASSE.get(f.lead.classe, 1), f.proximo_em))   # quem acabou de chegar primeiro
     return lista
 
 
@@ -250,7 +258,7 @@ def contagens(agora=None):
 
 def desempenho():
     """Taxa de resposta por passo e variação (A/B/C): qual texto funciona melhor."""
-    linhas = (FollowUpTentativa.objects.values("passo", "variante")
+    linhas = (FollowUpTentativa.objects.filter(primeiro_contato=False).values("passo", "variante")
               .annotate(enviadas=Count("id"), respostas=Count("id", filter=Q(respondeu=True))).order_by("passo", "variante"))
     return [{"passo": l["passo"], "letra": LETRAS[l["variante"] % 3], "enviadas": l["enviadas"], "respostas": l["respostas"],
              "taxa": round(100 * l["respostas"] / l["enviadas"]) if l["enviadas"] else 0} for l in linhas]

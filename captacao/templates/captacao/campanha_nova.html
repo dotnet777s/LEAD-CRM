@@ -16,7 +16,7 @@
       {% for i in passos %}<div class="linha"><label class="l">Mensagem {{ i }}: modelo<select name="modelo_{{ i }}"><option value="">{% if i > 1 %}(não usar){% else %}Escolha…{% endif %}</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select></label>
         <label class="l">Dias depois<input type="number" name="dias_{{ i }}" min="0" value="{% if i == 1 %}0{% else %}{{ i|add:i|add:'-2' }}{% endif %}"></label></div>{% endfor %}
     {% else %}
-      <label class="l">Modelo aprovado<select name="modelo" required><option value="">Escolha…</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select></label>
+      <label class="l">Modelo<select name="modelo" required><option value="">Escolha…</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select></label>
     {% endif %}
     {% if tipo == 'tag' %}<div class="sec-t">Quem recebe: contatos com a etiqueta</div><div class="checks">{% for e in etiquetas %}<label><input type="checkbox" name="etiquetas" value="{{ e.pk }}"> {{ e.nome }}</label>{% endfor %}</div>{% endif %}
     {% if tipo == 'etapa' %}<div class="sec-t">Quem recebe: leads nas etapas</div><div class="checks">{% for v, r in etapas %}<label><input type="checkbox" name="etapas" value="{{ v }}"> {{ r }}</label>{% endfor %}</div>{% endif %}

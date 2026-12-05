@@ -69,10 +69,21 @@ class ContatoInicialForm(forms.Form):
         return r
 
 
+def origens_manuais():
+    """Origens do cadastro à mão: no lugar de "Portal", qual portal (para etiquetar e filtrar)."""
+    out = []
+    for valor, nome in Lead.Origem.choices:
+        if valor == Lead.Origem.PORTAL:
+            out += [(f"portal:{p}", r) for p, r in Lead.Portal.choices]
+        elif valor != Lead.Origem.META_LP:
+            out.append((valor, nome))
+    return out
+
+
 class LeadManualForm(forms.Form):
     nome = forms.CharField(max_length=120)
     telefone = forms.CharField(max_length=20)
-    origem = forms.ChoiceField(choices=[c for c in Lead.Origem.choices if c[0] != Lead.Origem.META_LP])
+    origem = forms.ChoiceField(choices=origens_manuais)
     veiculo = forms.IntegerField(required=False)
     observacao = forms.CharField(required=False, max_length=500)
 

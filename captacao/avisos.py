@@ -2,10 +2,9 @@
 import calendar
 from datetime import timedelta
 
-from django.conf import settings
 from django.utils import timezone
 
-from . import campanhas, whatsapp
+from . import whatsapp
 from .models import Aviso
 
 MESES = {"mensal": 1, "trimestral": 3, "semestral": 6, "anual": 12}
@@ -31,26 +30,28 @@ def criar(leads, modelo, enviar_em, recorrencia="", usuario=None, origem=""):
                                             criado_por=usuario, origem=origem) for l in leads])
 
 
-def rodar(agora=None, limite=30):
-    """Worker: envia os avisos vencidos (respeitando o limite diário da conta) e agenda a próxima ocorrência dos recorrentes."""
+def rodar(agora=None, limite=30, maximo=None):
+    """Envia os avisos vencidos (no máximo `maximo`) e agenda a próxima ocorrência dos recorrentes.
+    O ritmo e o teto diário são da fila de envios (captacao/envios.py)."""
     agora = agora or timezone.now()
-    if not whatsapp.configurado():
+    if not whatsapp.conectado():
         return 0
-    folga = settings.WHATSAPP_LIMITE_DIARIO - campanhas.enviados_24h(agora)
-    n = 0
+    n, parar = 0, False
     for a in Aviso.objects.filter(status="pendente", enviar_em__lte=agora).select_related("lead", "modelo")[:limite]:
+        if parar or (maximo is not None and n >= maximo):
+            break
         if a.lead.nao_contatar:
             a.status, a.erro = "cancelado", "Cliente pediu para não receber mensagens."
-        elif folga <= 0:
-            break
         else:
             try:
-                whatsapp.enviar_modelo(a.lead, a.modelo, a.criado_por)
+                whatsapp.enviar_modelo(a.lead, a.modelo, origem="aviso")
                 a.status, a.enviado_em = "enviado", agora
                 n += 1
-                folga -= 1
+            except whatsapp.Indisponivel:
+                break                                          # continua pendente
             except whatsapp.WhatsAppErro as e:
                 a.status, a.erro = "falhou", str(e)[:300]
+                parar = isinstance(e, whatsapp.Incerto)        # sem resposta a tempo: não emenda no próximo
         a.save(update_fields=["status", "erro", "enviado_em"])
         if a.recorrencia and a.status != "cancelado":
             proxima = proxima_data(a.enviar_em, a.recorrencia)

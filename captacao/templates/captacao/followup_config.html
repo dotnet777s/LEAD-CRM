@@ -19,8 +19,21 @@
     <div class="linha" style="margin-top:10px"><label class="l">Das <input type="number" name="hora_inicio" min="0" max="23" value="{{ cfg.hora_inicio }}"></label>
       <label class="l">Até as <input type="number" name="hora_fim" min="1" max="24" value="{{ cfg.hora_fim }}"></label></div>
     <small style="color:var(--mu)">Fora desse horário, a tentativa fica para a próxima manhã.</small>
-    <label class="chk" style="margin-top:12px"><input type="checkbox" name="envio_automatico" {% if cfg.envio_automatico %}checked{% endif %} {% if not api %}disabled{% endif %}> Enviar sozinho pela API do WhatsApp
-      {% if not api %}<small style="color:var(--am)"> (disponível depois de conectar a API)</small>{% endif %}</label>
+    <label class="chk" style="margin-top:12px"><input type="checkbox" name="envio_automatico" {% if cfg.envio_automatico %}checked{% endif %} > Enviar sozinho pelo WhatsApp
+      {% if not conectado %}<small style="color:var(--am)"> (só envia com o número conectado)</small>{% endif %}</label>
+    <small style="color:var(--mu)">Ao ligar, só saem sozinhas as tentativas que vencerem daqui para a frente; as atrasadas continuam como tarefa. Se alguém da loja falou com o cliente nas últimas 24 h, o envio espera.</small>
+
+    <h2 style="margin-top:20px">Quem chega por e-mail dos portais</h2>
+    <label class="l">Primeira mensagem (sai assim que o e-mail é lido)<textarea name="texto_portal" rows="3" maxlength="900">{{ cfg.texto_portal }}</textarea></label>
+    <small style="color:var(--mu)">Use {nome} e {carro}. Com o envio automático ligado, sai sozinha respeitando o ritmo abaixo; desligado, aparece na hora como tarefa. Depois seguem as tentativas normais. E-mail com mais de 2 horas não dispara.</small>
+
+    <h2 style="margin-top:20px">Ritmo dos envios automáticos</h2>
+    <div class="linha">
+      <label class="l">Intervalo mínimo (segundos)<input type="number" name="intervalo_min_seg" min="20" max="3600" value="{{ cfg.intervalo_min_seg }}"></label>
+      <label class="l">Intervalo máximo (segundos)<input type="number" name="intervalo_max_seg" min="20" max="3600" value="{{ cfg.intervalo_max_seg }}"></label>
+      <label class="l">Máximo em 24 h<input type="number" name="limite_diario" min="1" max="500" value="{{ cfg.limite_diario }}"></label>
+    </div>
+    <small style="color:var(--mu)">Vale para follow-up, lembretes, avisos e campanhas. Número que dispara em rajada é bloqueado pelo WhatsApp: aumente aos poucos. Enviadas nas últimas 24 h: {{ enviadas_24h }}.</small>
 
     <h2 style="margin-top:20px">Tentativas</h2>
     {% for p in passos %}
@@ -34,7 +47,6 @@
         <label class="l">Hora fixa (opcional)<input type="number" name="p{{ p.pk }}_hora" min="0" max="23" value="{{ p.hora_envio|default_if_none:'' }}"></label>
       </div>
       {% for v in p.v %}<label class="l">Mensagem {% cycle 'A' 'B' 'C' %}<textarea name="p{{ p.pk }}_v{{ forloop.counter0 }}" rows="3" maxlength="900">{{ v }}</textarea></label>{% endfor %}
-      <label class="l">Template aprovado na Meta (para fora das 24 h)<input type="text" name="p{{ p.pk }}_template" value="{{ p.template_nome }}" placeholder="ex.: followup_1"></label>
     </fieldset>
     {% endfor %}
     <button class="btn" style="margin-top:12px">Salvar</button>
@@ -48,12 +60,9 @@
   </div>
 
   <div class="box" style="margin-top:12px">
-    <h2>API oficial do WhatsApp</h2>
-    <p style="margin:0 0 6px">Status: <b style="color:{% if api %}var(--gr){% else %}var(--am){% endif %}">{% if api %}conectada{% else %}ainda não conectada{% endif %}</b></p>
-    <dl class="kv"><dt>Webhook</dt><dd><code>{{ webhook }}</code></dd>
-      <dt>Token de verificação</dt><dd>{% if tem_verify %}definido{% else %}falta WHATSAPP_VERIFY_TOKEN{% endif %}</dd>
-      <dt>Segredo do app</dt><dd>{% if tem_segredo %}definido{% else %}falta WHATSAPP_APP_SECRET{% endif %}</dd></dl>
-    <small style="color:var(--mu)">Quando conectada, quem responde ao cliente para o follow-up sozinho e as mensagens aparecem no painel do lead.</small>
+    <h2>WhatsApp</h2>
+    <p style="margin:0 0 6px">Situação: <b style="color:{% if conectado %}var(--gr){% else %}var(--am){% endif %}">{% if conectado %}conectado{% elif api %}desconectado{% else %}não configurado{% endif %}</b> · <a href="{% url 'captacao:wa_conexao' %}">abrir a conexão</a></p>
+    <small style="color:var(--mu)">Com o número conectado, a resposta do cliente para o follow-up sozinha e as mensagens aparecem em Conversas.</small>
   </div>
 </div>
 {% endblock %}

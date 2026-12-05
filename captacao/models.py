@@ -103,6 +103,10 @@ class Lead(models.Model):
     user_agent = models.CharField(max_length=500, blank=True)
     url_origem = models.CharField(max_length=1000, blank=True)
     event_id_lead = models.CharField("event_id do Lead (Pixel/CAPI)", max_length=80, blank=True)
+    # anúncio que abre direto o WhatsApp (clique-para-conversar)
+    anuncio_wa_em = models.DateTimeField("Chegou por anúncio no WhatsApp em", null=True, blank=True)
+    anuncio_id = models.CharField("ID do anúncio na Meta", max_length=60, blank=True, db_default="")
+    ctwa_clid = models.CharField(max_length=500, blank=True, db_default="")
 
     # LGPD
     consentimento_em = models.DateTimeField(null=True, blank=True)
@@ -324,6 +328,15 @@ class FollowUpConfig(models.Model):
     primeiro_nome = models.BooleanField("Chamar só pelo primeiro nome", default=True)
     envio_automatico = models.BooleanField("Enviar sozinho pela API do WhatsApp (quando conectada)", default=False)
     etapas_gatilho = models.JSONField(default=list, blank=True)   # etapas em que o lead sem resposta entra no follow-up
+    auto_desde = models.DateTimeField(null=True, blank=True)      # o envio automático só pega passos vencidos depois disto
+    texto_portal = models.TextField(
+        "Primeira mensagem de quem chega por e-mail dos portais", max_length=900,
+        default="Olá, {nome}! Aqui é da TopCar Veículos. Recebemos seu interesse em {carro}. "
+                "Posso te passar mais detalhes e as condições de pagamento?")
+    # ritmo dos envios automáticos (follow-up, agenda, avisos, campanhas): número que dispara em rajada é bloqueado
+    intervalo_min_seg = models.PositiveIntegerField("Intervalo mínimo entre envios (s)", default=60)
+    intervalo_max_seg = models.PositiveIntegerField("Intervalo máximo entre envios (s)", default=180)
+    limite_diario = models.PositiveIntegerField("Máximo de envios automáticos em 24 h", default=60)
     vale_desde = models.DateTimeField(null=True, blank=True)       # só vale para quem entrou na etapa depois desta data
 
     ETAPAS_PADRAO = ["novo", "requalificar", "atendimento"]
@@ -367,6 +380,9 @@ class FollowUp(models.Model):
     proximo_em = models.DateTimeField(null=True, blank=True, db_index=True)
     iniciado_em = models.DateTimeField(default=timezone.now)
     finalizado_em = models.DateTimeField(null=True, blank=True)
+    falhas = models.PositiveSmallIntegerField(default=0)          # envios automáticos que falharam no passo atual
+    ultimo_erro = models.CharField(max_length=300, blank=True)
+    imediato = models.BooleanField(default=False)                 # 1º contato de lead de portal ainda por fazer
 
     class Meta:
         ordering = ["proximo_em"]
@@ -381,13 +397,15 @@ class FollowUpTentativa(models.Model):
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     feita_em = models.DateTimeField(default=timezone.now)
     respondeu = models.BooleanField(default=False)
+    primeiro_contato = models.BooleanField(default=False)         # texto de portal: fica fora da comparação A/B/C
 
     class Meta:
         ordering = ["feita_em"]
 
 
 class WhatsAppMensagem(models.Model):
-    """Conversa do WhatsApp (API oficial): entradas pelo webhook e saídas enviadas pelo CRM."""
+    """Conversa do WhatsApp (Evolution API): o que chega pelo webhook, o que a equipe envia pelo CRM ou pelo celular
+    e o que o CRM envia sozinho."""
 
     class Direcao(models.TextChoices):
         ENTRADA = "in", "Cliente"
@@ -410,13 +428,41 @@ class WhatsAppMensagem(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.RECEBIDA)
     erro = models.CharField(max_length=300, blank=True)
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
-    midia_id = models.CharField(max_length=200, blank=True)      # id da mídia na Meta (imagem, áudio, documento...)
+    midia_id = models.CharField(max_length=200, blank=True)      # preenchido quando há arquivo (imagem, áudio, documento...)
     midia_tipo = models.CharField(max_length=100, blank=True)    # mime type
     lida = models.BooleanField(default=True, db_index=True)      # só as mensagens de ENTRADA nascem como não lidas
     criado_em = models.DateTimeField(default=timezone.now, db_index=True)
+    jid = models.CharField(max_length=80, blank=True)            # endereço da conversa no WhatsApp
+    origem = models.CharField(max_length=12, blank=True)         # "" = CRM | celular | followup | agenda | aviso | campanha | programada
+    automatica = models.BooleanField(default=False, db_index=True)   # saiu sozinha: conta no ritmo e no limite diário
+    resposta_a = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="respostas")
+    reacao_cliente = models.CharField(max_length=16, blank=True)
+    reacao_loja = models.CharField(max_length=16, blank=True)
+    apagada = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["criado_em", "id"]
+        constraints = [models.UniqueConstraint(fields=["wamid"], condition=~models.Q(wamid=""), name="wa_wamid_unico")]
+
+
+class WhatsAppConexao(models.Model):
+    """Situação do número ligado à Evolution (uma linha só) e quando o próximo envio automático pode sair."""
+    estado = models.CharField(max_length=12, blank=True)         # open | connecting | close | "" (nunca conectado)
+    numero = models.CharField(max_length=20, blank=True)
+    nome_perfil = models.CharField(max_length=120, blank=True)
+    qr = models.TextField(blank=True)                            # imagem do QR Code (data:image/png;base64,...)
+    qr_em = models.DateTimeField(null=True, blank=True)
+    atualizado_em = models.DateTimeField(null=True, blank=True)
+    proximo_envio_em = models.DateTimeField(null=True, blank=True)
+
+    @classmethod
+    def obter(cls):
+        c, _ = cls.objects.get_or_create(pk=1)
+        return c
+
+    @property
+    def conectado(self):
+        return self.estado == "open"
 
 
 class RespostaRapida(models.Model):
