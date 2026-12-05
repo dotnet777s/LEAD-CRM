@@ -5,6 +5,7 @@
 """
 import hashlib
 import hmac
+import json
 import time
 from datetime import timedelta
 from urllib.parse import quote
@@ -14,12 +15,16 @@ from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 
 from catalogo import fonte
 from catalogo.models import FotoVeiculo, Veiculo
 
 from . import studio_cliente as st
+from . import telegram
+from .models import TelegramVinculo
 
 VALIDADE_LOGIN = 12 * 3600
 
@@ -79,6 +84,31 @@ class StudioEstoqueView(View):
             if f.url:
                 fotos.setdefault(f.veiculo_rid, []).append(f.url)
         return JsonResponse({"veiculos": [veiculo_para_studio(v, fotos.get(v.rid, [])) for v in veiculos]})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class StudioAvisoView(View):
+    """O Studio avisa que terminou de montar as cenas: manda a notificação no Telegram de quem pediu (protegido pelo STUDIO_TOKEN)."""
+
+    def post(self, request):
+        token = request.headers.get("X-Studio-Token", "")
+        if not settings.STUDIO_TOKEN or not hmac.compare_digest(token, settings.STUDIO_TOKEN):
+            return JsonResponse({"erro": "não autorizado"}, status=403)
+        try:
+            d = json.loads(request.body or b"{}")
+            sid, usuario = str(d["sid"]), str(d["usuario"])
+        except (ValueError, KeyError, TypeError):
+            return JsonResponse({"erro": "pedido inválido"}, status=400)
+        if not sid.isalnum() or len(sid) > 30:
+            return JsonResponse({"erro": "pedido inválido"}, status=400)
+        vinculo = TelegramVinculo.objects.filter(user__username=usuario, user__is_active=True, chat_id__isnull=False).first()
+        if not vinculo:
+            return JsonResponse({"enviado": False})
+        titulo, falha = telegram.esc(str(d.get("titulo") or "Story")[:120]), str(d.get("erro") or "")[:200]
+        url = f"{settings.SITE_URL}/estudio/peca/{sid}/"
+        texto = (f"⚠ <b>{titulo}</b>\n{telegram.esc(falha)}" if falha else f"🎬 <b>CENAS PRONTAS PARA REVISAR</b>\n{titulo}")
+        telegram.enfileirar(vinculo.chat_id, texto, [[{"text": "Abrir", "url": url}]], None, "studio", f"studio:{sid}:{int(bool(falha))}")
+        return JsonResponse({"enviado": True})
 
 
 class IrParaStudioView(LoginRequiredMixin, View):

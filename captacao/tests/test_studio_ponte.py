@@ -1,3 +1,4 @@
+import json
 import hashlib
 import hmac
 import time
@@ -8,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from captacao.models import NotificacaoTelegram, TelegramVinculo
 from catalogo.models import FotoVeiculo, Veiculo
 
 
@@ -256,10 +258,11 @@ class EsteiraNoCrmTests(TestCase):
 
     def test_criar_story_envia_direcionamento_dinamica_e_ideia(self):
         r = self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"direcao": "tecnologia", "dinamica": "", "ideia": "  fim de   semana "})
-        self.assertEqual(r["HX-Redirect"], "/estudio/esteira/")
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "oferta", "modo": "auto", "sub": "tecnologia", "aprovar": False, "ideia": "fim de semana"}), self.chamadas)
+        self.assertEqual(r.status_code, 204)
+        extra = {"preparar": True, "usuario": r.wsgi_request.user.username}
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "oferta", "modo": "auto", "sub": "tecnologia", "aprovar": False, "ideia": "fim de semana", **extra}), self.chamadas)
         self.client.post(f"/estudio/carro/{self.v.pk}/novo/story/", {"direcao": "completo", "dinamica": "preco"})
-        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "oferta", "modo": "auto", "sub": "completo+preco", "aprovar": False, "ideia": ""}), self.chamadas)
+        self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "oferta", "modo": "auto", "sub": "completo+preco", "aprovar": False, "ideia": "", **extra}), self.chamadas)
         self.client.post(f"/estudio/carro/{self.v.pk}/novo/reels/", {"modo": "auto"})
         self.assertIn(("POST", "/api/projetos/p1/peca", {"tipo": "reels", "modo": "auto", "sub": "", "aprovar": False}), self.chamadas)
 
@@ -391,3 +394,30 @@ class EnvioDeTakeGrandeTests(TestCase):
             r = self.client.post(f"/carros/{veiculo.pk}/videos/enviar/", {"arquivos": video})
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"VIDEO" * 1000, corpos[0])
+
+
+@override_settings(STUDIO_TOKEN="segredo", SITE_URL="https://crm.exemplo")
+class AvisoDeCenasProntasTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("maria", password="x")
+        TelegramVinculo.objects.create(user=self.user, chat_id=42)
+
+    def avisar(self, token="segredo", **corpo):
+        dados = {"usuario": "maria", "sid": "s123", "titulo": "Venda completa: HB20", **corpo}
+        return self.client.post("/api/studio-aviso/", json.dumps(dados), content_type="application/json", HTTP_X_STUDIO_TOKEN=token)
+
+    def test_avisa_no_telegram_quem_pediu(self):
+        self.assertEqual(self.avisar(token="errado").status_code, 403)
+        self.assertEqual(self.avisar().json(), {"enviado": True})
+        self.avisar()                                                    # repetido não duplica
+        n = NotificacaoTelegram.objects.get()
+        self.assertEqual((n.chat_id, n.botoes[0][0]["url"]), (42, "https://crm.exemplo/estudio/peca/s123/"))
+        self.assertIn("CENAS PRONTAS", n.texto)
+        self.assertEqual(self.avisar(usuario="ninguem").json(), {"enviado": False})
+        self.assertEqual(self.avisar(sid="../x").status_code, 400)
+
+    def test_a_tela_pergunta_o_estado_sem_travar(self):
+        self.client.force_login(self.user)
+        with mock.patch("captacao.studio_cliente.chamar", return_value={"status": "sugerido", "titulo": "HB20"}):
+            r = self.client.get("/estudio/pecas/estado/?ids=s123,../a")
+        self.assertEqual(r.json(), {"s123": {"status": "sugerido", "titulo": "HB20", "erro": "", "url": "/estudio/peca/s123/"}})

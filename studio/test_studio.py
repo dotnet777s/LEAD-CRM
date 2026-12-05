@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 _tmp = tempfile.mkdtemp(prefix="studio_teste_")
@@ -569,6 +570,44 @@ class EditorFacil(unittest.TestCase):
         estados = {x["id"]: x["status"] for x in studio.ler_json(studio.SUGESTOES, [])}
         self.assertEqual(estados[a["id"]], "descartado")
         self.assertEqual(estados[b["id"]], "pronto")
+
+
+class SemCorNemItemBasico(unittest.TestCase):
+    """Regra da loja: o vídeo já mostra a cor, e item básico (ABS, airbag, vidros...) não é assunto."""
+
+    HB20 = {"marca": "HYUNDAI", "modelo": "HB20", "versao": "SENSE 1.0", "ano": "2023", "preco": "59.990", "cor": "BRANCO", "cambio": "Manual",
+            "diferenciais": "Alarme\nAr condicionado\nDireção Elétrica\nFreios ABS\nVidros elétricos\nAirbag motorista\nBluetooth\nMultimídia"}
+    PROIBIDO = ("branc", "abs", "airbag", "vidros", "alarme", "direção", "ar-condicionado", "ar condicionado", "bluetooth", "carplay")
+
+    def test_nenhum_formato_cita_cor_ou_basico(self):
+        import conteudo as c
+        takes = [{"arquivo": f"{i}.mp4", "dur": 5, "analise": {"plano": p}} for i, p in enumerate(("frente", "lateral", "interior", "painel"))]
+        marca = {"whatsapp": "81960002209", "condicoes_loja": ["Aceitamos carro ou moto na troca"]}
+        casos = [("oferta", s) for s in ("completo", "visual", "completo+tem", "completo+item")] + [(t, "") for t in ("vitrine", "detalhes", "motivos", "ficha", "curiosidade")]
+        for tipo, sub in casos:
+            for variante in (0, 232, 233, 247):
+                cenas = c.construir_cenas(tipo, self.HB20, marca, [], takes, [], sub, variante)
+                tudo = " ".join(f"{x.get(k, '')}" for x in cenas for k in ("titulo", "destaque", "detalhe", "fala")).lower()
+                tudo += " " + c.legenda(tipo, self.HB20, marca, [], sub, variante).lower().split("#")[0]
+                for palavra in self.PROIBIDO:
+                    self.assertNotRegex(tudo, r"(?<![a-zà-ú])" + palavra, f"{tipo} {sub} {variante}: {tudo}")
+        self.assertEqual(c.destaques_do_carro(self.HB20), ["Central multimídia"])   # sem inventar CarPlay
+
+    def test_ia_nao_pode_citar_a_cor(self):
+        import abordagem
+        self.assertEqual(abordagem.valida("Quer levar esse HB20 2023 branco hoje?"), "")
+        self.assertTrue(abordagem.valida("Quer levar esse HB20 2023 hoje?"))
+
+    def test_story_pedido_pelo_crm_prepara_em_segundo_plano(self):
+        pid = novo_carro()
+        com_takes(pid, 2)
+        with mock.patch.object(studio.fila_ia, "put") as por, mock.patch.object(studio, "avisar_crm") as avisar:
+            s = cliente().post(f"/api/projetos/{pid}/peca", json={"tipo": "oferta", "aprovar": False, "preparar": True, "usuario": "maria"}).get_json()
+            self.assertEqual((s["status"], s["pedido_por"]), ("preparando", "maria"))
+            with mock.patch.dict(os.environ, {"ABORDAGEM_IA": "0"}):
+                por.call_args[0][0]()
+        self.assertEqual(studio._peca(s["id"])["status"], "sugerido")
+        avisar.assert_called_once()
 
 
 class RitmoDosVideos(unittest.TestCase):

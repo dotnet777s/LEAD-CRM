@@ -42,7 +42,7 @@ SCHEMA = {
 SISTEMA = (
     "Você é redator de vinhetas de venda de uma loja de seminovos (TopCar Veículos, Olinda-PE). Escreve falas curtas, em português do Brasil falado, "
     "com alto astral e empolgação, para um locutor ler em um Story de 25 segundos. Regras inegociáveis: NUNCA cite quilometragem, km, preço, valor, parcela, "
-    "desconto ou prazo; NUNCA prometa aprovação de crédito; use SÓ os dados do carro informados (não invente item, ano, cor ou condição); sem emoji, sem hashtag, "
+    "desconto ou prazo; NUNCA prometa aprovação de crédito; use SÓ os dados do carro informados (não invente item, ano ou condição); NUNCA cite a cor do carro (o vídeo já mostra) nem item básico (freios ABS, airbag, vidros, travas, direção, ar-condicionado, alarme); sem emoji, sem hashtag, "
     "sem aspas; a chamada final sempre manda chamar no WhatsApp. Cada pedido traz um ângulo: siga o ângulo e fuja das falas já usadas."
 )
 
@@ -67,10 +67,17 @@ def _guardar(item):
 PROIBIDO = re.compile(r"\bkm\b|quil[oô]metr|\brodados\b|r\$|\breais\b|\bparcela|\bdesconto|aprova[cç][aã]o|sem consulta|\d{2}\.\d{3}", re.I)
 
 
+CORES = re.compile(r"\b(na cor|branc[oa]|pret[oa]|prata|prateado|cinza|vermelh[oa]|azul|verde|amarel[oa]|marrom|bege|vinho|dourad[oa]|laranja)\b", re.I)
+
+
+def cita_cor(texto):
+    return bool(CORES.search(str(texto or "")))
+
+
 def valida(texto, minimo=3, maximo=18):
     t = re.sub(r"\s+", " ", str(texto or "")).strip().strip('"“”')
     n = len(t.split())
-    if not (minimo <= n <= maximo) or PROIBIDO.search(t):
+    if not (minimo <= n <= maximo) or PROIBIDO.search(t) or cita_cor(t):
         return ""
     if not re.search(r"[.!?]$", t):
         t += "."
@@ -91,7 +98,7 @@ def gerar(carro, tipo="oferta", marca=None, semente=None, direcao="", ideia=""):
     angulo, como = rnd.choice(livres)
     dados = {k: v for k, v in {
         "modelo": cont.bonito(carro.get("modelo")), "ano": carro.get("ano"), "cambio": cont.bonito(carro.get("cambio")) if carro.get("cambio") else "",
-        "cor": cont.bonito(carro.get("cor")) if carro.get("cor") else "", "combustivel": carro.get("combustivel") or "",
+        "combustivel": carro.get("combustivel") or "",
     }.items() if v}
     recentes = [h["gancho"] for h in historico[-12:] if h.get("gancho")]
     pedido = (f"Carro (dados reais, não invente nada além deles): {json.dumps(dados, ensure_ascii=False)}\n"

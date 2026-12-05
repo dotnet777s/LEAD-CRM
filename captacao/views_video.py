@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views import View
@@ -24,10 +24,10 @@ from .views_studio import VALIDADE_LOGIN, cookie_studio
 
 DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 ICONE_TIPO = {"oferta": "💰", "curiosidade": "💡", "vitrine": "🚘", "detalhes": "✨", "movimento": "🎞", "dinamica": "🗳", "motivos": "3️⃣", "ficha": "📋", "reels": "🎬"}
-OCUPADO = ("na fila", "produzindo")
-EM_ESTEIRA = ("roteiro", "gravar", "takes_prontos", "editando", "na fila", "produzindo", "erro")
+OCUPADO = ("preparando", "na fila", "produzindo")
+EM_ESTEIRA = ("roteiro", "gravar", "takes_prontos", "editando", "preparando", "na fila", "produzindo", "erro")
 TIPOS_BTN = [("oferta", "💰 Oferta rápida"), ("curiosidade", "💡 Você sabia?"), ("vitrine", "🚘 Vitrine"), ("detalhes", "✨ O que você leva"), ("movimento", "🎞 Em movimento")]
-ROTULO = {"sugerido": "Sugerido", "roteiro": "Roteiro pronto · aguardando takes", "gravar": "Aguardando takes", "takes_prontos": "Takes prontos", "editando": "Em edição", "na fila": "Na fila", "produzindo": "Produzindo…", "pronto": "Pronto", "postado": "Postado", "erro": "Erro"}
+ROTULO = {"sugerido": "Sugerido", "roteiro": "Roteiro pronto · aguardando takes", "gravar": "Aguardando takes", "takes_prontos": "Takes prontos", "editando": "Em edição", "preparando": "Montando cenas…", "na fila": "Na fila", "produzindo": "Produzindo…", "pronto": "Pronto", "postado": "Postado", "erro": "Erro"}
 
 
 def _com_cookie(resp):
@@ -141,7 +141,7 @@ class PecaAcaoView(LoginRequiredMixin, View):
 
 # ---------------------------------------------------------------- Studio · esteira (do roteiro/takes até o vídeo pronto)
 COLUNAS = [("roteiro", "Roteiro · aguardando takes", ("roteiro", "gravar")), ("takes", "Takes prontos", ("takes_prontos",)),
-           ("edicao", "Em edição", ("editando", "na fila", "produzindo", "erro")), ("prontos", "Prontos para postar", ("pronto",))]
+           ("edicao", "Em edição", ("editando", "preparando", "na fila", "produzindo", "erro")), ("prontos", "Prontos para postar", ("pronto",))]
 
 
 def _contexto_esteira():
@@ -202,7 +202,8 @@ class NovoConteudoView(LoginRequiredMixin, View):
             sub = (p.get("direcao") or "completo")[:20]
             if p.get("dinamica"):
                 sub += "+" + p["dinamica"][:20]
-            corpo.update(tipo="oferta", sub=sub, ideia=" ".join((p.get("ideia") or "").split())[:160])
+            corpo.update(tipo="oferta", sub=sub, ideia=" ".join((p.get("ideia") or "").split())[:160],
+                         preparar=True, usuario=request.user.get_username())
         try:
             pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
             peca = st.chamar("POST", f"/api/projetos/{pid}/peca", json=corpo, timeout=60)
@@ -211,8 +212,30 @@ class NovoConteudoView(LoginRequiredMixin, View):
             ctx["erro"] = str(e)
             return render(request, "captacao/_novo_conteudo.html", ctx)
         resp = HttpResponse(status=204)
-        resp["HX-Redirect"] = f"/estudio/peca/{peca['id']}/" if isinstance(peca, dict) and peca.get("id") else "/estudio/esteira/"
+        if tipo == "story" and isinstance(peca, dict) and peca.get("id"):
+            # a tela não fica esperando: fecha o diálogo, e o crm.js avisa quando as cenas ficarem prontas
+            resp["HX-Trigger"] = json.dumps({"storyCriado": {"id": peca["id"]}})
+        else:
+            resp["HX-Redirect"] = f"/estudio/peca/{peca['id']}/" if isinstance(peca, dict) and peca.get("id") else "/estudio/esteira/"
         return resp
+
+
+class PecasEstadoView(LoginRequiredMixin, View):
+    """Estado das peças que estão montando as cenas (o crm.js pergunta de tempos em tempos para avisar)."""
+
+    def get(self, request):
+        saida = {}
+        for sid in [x for x in request.GET.get("ids", "").split(",") if x][:10]:
+            if not sid.isalnum():
+                continue
+            try:
+                s = st.chamar("GET", f"/api/sugestoes/{sid[:30]}", timeout=15)
+            except st.StudioIndisponivel as e:
+                if "404" in str(e) or "não encontr" in str(e).lower():
+                    saida[sid] = {"status": "descartado"}
+                continue
+            saida[sid] = {"status": s.get("status"), "titulo": s.get("titulo", ""), "erro": s.get("erro", ""), "url": f"/estudio/peca/{sid}/"}
+        return JsonResponse(saida)
 
 
 # ---------------------------------------------------------------- Studio · carros
@@ -619,7 +642,7 @@ class EsteiraLimparView(LoginRequiredMixin, View):
 # ---------------------------------------------------------------- a página da peça: um lugar, um próximo passo
 PASSOS_STORY = ["Formato", "Revisar e aprovar", "Produzindo", "Pronto"]
 PASSOS_REELS = ["Copy", "Gravar e enviar takes", "Revisar e aprovar", "Produzindo", "Pronto"]
-PASSO_STORY = {"sugerido": 1, "editando": 1, "erro": 1, "na fila": 2, "produzindo": 2, "pronto": 3, "postado": 4}
+PASSO_STORY = {"preparando": 0, "sugerido": 1, "editando": 1, "erro": 1, "na fila": 2, "produzindo": 2, "pronto": 3, "postado": 4}
 PASSO_REELS = {"sugerido": 0, "roteiro": 1, "gravar": 1, "takes_prontos": 2, "editando": 2, "erro": 2, "na fila": 3, "produzindo": 3, "pronto": 4, "postado": 5}
 
 

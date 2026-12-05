@@ -41,7 +41,8 @@ def preco_txt(c):
 
 
 def fatos(c):
-    return " · ".join(x for x in (bonito(c.get("cambio")), km_txt(c), bonito(c.get("cor"))) if x)
+    """Linha de dados na tela. REGRA DA LOJA: a cor não é escrita nem falada (o vídeo já mostra)."""
+    return " · ".join(x for x in (bonito(c.get("cambio")), km_txt(c)) if x)
 
 
 def zap_txt(marca):
@@ -112,8 +113,6 @@ CURIOSIDADES = [
     (("piloto automatico", "controle de velocidade"), "Piloto automático", "Mantém a velocidade na estrada: mais conforto na viagem."),
     (("chave presencial",), "Chave presencial", "Abre e liga o carro sem tirar a chave do bolso."),
     (("apple carplay", "android auto"), "Apple CarPlay / Android Auto", "Espelha o celular na tela: mapas, música e chamadas."),
-    (("freios abs", "abs"), "Freios ABS", "Evita o travamento das rodas na frenagem forte."),
-    (("airbag",), "Airbags", "Proteção extra para quem está na frente."),
     (("bancos de couro",), "Bancos de couro", "Mais acabamento e mais fácil de limpar."),
     (("rodas de liga",), "Rodas de liga leve", "Mais leves e com visual mais esportivo."),
     (("ar condicionado digital", "ar-condicionado digital", "climatizador"), "Ar digital", "Você escolhe a temperatura exata e ele mantém."),
@@ -121,13 +120,6 @@ CURIOSIDADES = [
     (("sensor de estacionamento", "sensor de re"), "Sensor de estacionamento", "Avisa a distância dos obstáculos ao manobrar."),
     (("farol de led", "luz diurna", "drl"), "Faróis de LED", "Iluminam melhor e deixam o visual mais moderno."),
     (("multimidia", "multimídia", "central multim"), "Central multimídia", "Música, GPS e celular na tela do painel."),
-    (("bluetooth",), "Bluetooth", "Atende chamadas e toca música sem fio."),
-    (("direcao eletrica", "direção elétrica", "direcao hidraulica"), "Direção leve", "Facilita as manobras e o dia a dia na cidade."),
-    (("retrovisores eletricos", "retrovisores elétricos"), "Retrovisores elétricos", "Ajuste do retrovisor sem sair do banco."),
-    (("vidros eletricos", "vidros elétricos"), "Vidros elétricos", "Praticidade nos quatro cantos do carro."),
-    (("alarme",), "Alarme", "Mais tranquilidade quando o carro fica estacionado."),
-    (("banco do motorista com ajuste de altura",), "Ajuste de altura do banco", "Posição de dirigir certa para cada pessoa."),
-    (("volante com regulagem",), "Volante regulável", "Encontre a posição ideal para dirigir."),
     (("turbo",), "Motor turbo", "Mais força nas retomadas com consumo equilibrado."),
 ]
 
@@ -238,7 +230,7 @@ def dinamica(carro, marca, sub="voce_ficaria", takes=()):
     """Dinâmica de Story: a pergunta que aparece no vídeo e o adesivo (enquete, quiz, caixinha, nota) que a equipe coloca ao postar.
     Só usa dados reais do carro; sem dado suficiente para a dinâmica pedida, cai na enquete simples."""
     mod = modelo_ano(carro)
-    d = difs(carro)
+    d = destaques_do_carro(carro)
     if sub in VIAS and sub in vias_da_loja(marca):
         pergunta, opcoes = {"troca": ("Tem carro ou moto pra dar na troca?", ["Tenho!", "Ainda não"]),
                             "entrada": ("Quer parcelar a entrada no cartão?", ["Quero!", "Agora não"]),
@@ -277,12 +269,12 @@ def dinamica(carro, marca, sub="voce_ficaria", takes=()):
 DIRECOES = {
     "completo": ("Venda completa", "Os melhores itens do carro, a segurança e as condições.", "", (), 0),
     "tecnologia": ("Tecnologia", "Puxa a tela, a câmera, os sensores e o que conecta o celular.", "Tecnologia",
-                   ("Multimídia com CarPlay e Android Auto", "Câmera de ré", "Sensor de estacionamento", "Chave presencial", "Piloto automático", "Ar digital", "Bluetooth", "Faróis de LED"), 2),
-    "conforto": ("Conforto", "Para quem passa horas no carro: bancos, ar, direção e praticidade.", "Conforto",
-                 ("Bancos de couro", "Ar digital", "Ar-condicionado", "Direção elétrica", "Direção leve", "Piloto automático", "Chave presencial", "Vidros elétricos", "Teto solar"), 2),
-    "seguranca": ("Segurança", "Para a família: freios, airbags, câmera e sensores.", "Segurança",
-                  ("Airbags", "Freios ABS", "Controle de tração", "Câmera de ré", "Sensor de estacionamento", "Alarme", "Faróis de LED"), 2),
-    "visual": ("Visual", "O carro por fora: rodas, faróis, teto e cor.", "No visual", ("Teto solar", "Rodas de liga leve", "Faróis de LED"), 1),
+                   ("Multimídia com CarPlay e Android Auto", "Central multimídia", "Câmera de ré", "Sensor de estacionamento", "Chave presencial", "Piloto automático", "Ar digital", "Faróis de LED"), 2),
+    "conforto": ("Conforto", "Para quem passa horas no carro: bancos, ar digital e praticidade.", "Conforto",
+                 ("Bancos de couro", "Ar digital", "Banco com ajuste elétrico", "Piloto automático", "Chave presencial", "Freio de mão elétrico", "Teto solar"), 2),
+    "seguranca": ("Segurança", "Para a família: controle de tração, câmera e sensores.", "Segurança",
+                  ("Controle de tração", "Controle de estabilidade", "Câmera de ré", "Sensor de estacionamento", "Faróis de LED"), 2),
+    "visual": ("Visual", "O carro por fora: rodas, faróis e teto.", "No visual", ("Teto solar", "Rodas de liga leve", "Faróis de LED"), 1),
     "condicoes": ("Condições", "Menos itens e mais facilidade: como pagar e levar.", "", (), 0),
     "chegou": ("Chegou agora", "Anuncia a novidade no pátio e apresenta o carro.", "", (), 0),
 }
@@ -340,7 +332,7 @@ CATALOGO_STORIES = [
     ("dinamica", "entrada", "💳", "Entrada no cartão", "Destaca a entrada parcelada no cartão.", "Enquete"),
     ("dinamica", "financia", "🏦", "Financiamento", "Destaca o financiamento e o prazo.", "Enquete"),
     ("motivos", "", "3️⃣", "3 motivos para levar", "Três motivos reais (itens do carro), um por cena.", ""),
-    ("ficha", "", "📋", "Ficha rápida", "Ano, câmbio e cor, cada um em uma cena.", ""),
+    ("ficha", "", "📋", "Ficha rápida", "Ano e câmbio, cada um em uma cena.", ""),
     ("curiosidade", "", "💡", "Você sabia?", "O que cada equipamento do carro faz, em linguagem simples.", ""),
     ("oferta", "", "💰", "Oferta rápida", "Apresenta, mostra o que tem e só então o preço.", ""),
 ]
@@ -371,18 +363,24 @@ VALOR = [
     (("teto solar",), "Teto solar", "teto solar", "Mais luz e ar quando você quiser.", 10),
     (("bancos de couro", "banco de couro", "couro"), "Bancos de couro", "bancos de couro", "Mais acabamento e mais fácil de limpar.", 9),
     (("chave presencial", "partida sem chave", "start button"), "Chave presencial", "chave presencial", "Abre e liga sem tirar a chave do bolso.", 9),
-    (("apple carplay", "android auto", "multimidia", "central multim"), "Multimídia com CarPlay e Android Auto", "multimídia com Android Auto e CarPlay", "Mapas, música e chamadas na tela.", 9),
+    (("apple carplay", "android auto"), "Multimídia com CarPlay e Android Auto", "multimídia com Android Auto e CarPlay", "Mapas, música e chamadas na tela.", 9),
+    (("multimidia", "central multim"), "Central multimídia", "central multimídia", "Música e chamadas na tela.", 8),
     (("camera de re",), "Câmera de ré", "câmera de ré", "Manobra e estaciona sem sufoco.", 8),
     (("piloto automatico", "controle de velocidade"), "Piloto automático", "piloto automático", "Mais conforto na estrada.", 8),
     (("farol de led", "luz diurna", "drl", "farois de led"), "Faróis de LED", "faróis de LED", "Iluminam melhor e deixam o visual moderno.", 8),
     (("turbo",), "Motor turbo", "motor turbo", "Mais força nas retomadas.", 8),
     (("rodas de liga",), "Rodas de liga leve", "rodas de liga leve", "Visual mais esportivo.", 7),
     (("sensor de estacionamento", "sensor de re"), "Sensor de estacionamento", "sensor de estacionamento", "Avisa a distância dos obstáculos.", 7),
-    (("ar condicionado digital", "climatizador"), "Ar digital", "ar digital", "Você escolhe a temperatura exata.", 7),
-    (("controle de tracao", "controle de estabilidade"), "Controle de tração", "controle de tração", "Firmeza em piso molhado.", 6),
+    (("ar digital", "ar condicionado digital", "ar-condicionado digital", "climatizador", "dual zone"), "Ar digital", "ar digital", "Você escolhe a temperatura exata.", 7),
+    (("controle de tracao",), "Controle de tração", "controle de tração", "Firmeza em piso molhado.", 6),
+    (("controle de estabilidade",), "Controle de estabilidade", "controle de estabilidade", "Firmeza nas curvas.", 6),
+    (("ajuste eletrico",), "Banco com ajuste elétrico", "banco com ajuste elétrico", "", 6),
+    (("freio de mao eletrico", "freio de estacionamento eletrico"), "Freio de mão elétrico", "freio de mão elétrico", "", 6),
+    (("unico dono",), "Único dono", "histórico de único dono", "", 6),
     (("start stop", "start-stop"), "Start-Stop", "start-stop", "Economiza nas paradas.", 5),
-    (("airbag", "air bag"), "Airbags", "airbags", "Proteção extra pra quem vai na frente.", 5),
-    (("freios abs", "abs"), "Freios ABS", "freios ABS", "Evita o travamento das rodas na frenagem forte.", 5),
+    # daqui para baixo (nota < 5) é item BÁSICO: não aparece nem é falado nos vídeos (regra da loja)
+    (("airbag", "air bag"), "Airbags", "airbags", "", 2),
+    (("freios abs", "abs"), "Freios ABS", "freios ABS", "", 2),
     (("ar condicionado", "ar-condicionado"), "Ar-condicionado", "ar-condicionado", "Conforto no calor.", 4),
     (("bluetooth",), "Bluetooth", "bluetooth", "Atende chamadas sem fio.", 4),
     (("direcao eletrica",), "Direção elétrica", "direção elétrica", "", 3),
@@ -395,7 +393,8 @@ VALOR = [
 
 
 def itens_por_valor(carro, extras=()):
-    """(destaques, basicos): destaques = [{'nome','falado','beneficio','nota'}] do mais valioso ao menos; basicos = nomes dos itens simples (nota < 5).
+    """(destaques, []) com destaques = [{'nome','falado','beneficio','nota'}] do mais valioso ao menos. Só opcional DESTAQUE (nota >= 5):
+    item básico (ABS, airbag, vidros, travas, direção, ar comum, alarme...) não é assunto de vídeo. O segundo valor fica vazio.
     Junta o cadastro, a ficha da versão e o motor; nunca inventa: só o que está nos dados do carro."""
     fontes = difs(carro) + [str(x) for x in extras] + [str(carro.get("versao") or "")]
     achados = {}
@@ -406,12 +405,15 @@ def itens_por_valor(carro, extras=()):
             if any(re.search(r"(?<![a-z])" + re.escape(k) + r"(?![a-z])", base) for k in chaves):
                 if melhor is None or nota > melhor[4]:
                     melhor = (chaves, nome, falado, benef, nota)
-        if melhor and melhor[1] not in achados:
+        if melhor and melhor[4] >= 5 and melhor[1] not in achados:
             achados[melhor[1]] = {"nome": melhor[1], "falado": melhor[2], "beneficio": melhor[3], "nota": melhor[4]}
-        elif not melhor and item.strip() and len(item.strip()) <= 40 and item.strip() not in achados and not re.search(r"\d\.\d", item):
-            achados[item.strip()] = {"nome": bonito(item), "falado": item_falado(item), "beneficio": "", "nota": 3}
-    todos = sorted(achados.values(), key=lambda x: -x["nota"])
-    return [x for x in todos if x["nota"] >= 5], [x["nome"] for x in todos if x["nota"] < 5]
+    if "Multimídia com CarPlay e Android Auto" in achados:
+        achados.pop("Central multimídia", None)
+    return sorted(achados.values(), key=lambda x: -x["nota"]), []
+
+
+def destaques_do_carro(carro, extras=()):
+    return [x["nome"] for x in itens_por_valor(carro, extras)[0]]
 
 
 CONECTORES = ["Tem {x}.", "Vem com {x}.", "E olha: {x}.", "Ainda leva {x}.", "Pra completar: {x}.", "Traz {x}.", "Conta com {x}.", "Olha só: {x}.", "Também tem {x}."]
@@ -428,24 +430,24 @@ def fala_do_item(it, variante, i):
 
 
 # ---------------------------------------------------------------- aberturas GERADAS (dezenas de jeitos × os dados reais do carro)
-# (tipo de gancho, modelo). Campos: {mod} {ano} {cam} (câmbio) {cor}. Sem preço, sem km, sem promessa de crédito.
+# (tipo de gancho, modelo). Campos: {mod} {ano} {cam} (câmbio). A cor não entra. Sem preço, sem km, sem promessa de crédito.
 GERADOS = [
     ("pergunta", "Você já viu um {mod} {ano} assim de perto?"), ("pergunta", "Tá procurando {mod}? Então olha esse aqui."),
     ("pergunta", "E se o seu próximo carro fosse esse {mod}?"), ("pergunta", "Qual a primeira coisa que você olha num {mod}?"),
     ("pergunta", "Dá pra imaginar você nesse {mod} {ano}?"), ("pergunta", "Já pensou em dirigir esse {mod} {cam}?"),
     ("novidade", "Chegou na TopCar: {mod} {ano}."), ("novidade", "Acabou de entrar no pátio: {mod} {ano}."),
-    ("novidade", "Novidade quentinha: {mod} {cor_m}."), ("novidade", "Olha quem chegou hoje: {mod} {ano}."),
+    ("novidade", "Novidade quentinha: {mod} {ano}."), ("novidade", "Olha quem chegou hoje: {mod} {ano}."),
     ("novidade", "Saiu do forno: {mod} {ano} na TopCar."),
-    ("pov", "POV: você acabou de achar o {mod} {ano}."), ("pov", "POV: o {mod} {cor_m} que você queria chegou."),
+    ("pov", "POV: você acabou de achar o {mod} {ano}."), ("pov", "POV: o {mod} que você queria chegou."),
     ("pov", "POV: hoje você sai de {mod}."), ("pov", "POV: sua semana com esse {mod} {ano}."),
     ("convite", "Vem conhecer esse {mod} {ano} de pertinho."), ("convite", "Passa aqui na TopCar e vê esse {mod}."),
     ("convite", "Bora dar uma volta nesse {mod} comigo?"), ("convite", "Me acompanha nesse tour pelo {mod} {ano}."),
     ("promessa", "Em poucos segundos você conhece esse {mod} inteiro."), ("promessa", "Vou te mostrar tudo que esse {mod} {ano} tem."),
     ("promessa", "Fica até o final e vê o que esse {mod} traz."), ("promessa", "Tudo que esse {mod} tem, sem enrolação."),
-    ("dado", "{mod}, {ano}, {cam}, na cor {cor}."), ("dado", "Ficha rápida: {mod} {ano}, {cam}."),
-    ("dado", "{ano}, {cam}, {cor_m}: esse é o {mod}."), ("dado", "{mod} {ano} {cam}. Olha o que ele tem."),
+    ("dado", "{mod}, {ano}, {cam}."), ("dado", "Ficha rápida: {mod} {ano}, {cam}."),
+    ("dado", "{ano}, {cam}: esse é o {mod}."), ("dado", "{mod} {ano} {cam}. Olha o que ele tem."),
     ("contraste", "Calma: dá uma olhada nesse {mod} {ano}."), ("contraste", "Antes de passar, olha esse {mod}."),
-    ("contraste", "Para tudo: {mod} {ano} na TopCar."), ("contraste", "Não rola o dedo: {mod} {cor_m}."),
+    ("contraste", "Para tudo: {mod} {ano} na TopCar."), ("contraste", "Não rola o dedo: {mod} {ano}."),
     ("lista", "Três motivos pra você olhar esse {mod}."), ("lista", "Três coisas pra saber desse {mod} {ano}."),
     ("lista", "Cinco itens que esse {mod} traz."),
 ]
@@ -453,10 +455,11 @@ BASE_GERADOS = 200
 
 
 def abertura_gerada(carro, variante):
-    campos = {"mod": bonito(carro.get("modelo")), "ano": str(carro.get("ano") or ""), "cam": bonito(carro.get("cambio")).lower() if carro.get("cambio") else "",
-              "cor": cor_falada(carro) if carro.get("cor") else "", "cor_m": bonito(carro.get("cor")).lower() if carro.get("cor") else ""}
+    campos = {"mod": bonito(carro.get("modelo")), "ano": str(carro.get("ano") or ""), "cam": bonito(carro.get("cambio")).lower() if carro.get("cambio") else ""}
     tipo, modelo = GERADOS[(variante - BASE_GERADOS) % len(GERADOS)]
     faltando = [k for k in campos if "{" + k + "}" in modelo and not campos[k]]
+    if tipo == "lista" and len(destaques_do_carro(carro)) < (5 if "Cinco" in modelo else 3):
+        faltando.append("itens")   # não promete "três coisas" de um carro sem tantos destaques
     if faltando:  # o modelo pede um dado que o carro não tem: cai no jeito mais simples
         return f"Olha esse {campos['mod']} {campos['ano']}.".replace("  ", " ")
     return " ".join(modelo.format(**campos).split())
@@ -524,8 +527,8 @@ def abertura_falada(carro, variante=0):
         return f"Novidade na loja: {mod} {ano}."
     if variante == 12:  # procura
         return f"Procurando {mod}? Olha esse {ano}."
-    if variante == 13:  # lista
-        return f"Três coisas pra saber desse {mod} {ano}."
+    if variante == 13:  # lista (só promete três coisas quando há três destaques)
+        return f"Três coisas pra saber desse {mod} {ano}." if len(destaques_do_carro(carro)) >= 3 else f"Esse {mod} {ano} merece sua atenção."
     if variante == 5:  # POV
         return f"POV: você achou o {mod} {ano} que estava procurando.".replace("  ", " ")
     if variante == 6:  # freio: pede atenção antes de passar
@@ -546,10 +549,8 @@ def abertura_falada(carro, variante=0):
 def frases_de_fato(carro):
     """Frases curtas e verdadeiras sobre o carro (cada uma vira a fala de uma cena de transição)."""
     out = []
-    if carro.get("cor"):
-        out.append(f"Na cor {cor_falada(carro)}.")
-    for d in difs(carro)[:6]:
-        out.append(f"Tem {d.lower()}.")
+    for it in itens_por_valor(carro)[0][:6]:
+        out.append(f"Tem {it['falado']}.")
     if carro.get("cambio"):
         out.append(f"Câmbio {bonito(carro['cambio']).lower()}.")
     return out
@@ -656,7 +657,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         dest_m = [x["nome"] for x in itens_por_valor(carro, extras)[0]]
         motivos = (dest_m + [bonito(carro["cambio"])] if carro.get("cambio") else dest_m)[:3]
         if len(motivos) < 2:
-            motivos = [x for x in (km_txt(carro), bonito(carro.get("cor")), bonito(carro.get("cambio"))) if x][:3]
+            motivos = [x for x in (bonito(carro.get("cambio")), f"Ano {carro.get('ano')}" if carro.get("ano") else "", "Vistoria cautelar") if x][:3]
         cenas.append(vis(2.6, titulo=nome, detalhe=f"{len(motivos)} motivos para levar", fala=f"{len(motivos)} motivos para você levar esse {bonito(carro.get('modelo'))}."))
         for i, m in enumerate(motivos, 1):
             cenas.append(take_de(partes_do_item(m), 2.8, titulo=T("motivo", i=i, n=len(motivos)), destaque=m, fala=f"Motivo {i}: {m}."))
@@ -666,7 +667,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         return cenas
     if tipo == "ficha":  # dados reais do cadastro, um por cena
         dados = [("Ano", str(carro.get("ano") or ""), f"Ano {carro.get('ano')}."), ("Quilometragem", km_txt(carro), f"{_km_falado(carro)} rodados."),
-                 ("Câmbio", bonito(carro.get("cambio")), f"Câmbio {bonito(carro.get('cambio')).lower()}."), ("Cor", bonito(carro.get("cor")), f"Na cor {cor_falada(carro)}.")]
+                 ("Câmbio", bonito(carro.get("cambio")), f"Câmbio {bonito(carro.get('cambio')).lower()}.")]
         cenas.append(vis(2.4, titulo=nome, fala=abre))
         for rot, val, fala in [x for x in dados if x[1]][:4]:
             cenas.append(vis(2.2, titulo=rot, destaque=val, fala=fala))
@@ -684,14 +685,12 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         cenas.append(fecho())
         return cenas
     if tipo == "detalhes":
-        dest_, basic_ = itens_por_valor(carro, extras)
+        dest_ = itens_por_valor(carro, extras)[0]
         cenas.append(vis(2.8, titulo=nome, detalhe="O que você leva:", fala=abre))
         for i, it in enumerate(dest_[:5]):
             cenas.append(take_de(partes_do_item(it["nome"]), 2.6, titulo=T("equipado"), destaque=it["nome"], fala=fala_do_item(it, variante, i)))
         if not dest_ and carro.get("cambio"):
             cenas.append(vis(2.6, titulo=T("equipado"), destaque=bonito(carro["cambio"]), fala=f"Câmbio {bonito(carro['cambio']).lower()}."))
-        if basic_:
-            cenas.append(vis(2.8, titulo="E tem mais", destaque="O básico todo", detalhe=" · ".join(basic_[:3]), fala="E o básico todo: " + ", ".join(x.lower() for x in basic_[:3]) + "."))
         c_t, c_f = conf()
         cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
         cenas.append(fecho())
@@ -740,8 +739,8 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
             cenas.append(P(2.8, "Será?", pergunta + " Responde aí!"))
             cenas.append(take_de(partes_do_item(din["item"]), 2.4, titulo="Tem sim!", destaque=din["item"], fala=f"Tem sim! {din['item']}."))
         quantos = 2 if (din_sub or direcao == "condicoes") else 3
-        if carro.get("cor") and (len(lista) < 3 or direcao == "visual") and not (abertura and cor_falada(carro).lower() in abertura.lower()):  # carro com poucos itens (ou foco no visual): a cor ganha cena
-            cenas.append(take_de(FORA, 2.4, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=f"Na cor {cor_falada(carro)}."))
+        if len(lista) < 2 and din_sub != "lado":   # poucos opcionais destaque: mostra o carro em vez de listar item básico
+            cenas.append(take_de(DENTRO, 2.6, titulo="Por dentro", fala="E olha como é por dentro."))
         cenas_dos_itens(lista, quantos, titulo_d)
         if din_sub == "item":
             a, b = din["itens"]
@@ -766,7 +765,7 @@ def construir_cenas(tipo, carro, marca, fotos, takes, extras=(), sub="", variant
         return cenas
     # vitrine (padrão): sem preço, só apresentação
     cenas.append(vis(3.0, titulo=nome, detalhe=ft, fala=abre))
-    cenas.append(take_de(FORA, 2.8, titulo=T("porfora"), detalhe=bonito(carro.get("cor")), fala=fato()))
+    cenas.append(take_de(FORA, 2.8, titulo=T("porfora"), fala=fato()))
     cenas_dos_itens(destaques, 4)
     c_t, c_f = conf()
     cenas.append(vis(2.8, titulo=T("confianca"), destaque=c_t, fala=c_f))
@@ -834,9 +833,9 @@ def legenda(tipo, carro, marca, extras=(), sub="", variante=0):
     elif tipo == "dinamica":
         linhas = [dinamica(carro, marca, sub)["pergunta"], "", nome + (f" · {ft}" if ft else "")]
     elif tipo == "motivos":
-        linhas = [f"{nome}: motivos para levar", ft, ""] + [f"✅ {x}" for x in difs(carro)[:3]]
+        linhas = [f"{nome}: motivos para levar", ft, ""] + [f"✅ {x}" for x in destaques_do_carro(carro, extras)[:3]]
     else:
-        linhas = [nome, ft, "", " · ".join(difs(carro)[:4])]
+        linhas = [nome, ft, "", " · ".join(destaques_do_carro(carro, extras)[:4])]
     linhas += ["", zap, "", HASHTAGS]
     out, vazio = [], False
     for l in linhas:  # sem linhas em branco repetidas

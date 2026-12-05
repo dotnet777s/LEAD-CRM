@@ -23,9 +23,8 @@
 
   {% if erro %}<div class="box err cp-bloco">⚠ {{ erro }}</div>{% endif %}
 
-  <nav class="cp-abas" role="tablist" aria-label="Partes do carro">
+  <nav class="cp-abas n2" role="tablist" aria-label="Partes do carro">
     <button type="button" role="tab" data-ir="videos"><i>🎥</i><span><b>Vídeos</b>{% include "captacao/_carro_resumo.html" with oob=False %}</span></button>
-    <button type="button" role="tab" data-ir="roteiro"><i>📝</i><span><b>Roteiro</b><small>{% if roteiro %}{{ roteiro.cobertos }} de {{ roteiro.planos|length }} planos gravados{% else %}indisponível{% endif %}</small></span></button>
     <button type="button" role="tab" data-ir="conteudos"><i>📱</i><span><b>Conteúdos</b>{% include "captacao/_carro_resumo_conteudos.html" with oob=False %}</span></button>
   </nav>
 
@@ -42,7 +41,8 @@
 
   {% include "captacao/_video_carro.html" with oob=False %}
 
-  <div data-painel="roteiro">
+  <div data-painel="conteudos">
+    <details class="cp-roteiro" id="roteiro"><summary>📝 Roteiro de gravação{% if roteiro %} <small>{{ roteiro.cobertos }} de {{ roteiro.planos|length }} planos gravados</small>{% endif %}</summary>
     {% if roteiro %}
     <section class="box cp-bloco">
       <div class="cp-cab"><div><h2>Roteiro de gravação</h2><small>{{ roteiro.formato }} · cerca de {{ roteiro.duracao }} s · {{ roteiro.takes }} take{{ roteiro.takes|pluralize }} já enviado{{ roteiro.takes|pluralize }}</small></div>
@@ -68,6 +68,7 @@
       <section class="box"><h2>Regras da loja</h2><ul>{% for c in roteiro.regras %}<li>{{ c }}</li>{% endfor %}</ul></section>
     </div>
     {% else %}<div class="box cp-bloco"><p class="cp-vazio">Não consegui carregar o roteiro agora. Atualize a página em instantes.</p></div>{% endif %}
+    </details>
   </div>
 
   <div data-painel="conteudos">
@@ -84,11 +85,13 @@
 <script>
 (function () {
   var cp = document.getElementById('cp'), abas = cp.querySelectorAll('[data-ir]');
-  var NOMES = { videos: 'videos', takes: 'videos', roteiro: 'roteiro', conteudos: 'conteudos' };
+  var NOMES = { videos: 'videos', takes: 'videos', roteiro: 'conteudos', conteudos: 'conteudos' };
   function mostrar() {
     var aba = NOMES[location.hash.slice(1)] || 'videos';
     cp.dataset.aba = aba;
     abas.forEach(function (b) { b.setAttribute('aria-selected', b.dataset.ir === aba); });
+    var rot = document.getElementById('roteiro');   // "siga o roteiro" abre a aba Conteúdos já no roteiro
+    if (rot && location.hash === '#roteiro') { rot.open = true; rot.scrollIntoView(); }
   }
   abas.forEach(function (b) { b.addEventListener('click', function () { history.replaceState(null, '', '#' + b.dataset.ir); mostrar(); }); });
   window.addEventListener('hashchange', mostrar);

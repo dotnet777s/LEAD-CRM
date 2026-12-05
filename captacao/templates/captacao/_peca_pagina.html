@@ -36,6 +36,9 @@
     <div class="pp-acoes">{% if s.editor_url %}<a class="btn" href="{{ s.editor_url }}">Abrir no editor</a>{% endif %}
       <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'finalizar' %}" hx-target="#pp" hx-swap="outerHTML">Finalizar com o último vídeo exportado</button>
       <button class="btn sec" hx-post="{% url 'captacao:peca_pagina_acao' s.id 'aprovar' %}" hx-target="#pp" hx-swap="outerHTML">Deixar o Studio gerar</button></div></div>
+  {% elif s.status == 'preparando' %}
+  <div class="pp-agora"><h2>⏳ Montando as cenas</h2>
+    <p>A IA está escrevendo e o Studio está separando os takes. Pode sair desta página: você recebe um aviso quando for a hora de revisar.</p></div>
   {% elif s.status == 'na fila' or s.status == 'produzindo' %}
   <div class="pp-agora"><h2>⏳ {{ s.etapa|default:"Aguardando a vez na fila" }}</h2>
     <p>O vídeo está sendo feito em segundo plano. Você pode sair desta página: ele aparece pronto na Esteira.</p></div>

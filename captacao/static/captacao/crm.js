@@ -24,6 +24,52 @@
   // erros de ações (ex.: envio pela API recusado) aparecem como aviso
   d.body.addEventListener('htmx:responseError', function (e) { var t = (e.detail.xhr && e.detail.xhr.responseText) || ''; if (t && t.length < 300) mostrar(t); });
 
+  // ---- Story em preparo: não prende a tela; avisa (em qualquer página) quando as cenas ficam prontas ----
+  function pendentes(lista) {
+    try {
+      if (lista) localStorage.setItem('tc_pecas', JSON.stringify(lista));
+      return JSON.parse(localStorage.getItem('tc_pecas') || '[]');
+    } catch (e) { return []; }
+  }
+  function avisoPronto(info) {
+    var falhou = info.status === 'erro';
+    toast.textContent = (falhou ? '⚠ Não deu certo: ' : '🎬 Cenas prontas: ') + (info.titulo || 'Story') + '  ';
+    var a = d.createElement('a'); a.href = info.url; a.textContent = falhou ? 'Abrir →' : 'Revisar →'; a.style.cssText = 'color:inherit;text-decoration:underline';
+    var x = d.createElement('button'); x.type = 'button'; x.textContent = ' ✕'; x.setAttribute('aria-label', 'Fechar aviso'); x.style.cssText = 'background:none;border:0;color:inherit;cursor:pointer;font-weight:800';
+    x.onclick = function () { toast.hidden = true; };
+    toast.appendChild(a); toast.appendChild(x);
+    clearTimeout(mostrar.t); toast.hidden = false;   // fica até a pessoa abrir ou fechar
+    beep(); if (navigator.vibrate) navigator.vibrate(200);
+  }
+  var olhando = null;
+  function conferir() {
+    clearTimeout(olhando);
+    var ids = pendentes();
+    if (!ids.length) return;
+    fetch('/estudio/pecas/estado/?ids=' + ids.join(','), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (estados) {
+        var sobra = pendentes().filter(function (id) {
+          var s = estados[id];
+          if (!s || s.status === 'preparando') return true;
+          if (s.status !== 'descartado') avisoPronto(s);
+          return false;
+        });
+        pendentes(sobra);
+      })
+      .catch(function () {})
+      .then(function () { if (pendentes().length) olhando = setTimeout(conferir, 5000); });
+  }
+  d.body.addEventListener('storyCriado', function (e) {
+    if (dlg.open) dlg.close();
+    pendentes(pendentes().concat(e.detail.id).slice(-10));
+    mostrar('Story criado! Estou montando as cenas e aviso quando estiverem prontas.');
+    var envio = d.getElementById('cp-envio');   // na página do carro, o cartão novo aparece na hora
+    if (envio) htmx.ajax('GET', envio.dataset.atualizar, { target: '#vcarro', swap: 'outerHTML' });
+    olhando = setTimeout(conferir, 5000);
+  });
+  conferir();
+
   // ---- diálogo (painel do lead e formulários) ----
   d.body.addEventListener('htmx:afterSwap', function (e) {
     if (e.detail.target === box && !dlg.open) dlg.showModal();

@@ -837,7 +837,7 @@ SCHEMA_REVISAO = {"type": "object", "properties": {
 
 def revisar_roteiro(roteiro, proj, tipo):
     """Revisor exigente (método do TopCRM): nota 0–100 em 8 critérios + correções concretas. Falha da IA → None (não bloqueia)."""
-    entrada = {"tipo": tipo, "carro": {k: (proj.get("carro") or {}).get(k) for k in ("marca", "modelo", "versao", "ano", "preco", "cor")},
+    entrada = {"tipo": tipo, "carro": {k: (proj.get("carro") or {}).get(k) for k in ("marca", "modelo", "versao", "ano", "preco")},
                "condicoes_da_loja": ler_json(MARCA, {}).get("condicoes_loja", []),
                "ganchos_recentes_para_nao_repetir": [h.get("gancho") for h in ler_json(HISTORICO, [])[-10:]],
                "roteiro": [{k: c.get(k) for k in ("narracao", "texto_tela")} for c in roteiro.get("cenas", [])],
@@ -2715,7 +2715,7 @@ TIPOS_SUGESTAO = {
     "movimento": "Em movimento (takes + fotos)",
     "dinamica": "Dinâmica (enquete, quiz, nota ou caixinha sobre o carro)",
     "motivos": "3 motivos para levar (itens reais do carro)",
-    "ficha": "Ficha rápida (ano, km, câmbio e cor)",
+    "ficha": "Ficha rápida (ano e câmbio)",
     "reels": "Reels · tour guiado (editado dos seus takes)",
 }
 LOGO_PADRAO = BASE / "static" / "studio" / "logo.png"
@@ -3019,6 +3019,8 @@ def avancar_pecas(pid=None):
 def textos_da_peca(s, carro=None, marca=None, outra=False):
     """Abertura e chamada desta peça: escritas UMA vez (pela IA) e guardadas, para o vídeo sair exatamente como foi aprovado."""
     atual = s.get("textos")
+    if atual and atual.get("ia") and (abordagem.cita_cor(atual.get("gancho")) or abordagem.cita_cor(atual.get("chamada"))):
+        atual = None   # texto antigo da IA que cita a cor: escreve de novo (regra da loja)
     if atual is not None and not outra:
         return atual
     if s["tipo"] == "reels" or os.environ.get("ABORDAGEM_IA", "1") == "0":
@@ -3085,7 +3087,7 @@ def previa_sugestao(sid):
 def aprovar_sugestao(sid):
     """Story/dinâmica: vai para a fila de edição (precisa de takes). Reels: vira roteiro e espera os takes (edita sozinho ao chegarem)."""
     s = _peca(sid)
-    if s["status"] in ("na fila", "produzindo"):
+    if s["status"] in ("preparando", "na fila", "produzindo"):
         return jsonify(s)
     n, trabalhando = takes_prontos_do_carro(s["projeto"])
     if s["tipo"] == "reels":
@@ -3119,7 +3121,7 @@ def limpar_esteira():
     with trava:
         lst = ler_json(SUGESTOES, [])
         for x in lst:
-            if x.get("status") in ("roteiro", "gravar", "takes_prontos", "editando", "na fila", "produzindo", "erro"):
+            if x.get("status") in ("roteiro", "gravar", "takes_prontos", "editando", "preparando", "na fila", "produzindo", "erro"):
                 x["status"] = "descartado"
                 n += 1
         gravar_json(SUGESTOES, lst)
@@ -3339,8 +3341,11 @@ def criar_peca_do_carro(pid):
         return erro("Stories e dinâmicas usam os takes do carro. Gere o roteiro do Reels, grave e envie os takes primeiro.")
     reels = tipo == "reels"
     ideia = " ".join(str(d.get("ideia") or "").split())[:160]
+    preparar = bool(d.get("preparar")) and not reels and modo == "auto" and not d.get("aprovar", True)   # pedido do CRM: não espera na tela
     s = nova_peca(pid, tipo, _dt.date.today().isoformat(), "", "Pedido por você em Carros e takes", ficha=ficha, modo=modo, sub=d.get("sub", ""), ideia=ideia,
-                  status="roteiro" if reels else "sugerido", roteiro_em=time.time() if reels else None)
+                  status="roteiro" if reels else "preparando" if preparar else "sugerido", roteiro_em=time.time() if reels else None)
+    if preparar:
+        s.update(etapa="escrevendo e montando as cenas", pedido_por=str(d.get("usuario") or "")[:150])
     with trava:
         gravar_json(SUGESTOES, ler_json(SUGESTOES, []) + [s])
     if reels:
@@ -3349,7 +3354,43 @@ def criar_peca_do_carro(pid):
         alterar_sugestao(s["id"], status="editando", editando_em=time.time())
     elif d.get("aprovar", True):
         enfileirar(s["id"])
+    elif preparar:
+        fila_ia.put(lambda i=s["id"]: preparar_peca(i))
     return jsonify(_peca(s["id"]))
+
+
+def preparar_peca(sid):
+    """Escreve os textos e monta a prévia em segundo plano; depois a peça fica pronta para revisar e o CRM é avisado."""
+    s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None)
+    if not s or s.get("status") != "preparando":
+        return
+    falha = ""
+    try:
+        carro, _fotos, takes, extras = dados_do_carro(s["projeto"])
+        if not takes:
+            falha = "Este carro ainda não tem takes prontos."
+        else:
+            roteiro_da_peca(s, carro, takes, extras)
+    except Exception as e:  # noqa: BLE001
+        print("[preparar]", sid, type(e).__name__, str(e)[:200])
+        falha = str(e)[:200] if isinstance(e, ValueError) else "Não consegui montar as cenas. Abra e tente de novo."
+    agora = next((x for x in ler_json(SUGESTOES, []) if x["id"] == sid), None)
+    if not agora or agora.get("status") != "preparando":   # descartada enquanto preparava
+        return
+    alterar_sugestao(sid, status="erro" if falha else "sugerido", etapa="", erro=falha)
+    avisar_crm(s, falha)
+
+
+def avisar_crm(s, falha=""):
+    base, token = os.environ.get("CRM_URL", "").rstrip("/"), os.environ.get("STUDIO_TOKEN", "")
+    if not (base and token and s.get("pedido_por")):
+        return
+    try:
+        import requests
+        requests.post(base + "/api/studio-aviso/", headers={"X-Studio-Token": token}, timeout=15,
+                      json={"usuario": s["pedido_por"], "sid": s["id"], "titulo": s.get("titulo", ""), "erro": falha})
+    except Exception as e:  # noqa: BLE001  (o aviso na tela continua valendo)
+        print("[aviso] não avisei o CRM:", str(e)[:120])
 
 
 @app.post("/api/projetos/<pid>/story-automatico")
@@ -3381,7 +3422,8 @@ SCHEMA_IDEIAS = {"type": "object", "properties": {
 SISTEMA_IDEIAS = """Você é o social media de uma loja de seminovos em Olinda/PE (TopCar Veículos). Português do Brasil, jeito direto e de loja, sem exagero.
 Para o carro informado, entregue: 5 ganchos de abertura (a primeira fala de um Reels, SEM falar de preço), 3 curiosidades úteis sobre o carro (só o que está na ficha ou é
 conhecimento comum e verificável do modelo; se não tiver certeza, não inclua), 3 ideias de Reels e 3 ideias de Stories (com dinâmica: enquete, caixinha, quiz...) usando os takes e fotos que existem.
-Nunca invente estado de conservação, histórico ou número que não esteja nos dados. Nunca prometa aprovação de crédito. O CTA é sempre o WhatsApp."""
+Nunca invente estado de conservação, histórico ou número que não esteja nos dados. Nunca prometa aprovação de crédito. O CTA é sempre o WhatsApp.
+Nunca cite a cor do carro (o vídeo já mostra). De equipamento, fale só dos listados em opcionais_destaque; nunca de item básico (ABS, airbag, vidros, travas, direção, ar comum, alarme)."""
 
 
 NL = chr(10)
@@ -3394,8 +3436,9 @@ def ideias_do_carro(pid):
     carro, fotos, takes, extras = dados_do_carro(pid, baixar_fotos=False)
     marca = ler_json(MARCA, {})
     resumos = NL.join('- ' + str((t.get('analise') or {}).get('resumo', '')) for t in takes[:10])
-    dados = {k: carro.get(k) for k in ('marca', 'modelo', 'versao', 'ano', 'cambio', 'cor', 'preco', 'diferenciais')}
-    pedido = NL.join([sp.texto_marca(marca), '# CARRO', json.dumps(dados, ensure_ascii=False), '# ITENS DA VERSÃO', '; '.join(extras[:40]), '# TAKES JÁ GRAVADOS', resumos, f'# FOTOS: {len(fotos)}'])
+    dados = {k: carro.get(k) for k in ('marca', 'modelo', 'versao', 'ano', 'cambio', 'preco')}
+    dados['opcionais_destaque'] = cont.destaques_do_carro(carro, extras)
+    pedido = NL.join([sp.texto_marca(marca), '# CARRO', json.dumps(dados, ensure_ascii=False), '# TAKES JÁ GRAVADOS', resumos, f'# FOTOS: {len(fotos)}'])
     r = ia.gerar_json(SISTEMA_IDEIAS, pedido, SCHEMA_IDEIAS, temperatura=0.9)
     r.pop("_modelo", None)
     r["quando"] = time.time()
@@ -4053,6 +4096,9 @@ if __name__ == "__main__":
                 fila.put(lambda p=pasta.name, i=t["id"]: processar_take(p, i))
             elif t.get("status") == "analisando" or (t.get("proxy") and t.get("status") == "na fila"):
                 fila_ia.put(lambda p=pasta.name, i=t["id"]: analisar_take(p, i))
+    for x in ler_json(SUGESTOES, []):
+        if x.get("status") == "preparando":   # estavam montando as cenas quando o serviço parou
+            fila_ia.put(lambda i=x["id"]: preparar_peca(i))
     for x in ler_json(SUGESTOES, []):  # Stories aprovados que ficaram pela metade
         if x.get("status") in ("na fila", "produzindo"):
             alterar_sugestao(x["id"], status="na fila")
