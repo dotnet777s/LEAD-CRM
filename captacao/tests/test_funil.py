@@ -284,7 +284,7 @@ class MidiasTests(Base):
         self.client.force_login(get_user_model().objects.create_user("g", password="x12345678", is_staff=True))
         html = self.client.get(f"/carros/{v.pk}/midias/?aba=videos").content.decode()
         self.assertIn("Vídeos (0)", html)
-        self.assertIn("AutoCerto", html)
+        self.assertIn("ainda não são exibidos", html)
         self.assertNotIn("Fotos (", html)
 
     def test_recife_e_olinda_aparecem_com_o_local(self):

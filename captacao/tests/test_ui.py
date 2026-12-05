@@ -32,7 +32,7 @@ class EstruturaTests(Logado):
 
     def test_central_de_configuracoes(self):
         html = self.client.get("/configuracoes/").content.decode()
-        for cartao in ("WhatsApp", "Modelos e respostas rápidas", "Etapas do funil", "Etiquetas e regras", "Follow-up", "Estoque (AutoCerto)", "Equipe", "Minha conta"):
+        for cartao in ("WhatsApp", "Modelos e respostas rápidas", "Etapas do funil", "Etiquetas e regras", "Follow-up", "Estoque", "Equipe", "Minha conta"):
             self.assertIn(cartao, html)
 
     def test_consultor_nao_ve_equipe_nas_configuracoes(self):

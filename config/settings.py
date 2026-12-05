@@ -170,6 +170,11 @@ TELEGRAM_SLA_MINUTOS = int(env("TELEGRAM_SLA_MINUTOS", "5") or 5)
 # Estoque: XML de anúncios do AutoCerto (a URL tem a chave da loja: fica só no .env, nunca no Git).
 AUTOCERTO_URL = env("AUTOCERTO_URL")
 ESTOQUE_SINCRONIZAR_MIN = int(env("ESTOQUE_SINCRONIZAR_MIN", "15") or 15)    # de quanto em quanto tempo o worker atualiza
+# Fonte nova: Postgres do integrador da loja (somente leitura). Só vale com ESTOQUE_FONTE=integrador.
+ESTOQUE_FONTE = env("ESTOQUE_FONTE", "autocerto").strip().lower() or "autocerto"
+ESTOQUE_PG = {"host": env("ESTOQUE_PG_HOST"), "porta": int(env("ESTOQUE_PG_PORTA", "5432") or 5432), "banco": env("ESTOQUE_PG_BANCO"),
+              "usuario": env("ESTOQUE_PG_USUARIO"), "senha": env("ESTOQUE_PG_SENHA")}
+ESTOQUE_PG_INTERVALO_SEG = int(env("ESTOQUE_PG_INTERVALO_SEG", "60") or 60)
 # WhatsApp Business Platform (API oficial da Meta). Vazio = desligado (follow-up vira tarefa do SDR).
 WHATSAPP_PHONE_ID = env("WHATSAPP_PHONE_ID")          # ID do número (não é o telefone)
 WHATSAPP_WABA_ID = env("WHATSAPP_WABA_ID")

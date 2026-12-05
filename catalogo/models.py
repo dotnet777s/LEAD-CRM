@@ -21,7 +21,7 @@ class Veiculo(models.Model):
     RETIRADO = "retirado"          # saiu do XML do AutoCerto (vendido ou despublicado)
     EM_LOJA = (DISPONIVEL,)
 
-    rid = models.CharField("Id no AutoCerto", max_length=20, unique=True)
+    rid = models.CharField("Id na origem", max_length=20, unique=True)
     placa = models.CharField(max_length=10, blank=True)
     marca = models.CharField(max_length=60)
     modelo = models.CharField(max_length=80)
@@ -47,6 +47,8 @@ class Veiculo(models.Model):
     atualizado_em = models.DateTimeField(null=True, blank=True)
     cadastrado_em = models.DateTimeField(null=True, blank=True)
     sincronizado_em = models.DateTimeField(null=True, blank=True)
+    origem = models.CharField(max_length=12, default="autocerto")          # autocerto | integrador | antigo (sem par)
+    extra = models.JSONField(default=dict, blank=True)                     # anúncios, carroceria, direção... (banco da loja)
 
     class Meta:
         db_table = "estoque_veiculo"
@@ -126,3 +128,23 @@ class FotoArquivo(models.Model):
 
     class Meta:
         db_table = "estoque_foto_arquivo"
+
+
+class EstadoEstoque(models.Model):
+    """Uma linha só: quando a loja enviou o estoque pela última vez. Ela só envia quando algo muda: dia parado não é falha."""
+    enviado_em = models.DateTimeField(null=True, blank=True)
+    total_disponiveis = models.IntegerField(null=True, blank=True)
+    conferido_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "estoque_estado"
+
+
+class IdAntigo(models.Model):
+    """Id que o carro tinha antes da troca de fonte: mantém vivos os links /v/<id>-<slug>/ dos anúncios."""
+    antigo_id = models.IntegerField(db_index=True)
+    slug = models.CharField(max_length=120)
+    novo_id = models.IntegerField()
+
+    class Meta:
+        db_table = "estoque_id_antigo"

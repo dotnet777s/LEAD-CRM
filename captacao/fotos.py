@@ -1,4 +1,4 @@
-"""Fotos do estoque: vêm do AutoCerto por URL (tabela estoque_foto) e ficam em cache em disco.
+"""Fotos do estoque (tabela estoque_foto): bytes guardados no CRM (banco da loja) ou URL (AutoCerto), com cache em disco.
 
 As imagens são redimensionadas para WebP sob demanda (larguras fixas, para ninguém poder pedir tamanhos
 aleatórios) e guardadas em disco. Se o ROUTE passar a usar um bucket e preencher `url`, a imagem é baixada de lá.
@@ -24,10 +24,12 @@ def pasta_cache():
     return p
 
 
-def _bytes_originais(foto):
-    arq = FotoArquivo.objects.filter(pk=foto.pk).values_list("jpeg", flat=True).first()
-    if arq:
-        return bytes(arq)
+def _bytes_originais(foto, largura=None):
+    jpeg, miniatura = FotoArquivo.objects.filter(pk=foto.pk).values_list("jpeg", "miniatura").first() or (None, None)
+    if largura == LARGURAS[0] and miniatura:
+        return bytes(miniatura)
+    if jpeg:
+        return bytes(jpeg)
     if foto.url and foto.url.startswith(("http://", "https://")):
         try:
             r = requests.get(foto.url, timeout=15)
@@ -45,7 +47,7 @@ def arquivo_webp(foto, largura):
     destino = pasta_cache() / f"{foto.pk}-{largura}.webp"
     if destino.exists() and destino.stat().st_size:
         return destino
-    bruto = _bytes_originais(foto)
+    bruto = _bytes_originais(foto, largura)
     from PIL import Image, ImageOps
     try:
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(bruto))).convert("RGB")

@@ -3,7 +3,7 @@
 {% block titulo %}Carros{% endblock %}
 {% block content %}
 <div class="pg">
-  <div class="titulo-pg"><div><h1>Carros à venda</h1><small>Estoque do AutoCerto, com a página de captura e os leads de cada carro. {% if fonte_ok %}Atualizado sozinho a cada 15 minutos{% if ultima_sync %} · última vez {{ ultima_sync|date:"d/m H:i" }}{% endif %}.{% else %}Falta configurar a URL do AutoCerto no servidor.{% endif %}</small></div>
+  <div class="titulo-pg"><div><h1>Carros à venda</h1><small>{% if integrada %}Carros em loja{% else %}Estoque do AutoCerto{% endif %}, com a página de captura e os leads de cada carro. {% if fonte_ok %}Atualizado sozinho a cada {{ intervalo_min }} minuto{{ intervalo_min|pluralize }}{% if ultima_sync %} · última vez {{ ultima_sync|date:"d/m H:i" }}{% endif %}.{% else %}Falta configurar a fonte do estoque no servidor.{% endif %}</small></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <details class="pop"><summary class="btn sec sm">Parâmetros do anúncio</summary><div class="pop-box" style="min-width:min(420px,86vw);right:0;left:auto"><small style="color:var(--mu)">Cole em “Parâmetros de URL” do anúncio da Meta: assim o CRM sabe de qual campanha e anúncio veio cada lead.</small><code style="word-break:break-all">{{ utm }}</code><button class="btn sec sm" data-copiar="{{ utm }}">Copiar</button></div></details>
       {% if eh_gestor %}<form method="post" action="{% url 'captacao:estoque_sincronizar' %}">{% csrf_token %}<button class="btn sm" {% if not fonte_ok %}disabled{% endif %}>Atualizar agora</button></form>{% endif %}</div></div>
@@ -25,7 +25,7 @@
   <div class="vitrine">{% for c in carros %}
     <article class="car-card">
       <a class="car-foto" href="{{ c.detalhe }}">{% if c.capa %}<img src="{% url 'captacao:foto' c.capa.pk 480 %}" srcset="{% url 'captacao:foto' c.capa.pk 480 %} 480w, {% url 'captacao:foto' c.capa.pk 800 %} 800w" sizes="(min-width:900px) 300px, 90vw" loading="lazy" alt="{{ c.v.marca_fmt }} {{ c.v.modelo_fmt }}">{% else %}<span class="sem">sem foto</span>{% endif %}
-        <span class="car-tags">{% if c.v.local %}<i>📍 {{ c.v.local }}</i>{% endif %}{% if c.fotos %}<i>📷 {{ c.fotos }}</i>{% endif %}{% if c.dias is not None %}<i>{{ c.dias }} d</i>{% endif %}</span></a>
+        <span class="car-tags">{% if c.v.local %}<i>📍 {{ c.v.local }}</i>{% endif %}{% if c.fotos > 1 %}<i>📷 {{ c.fotos }}</i>{% endif %}{% if integrada %}<i>Em loja</i>{% endif %}{% if c.dias is not None %}<i>{{ c.dias }} d</i>{% endif %}</span></a>
       <div class="car-info"><p class="car-marca">{{ c.v.marca_fmt }}</p>
         <h3><a href="{{ c.detalhe }}">{{ c.v.modelo_fmt }}</a> <span>{{ c.v.versao_fmt|truncatechars:26 }}</span></h3>
         <p class="car-spec">{{ c.v.ano }}{% if c.v.km is not None %} · {{ c.v.km|floatformat:0 }} km{% endif %}{% if c.v.cambio_fmt %} · {{ c.v.cambio_fmt }}{% endif %}{% if c.v.cor_fmt %} · {{ c.v.cor_fmt }}{% endif %}</p>
@@ -34,10 +34,10 @@
         <div class="car-acoes"><a class="btn sm" href="{{ c.caminho }}" target="_blank" rel="noopener">Abrir página</a><button class="btn sec sm" data-copiar="{{ c.url }}?{{ utm }}" title="Link para colocar no anúncio">Link do anúncio</button><a class="btn sec sm" href="{{ c.detalhe }}">Detalhes</a></div></div>
     </article>{% empty %}<div class="vazio-g" style="grid-column:1/-1">Nenhum carro encontrado.</div>{% endfor %}</div>
   {% else %}
-  <div class="box" style="padding:4px 8px;overflow-x:auto"><table class="t"><tr><th colspan="2">Carro</th><th class="n">Preço</th><th class="n">Fotos</th><th class="n">Leads</th><th class="n">No estoque</th><th></th></tr>
+  <div class="box" style="padding:4px 8px;overflow-x:auto"><table class="t"><tr><th colspan="2">Carro</th><th class="n">Preço</th>{% if not integrada %}<th class="n">Fotos</th>{% endif %}<th class="n">Leads</th><th class="n">No estoque</th><th></th></tr>
     {% for c in carros %}<tr><td style="width:92px;padding-right:0">{% if c.capa %}<a href="{{ c.detalhe }}"><img class="capa-t" src="{% url 'captacao:foto' c.capa.pk 160 %}" srcset="{% url 'captacao:foto' c.capa.pk 160 %} 1x, {% url 'captacao:foto' c.capa.pk 480 %} 3x" width="80" height="60" loading="lazy" alt=""></a>{% else %}<span class="capa-t sem">sem foto</span>{% endif %}</td>
-      <td><a href="{{ c.detalhe }}" style="text-decoration:none"><b>{{ c.v.marca_fmt }} {{ c.v.modelo_fmt }}</b> {{ c.v.ano }}</a><br><small style="color:var(--mu)">{{ c.v.versao_fmt }} · {{ c.v.placa }}</small></td>
-      <td class="n">{{ c.preco }}</td><td class="n">{{ c.fotos }}</td><td class="n">{{ c.leads }}</td><td class="n">{% if c.dias is not None %}{{ c.dias }} d{% else %}—{% endif %}</td>
+      <td><a href="{{ c.detalhe }}" style="text-decoration:none"><b>{{ c.v.marca_fmt }} {{ c.v.modelo_fmt }}</b> {{ c.v.ano }}</a><br><small style="color:var(--mu)">{{ c.v.versao_fmt }} · {{ c.v.placa }}{% if c.v.km is not None %} · {{ c.v.km|floatformat:0 }} km{% endif %}{% if c.v.local %} · {{ c.v.local }}{% endif %}{% if integrada %} · Em loja{% endif %}</small></td>
+      <td class="n">{{ c.preco }}</td>{% if not integrada %}<td class="n">{{ c.fotos }}</td>{% endif %}<td class="n">{{ c.leads }}</td><td class="n">{% if c.dias is not None %}{{ c.dias }} d{% else %}—{% endif %}</td>
       <td style="white-space:nowrap;text-align:right"><a class="btn sm" href="{{ c.caminho }}" target="_blank" rel="noopener">Abrir</a> <button class="btn sec sm" data-copiar="{{ c.url }}?{{ utm }}">Link do anúncio</button></td></tr>
     {% empty %}<tr><td colspan="7" style="color:var(--mu)">Nenhum carro encontrado.</td></tr>{% endfor %}</table></div>
   {% endif %}

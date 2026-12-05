@@ -1,6 +1,6 @@
 """Ponte entre o CRM e o Studio (vídeos e conteúdo, que roda como serviço à parte em /studio).
 
-- /api/studio-estoque/ : o Studio lê daqui o estoque (que o CRM lê do XML do AutoCerto), com as URLs das fotos.
+- /api/studio-estoque/ : o Studio lê daqui o estoque (que o CRM lê da fonte configurada), com as URLs das fotos.
 - /ir-studio/          : quem está logado no CRM ganha o cookie de acesso ao Studio e é levado até ele.
 """
 import hashlib
@@ -16,6 +16,7 @@ from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonRespons
 from django.utils import timezone
 from django.views import View
 
+from catalogo import fonte
 from catalogo.models import FotoVeiculo, Veiculo
 
 from . import studio_cliente as st
@@ -30,13 +31,20 @@ def cookie_studio(agora=None):
     return f"{ts}.{assinatura}"
 
 
+def _status_studio(v):
+    """Reservado e em preparação NÃO são venda: o Studio manda para a lixeira o conteúdo de carro vendido."""
+    if v.status == Veiculo.DISPONIVEL:
+        return "loja_olinda"
+    return "preparacao" if v.status in ("preparacao", "reservado") else "vendido"
+
+
 def veiculo_para_studio(v, fotos):
     """Um veículo no formato que o Studio entende (o mesmo do antigo TopCRM)."""
     ficha = {"cambio": v.cambio_fmt, "motor": v.motor or "", "diferenciais": list(v.opcionais or []), "itens_serie": list(v.itens_serie or [])}
     return {
         "id": v.pk, "marca": v.marca_fmt, "modelo": v.modelo_fmt, "versao": v.versao_fmt, "ano_modelo": v.ano_modelo,
         "placa": v.placa or "", "cor": v.cor_fmt, "km": v.km or 0, "valor_venda": float(v.valor_venda or 0),
-        "status": "loja_olinda" if v.status == Veiculo.DISPONIVEL else "vendido",
+        "status": _status_studio(v),
         "possui_fotos": bool(fotos), "data_venda": v.data_venda.isoformat() if v.data_venda else None, "ficha": ficha,
         "criado_em": (v.cadastrado_em or v.sincronizado_em).isoformat() if (v.cadastrado_em or v.sincronizado_em) else None,
         "atualizado_em": v.atualizado_em.isoformat() if v.atualizado_em else None,
@@ -44,19 +52,15 @@ def veiculo_para_studio(v, fotos):
     }
 
 
-ESTOQUE_VELHO = timedelta(minutes=15)
-
-
 def atualizar_estoque_se_velho():
-    """Sem o serviço que lê o AutoCerto sozinho (computador local), o estoque parava no tempo e carro vendido continuava na tela."""
+    """Sem o serviço que lê o estoque sozinho (computador local), o estoque parava no tempo e carro vendido continuava na tela."""
     ultima = Veiculo.objects.order_by("-sincronizado_em").values_list("sincronizado_em", flat=True).first()
-    if not ultima or timezone.now() - ultima < ESTOQUE_VELHO:
+    if not ultima or timezone.now() - ultima < timedelta(seconds=fonte.intervalo_seg()):
         return
-    from catalogo import autocerto
     try:
-        autocerto.sincronizar()
-    except autocerto.ErroEstoque as e:  # XML fora do ar ou estranho: segue com o que tem
-        print("[estoque] não atualizei pelo AutoCerto:", e)
+        fonte.sincronizar()
+    except fonte.ErroEstoque as e:  # fonte fora do ar ou estranha: segue com o que tem
+        print("[estoque] não atualizei:", e)
 
 
 class StudioEstoqueView(View):

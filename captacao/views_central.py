@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
+from catalogo import fonte
 from . import campanhas, followup, funil, modelos, services, utils, whatsapp
 from .models import Agendamento, Atividade, Campanha, Etiqueta, Historico, Lead, ModeloWhatsApp, Profissional, RespostaRapida
 from .views import Base, eh_gestor, leads_visiveis, trigger
@@ -329,5 +330,5 @@ class ConfiguracoesView(Base, TemplateView):
         ctx.update(
             wa_ok=whatsapp.configurado(), n_modelos=ModeloWhatsApp.objects.filter(status="APPROVED").count(), n_etapas=EtapaFunil.objects.count(),
             n_etiquetas=Etiqueta.objects.count(), fu_ativo=cfg.ativo, fu_etapas=len(cfg.etapas_gatilho), n_equipe=get_user_model().objects.filter(is_active=True).count(),
-            imap_ok=bool(settings.PORTAIS_IMAP_HOST and settings.PORTAIS_IMAP_USER), estoque_ok=bool(settings.AUTOCERTO_URL), gestor=eh_gestor(self.request.user))
+            imap_ok=bool(settings.PORTAIS_IMAP_HOST and settings.PORTAIS_IMAP_USER), estoque_ok=fonte.configurada(), gestor=eh_gestor(self.request.user))
         return ctx

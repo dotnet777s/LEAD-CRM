@@ -17,7 +17,7 @@ from django.utils import timezone
 from django.views import View
 from django.views.decorators.cache import cache_control
 
-from catalogo.models import Veiculo
+from catalogo.models import IdAntigo, Veiculo
 
 from . import fotos, meta, services, utils
 from .forms import CapturaForm, ContatoInicialForm
@@ -263,8 +263,26 @@ def _tracking_do_form(request):
     return {k: g.get(k, "")[:500] for k in ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid")}
 
 
+def _link_antigo(request, pk, slug):
+    """Anúncio publicado antes da troca de ids: leva ao mesmo carro no id novo."""
+    registros = IdAntigo.objects.filter(antigo_id=pk)
+    antigo = (registros.filter(slug=slug) if slug else registros).first()
+    if not antigo:
+        return None
+    atual = Veiculo.objects.filter(pk=pk).first()
+    if atual and (not slug or slug == utils.slug_veiculo(atual)):
+        return None                     # o endereço já vale para o carro que hoje tem este número
+    destino = Veiculo.objects.filter(pk=antigo.novo_id).first()
+    if not destino:
+        return None
+    return HttpResponsePermanentRedirect(reverse("captacao:captura", args=[destino.pk, utils.slug_veiculo(destino)]) + _qs(request))
+
+
 class CapturaView(View):
     def get(self, request, pk, slug=""):
+        antigo = _link_antigo(request, pk, slug)
+        if antigo:
+            return antigo
         ctx = _contexto_pagina(request, pk)
         v = ctx["veiculo"]
         if slug != ctx["slug"]:

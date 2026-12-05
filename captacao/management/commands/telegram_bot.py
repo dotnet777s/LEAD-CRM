@@ -5,7 +5,7 @@ import requests
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from catalogo import autocerto
+from catalogo import fonte
 from captacao import agendamentos, avisos, campanhas, followup, telegram, whatsapp
 
 log = logging.getLogger(__name__)
@@ -53,13 +53,13 @@ class Command(BaseCommand):
                     except Exception:  # noqa: BLE001
                         log.exception("campanhas falhou")
                     ultima_verificacao = time.time()
-                    if settings.AUTOCERTO_URL and time.time() - ultimo_estoque > settings.ESTOQUE_SINCRONIZAR_MIN * 60:
+                    if fonte.configurada() and time.time() - ultimo_estoque >= fonte.intervalo_seg():
                         ultimo_estoque = time.time()
                         try:
-                            autocerto.sincronizar()
-                            autocerto.aquecer_capas()
+                            fonte.sincronizar()
+                            fonte.aquecer_capas()
                         except Exception:  # noqa: BLE001 - o catálogo segue com o último estoque bom
-                            log.exception("estoque: falha ao sincronizar com o AutoCerto")
+                            log.exception("estoque: falha ao sincronizar")
                 enviados = telegram.processar_fila()
                 if o["uma_vez"]:
                     self.stdout.write(f"Ciclo concluído. Enviados: {enviados}")

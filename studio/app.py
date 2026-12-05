@@ -2199,6 +2199,9 @@ def sincronizar_topcrm(veiculos=None, origem="neon"):
                 projetos.pop(pid, None)
                 cont["removidos"] += 1
             continue
+        if not pid and info["status"] == "preparacao":  # só ganha ficha quando chegar à loja
+            cont["preparacao"] += 1
+            continue
         if not pid:  # já cadastrado à mão aqui? liga pelo modelo + ano + km (um único candidato)
             cands = []
             for qid, pj in projetos.items():

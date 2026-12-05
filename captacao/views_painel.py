@@ -170,12 +170,13 @@ def _dias_no_estoque(v, agora):
 
 
 class CarrosView(LoginRequiredMixin, TemplateView):
-    """Carros à venda (estoque do AutoCerto): vitrine com foto, preço, leads e atalhos; é a base do 'workspace' de cada carro."""
+    """Carros em loja: vitrine com foto, preço, leads e atalhos; é a base do 'workspace' de cada carro."""
     template_name = "captacao/carros.html"
 
     def get_context_data(self, **kw):
         from django.conf import settings
         from django.db.models import Max
+        from catalogo import fonte
         from . import fotos as fotos_mod, utils
         ctx = super().get_context_data(**kw)
         g = self.request.GET
@@ -188,7 +189,8 @@ class CarrosView(LoginRequiredMixin, TemplateView):
         capas = fotos_mod.capas([v.pk for v in todos])
         carros = []
         for v in todos:
-            if q and q not in f"{v.marca} {v.modelo} {v.versao} {v.ano} {v.placa} {v.cor}".lower():
+            texto = f"{v.marca} {v.modelo} {v.versao} {v.ano} {v.placa} {v.cor}".lower()
+            if q and q not in texto and q.replace("-", "") not in v.placa.lower():
                 continue
             if marca and v.marca_fmt != marca:
                 continue
@@ -208,7 +210,8 @@ class CarrosView(LoginRequiredMixin, TemplateView):
             n_parados=sum(1 for v in todos if (_dias_no_estoque(v, agora) or 0) > 45), preco_medio=utils.preco_brl(sum(precos) / len(precos)) if precos else "—",
             n_leads=sum(leads.get(v.pk, 0) for v in todos),
             ultima_sync=Veiculo.objects.aggregate(m=Max("sincronizado_em"))["m"], msg=g.get("msg", ""), erro=g.get("erro", ""),
-            fonte_ok=bool(settings.AUTOCERTO_URL), utm="utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}")
+            fonte_ok=fonte.configurada(), integrada=fonte.integrada(),
+            intervalo_min=max(1, fonte.intervalo_seg() // 60), utm="utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}")
         return ctx
 
 
@@ -226,8 +229,17 @@ class CarroDetalheView(LoginRequiredMixin, TemplateView):
         from django.shortcuts import get_object_or_404
         from . import fotos as fotos_mod, utils
         ctx = super().get_context_data(**kw)
+        from catalogo import fonte
         v = get_object_or_404(Veiculo, pk=pk)
         galeria, _ = fotos_mod.midia_do_veiculo(pk)
+        extra = v.extra or {}
+        nomes = {"site": "Site", "olx": "OLX", "mobiauto": "Mobiauto", "napista": "NaPista", "marketplace": "Marketplace",
+                 "shopping": "Shopping"}
+        ctx.update(integrada=fonte.integrada(), extra=extra,
+                   anuncios=[(nomes.get(k, k.title()), u) for k, u in (extra.get("anuncios") or {}).items()],
+                   fipe=utils.preco_brl(v.fipe) if v.fipe else "", itens=v.itens_serie or [],
+                   preco_site=utils.preco_brl(Decimal(extra["preco_site"])) if extra.get("preco_site") else "",
+                   entrada=date.fromisoformat(extra["data_entrada"]) if extra.get("data_entrada") else None)
         caminho = reverse("captacao:captura", args=[v.pk, utils.slug_veiculo(v)])
         ctx.update(
             v=v, galeria=galeria, url=settings.SITE_URL + caminho, caminho=caminho, preco=utils.preco_brl(v.valor_venda),
@@ -449,16 +461,16 @@ def _ha(delta):
 
 
 class SincronizarEstoqueView(LoginRequiredMixin, View):
-    """Atualiza o estoque agora, direto do XML do AutoCerto (o worker também faz isso sozinho a cada 15 min)."""
+    """Atualiza o estoque agora, direto da fonte (o worker também faz isso sozinho)."""
     def post(self, request):
-        from catalogo import autocerto
+        from catalogo import fonte
         from .views import eh_gestor
         if not eh_gestor(request.user):
             return HttpResponseForbidden()
         try:
-            r = autocerto.sincronizar()
-            autocerto.aquecer_capas()
-        except autocerto.ErroEstoque as e:
+            r = fonte.sincronizar()
+            fonte.aquecer_capas()
+        except fonte.ErroEstoque as e:
             return redirect(f"/carros/?erro={e}")
         if r["retirados"] or r["novos"]:  # o Studio se atualiza na hora (carro que saiu leva o conteúdo junto)
             from . import studio_cliente
