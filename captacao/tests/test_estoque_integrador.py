@@ -15,7 +15,7 @@ from PIL import Image
 from captacao import fotos, utils
 from captacao.models import Campanha, EventoFunil, Interacao, Lead, ModeloWhatsApp
 from captacao.views_studio import veiculo_para_studio
-from catalogo import conversao, fonte, integrador
+from catalogo import autocerto, conversao, fonte, integrador
 from catalogo.models import EstadoEstoque, FotoVeiculo, IdAntigo, Veiculo
 
 from .helpers import Base, novo_veiculo
@@ -120,6 +120,12 @@ class IntegradorTests(Base):
             with self.assertRaises(integrador.ErroEstoque):
                 integrador.sincronizar(Leitor(lista))
         self.assertEqual(Veiculo.objects.filter(status="disponivel").count(), 12)
+
+    def test_depois_da_virada_o_autocerto_nao_grava_mais(self):
+        integrador.sincronizar(Leitor([carro(7)]))
+        with override_settings(ESTOQUE_FONTE="autocerto"), self.assertRaisesMessage(integrador.ErroEstoque, "banco da loja"):
+            autocerto.sincronizar(b"<estoque><veiculo><idveiculo>1</idveiculo></veiculo></estoque>")
+        self.assertEqual((Veiculo.objects.count(), Veiculo.objects.get(pk=7).status), (1, "disponivel"))
 
     def test_nao_copia_antes_de_converter_os_ids(self):
         novo_veiculo()

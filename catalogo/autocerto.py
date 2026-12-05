@@ -122,6 +122,10 @@ def _token_foto(url):
 @transaction.atomic
 def sincronizar(conteudo=None, ids_antigos=None, agora=None, limpar=True):
     """Aplica o XML ao banco. Devolve {'novos', 'atualizados', 'retirados', 'total'}."""
+    # depois da virada para o banco da loja os ids são outros: o XML retiraria todo o estoque e criaria cópias.
+    # Protege também o computador local, que usa o mesmo banco com um .env antigo.
+    if Veiculo.objects.filter(origem="integrador").exists():
+        raise ErroEstoque("O estoque agora vem do banco da loja: o AutoCerto não grava mais nada aqui.")
     agora = agora or timezone.now()
     carros = interpretar(conteudo if conteudo is not None else baixar_xml())
     if not carros:
