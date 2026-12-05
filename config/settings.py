@@ -44,6 +44,9 @@ if env("RENDER_EXTERNAL_HOSTNAME"):
     ALLOWED_HOSTS.append(env("RENDER_EXTERNAL_HOSTNAME"))
 if DEBUG:
     ALLOWED_HOSTS += ["127.0.0.1", "localhost", "testserver"]
+# Studio na mesma máquina: ele lê o estoque por http://127.0.0.1 (CRM_URL), então esse nome precisa ser aceito também em produção.
+if env("CRM_URL").startswith("http://127.0.0.1") and "127.0.0.1" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("127.0.0.1")
 CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h not in ("127.0.0.1", "localhost", "testserver")]
 
 INSTALLED_APPS = [
