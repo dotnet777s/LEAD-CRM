@@ -314,7 +314,7 @@ class CarroVideosAcaoView(LoginRequiredMixin, View):
         try:
             pid = st.chamar("GET", f"/api/por-crm/{pk}", timeout=60)["pid"]
             if acao == "enviar":
-                arquivos = [("arquivos", (f.name, f.file, f.content_type or "video/mp4")) for f in request.FILES.getlist("arquivos")]
+                arquivos = [("arquivos", (f.name, f.read(), f.content_type or "video/mp4")) for f in request.FILES.getlist("arquivos")]
                 if not arquivos:
                     erro = "Escolha ao menos um vídeo."
                 else:
@@ -593,7 +593,7 @@ class EdicaoApiView(LoginRequiredMixin, View):
                 if not f:
                     return JsonResponse({"erro": "Escolha um arquivo de áudio."}, status=400)
                 tipo = "musica" if acao == "enviar-musica" else "efeito"
-                d = st.chamar("POST", f"/api/biblioteca/{tipo}", files={"arquivo": (f.name, f.file, f.content_type or "audio/mpeg")}, timeout=300)
+                d = st.chamar("POST", f"/api/biblioteca/{tipo}", files={"arquivo": (f.name, f.read(), f.content_type or "audio/mpeg")}, timeout=300)
         except st.StudioIndisponivel as e:
             return JsonResponse({"erro": str(e)}, status=502)
         except ValueError:
@@ -716,7 +716,7 @@ class PecaPaginaAcaoView(LoginRequiredMixin, View):
                 st.chamar("POST", f"/api/sugestoes/{sid}/{acao}", json={})
             elif acao == "takes":
                 s = st.chamar("GET", f"/api/sugestoes/{sid}")
-                arquivos = [("arquivos", (f.name, f.file, f.content_type or "video/mp4")) for f in request.FILES.getlist("arquivos")]
+                arquivos = [("arquivos", (f.name, f.read(), f.content_type or "video/mp4")) for f in request.FILES.getlist("arquivos")]
                 if not arquivos:
                     aviso = "Escolha ao menos um vídeo."
                 else:

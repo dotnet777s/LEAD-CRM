@@ -31,10 +31,11 @@
 
   {% if pid %}
   <div data-painel="videos">
-    <form class="cp-envio" id="cp-envio" hx-post="{% url 'captacao:carro_videos_acao' v.pk 'enviar' %}" hx-target="#vcarro" hx-swap="outerHTML" hx-encoding="multipart/form-data">{% csrf_token %}
+    <form class="cp-envio" id="cp-envio" method="post" enctype="multipart/form-data" action="{% url 'captacao:carro_videos_acao' v.pk 'enviar' %}" data-atualizar="{% url 'captacao:carro_videos' v.pk %}">{% csrf_token %}
       <label id="cp-solta"><input type="file" name="arquivos" accept="video/*" multiple class="sr">
         <i>⬆</i><b>Enviar takes</b><span>Toque para escolher os vídeos ou arraste para cá. Pode mandar vários de uma vez.</span></label>
       <div class="cp-prog" id="cp-prog" hidden><div class="prog"><i style="width:0"></i></div><small>Enviando… não feche esta página.</small></div>
+      <p class="err" id="cp-falhas" role="alert" hidden></p>
     </form>
   </div>
   {% endif %}
@@ -96,13 +97,47 @@
   var form = document.getElementById('cp-envio');
   if (form) {
     var campo = form.querySelector('input[type=file]'), zona = document.getElementById('cp-solta'), prog = document.getElementById('cp-prog'), barra = prog.querySelector('.prog i');
-    campo.addEventListener('change', function () { if (campo.files.length) form.requestSubmit(); });
+    var falhas = document.getElementById('cp-falhas'), aviso = prog.querySelector('small'), enviando = false;
+    var LIMITE = 100 * 1024 * 1024;  // o Cloudflare recusa pedidos maiores que isso
+    // um vídeo por pedido: vários juntos passariam do limite e uma falha perderia todos
+    function mandar(arquivo, andou) {
+      return new Promise(function (pronto) {
+        if (arquivo.size >= LIMITE) { pronto('passa de 100 MB. Grave mais curto ou em 1080p'); return; }
+        var dados = new FormData(), x = new XMLHttpRequest();
+        dados.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
+        dados.append('arquivos', arquivo, arquivo.name);
+        x.upload.onprogress = function (e) { if (e.lengthComputable) andou(e.loaded / e.total); };
+        x.onload = function () {
+          var erro = new DOMParser().parseFromString(x.responseText, 'text/html').querySelector('.box.err');
+          pronto(x.status !== 200 ? 'erro ' + x.status : erro ? erro.textContent.replace('⚠', '').trim() : '');
+        };
+        x.onerror = function () { pronto('a conexão caiu'); };
+        x.open('POST', form.getAttribute('action'));
+        x.send(dados);
+      });
+    }
+    function enviar(arquivos) {
+      if (enviando || !arquivos.length) return;
+      enviando = true; prog.hidden = false; falhas.hidden = true; barra.style.width = '0'; zona.classList.add('enviando');
+      var erros = [], fila = Promise.resolve();
+      arquivos.forEach(function (a, n) {
+        fila = fila.then(function () {
+          aviso.textContent = 'Enviando ' + (n + 1) + ' de ' + arquivos.length + '… não feche esta página.';
+          return mandar(a, function (parte) { barra.style.width = Math.round(100 * (n + parte) / arquivos.length) + '%'; })
+            .then(function (erro) { if (erro) erros.push(a.name + ': ' + erro); });
+        });
+      });
+      fila.then(function () {
+        enviando = false; prog.hidden = true; zona.classList.remove('enviando'); form.reset();
+        if (erros.length) { falhas.textContent = '⚠ Não enviados: ' + erros.join(' · '); falhas.hidden = false; }
+        htmx.ajax('GET', form.dataset.atualizar, { target: '#vcarro', swap: 'outerHTML' });
+      });
+    }
+    form.addEventListener('submit', function (e) { e.preventDefault(); });
+    campo.addEventListener('change', function () { enviar([].slice.call(campo.files)); });
     ['dragenter', 'dragover'].forEach(function (n) { zona.addEventListener(n, function (e) { e.preventDefault(); zona.classList.add('sobre'); }); });
     ['dragleave', 'drop'].forEach(function (n) { zona.addEventListener(n, function (e) { e.preventDefault(); zona.classList.remove('sobre'); }); });
-    zona.addEventListener('drop', function (e) { if (e.dataTransfer.files.length) { campo.files = e.dataTransfer.files; form.requestSubmit(); } });
-    form.addEventListener('htmx:beforeRequest', function () { prog.hidden = false; barra.style.width = '0'; zona.classList.add('enviando'); });
-    form.addEventListener('htmx:xhr:progress', function (e) { if (e.detail.lengthComputable) barra.style.width = Math.round(100 * e.detail.loaded / e.detail.total) + '%'; });
-    form.addEventListener('htmx:afterRequest', function () { prog.hidden = true; zona.classList.remove('enviando'); form.reset(); });
+    zona.addEventListener('drop', function (e) { enviar([].slice.call(e.dataTransfer.files)); });
   }
 
   var copiar = document.getElementById('cp-copiar');

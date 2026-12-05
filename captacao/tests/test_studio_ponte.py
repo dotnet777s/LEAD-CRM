@@ -1,8 +1,10 @@
 import hashlib
 import hmac
 import time
+from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -367,3 +369,25 @@ class EditorFacilTests(TestCase):
     def test_limpar_esteira(self):
         self.client.post("/estudio/esteira/limpar/")
         self.assertIn(("POST", "/api/esteira/limpar", {}), self.chamadas)
+
+
+class EnvioDeTakeGrandeTests(TestCase):
+    """Take de celular vai para arquivo temporário no Django: o pedido ao Studio precisa montar mesmo assim (dava erro 500)."""
+
+    @override_settings(STUDIO_TOKEN="t", FILE_UPLOAD_MAX_MEMORY_SIZE=0)
+    def test_arquivo_temporario_chega_inteiro_ao_studio(self):
+        import requests
+        self.client.force_login(get_user_model().objects.create_user("take", password="x", is_staff=True))
+        corpos = []
+
+        def falso(metodo, url, files=None, **kw):
+            if files:
+                corpos.append(requests.Request(metodo, url, files=files).prepare().body)   # a montagem real do requests
+            return mock.Mock(status_code=200, json=lambda: {"pid": "p1"})
+
+        video = SimpleUploadedFile("take.mov", b"VIDEO" * 1000, content_type="video/quicktime")
+        veiculo = Veiculo.objects.create(rid="99", marca="FIAT", modelo="ARGO", ano_modelo=2022, sincronizado_em=timezone.now())
+        with mock.patch("captacao.studio_cliente.requests.request", side_effect=falso),                 mock.patch("captacao.views_video._contexto_carro", return_value={"v": veiculo}):
+            r = self.client.post(f"/carros/{veiculo.pk}/videos/enviar/", {"arquivos": video})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"VIDEO" * 1000, corpos[0])
