@@ -318,9 +318,9 @@ class PortalMensagem(models.Model):
 class FollowUpConfig(models.Model):
     """Regras do follow-up (uma linha só). Editável na tela Follow-up > Configurar."""
     ativo = models.BooleanField(default=True)
-    hora_inicio = models.PositiveSmallIntegerField("Enviar a partir das (h)", default=8)
-    hora_fim = models.PositiveSmallIntegerField("Enviar até as (h)", default=20)
-    enviar_domingo = models.BooleanField(default=False)
+    hora_inicio = models.PositiveSmallIntegerField("Enviar a partir das (h)", default=0)
+    hora_fim = models.PositiveSmallIntegerField("Enviar até as (h)", default=24)
+    enviar_domingo = models.BooleanField(default=True)
     primeiro_nome = models.BooleanField("Chamar só pelo primeiro nome", default=True)
     envio_automatico = models.BooleanField("Enviar sozinho pela API do WhatsApp (quando conectada)", default=False)
     etapas_gatilho = models.JSONField(default=list, blank=True)   # etapas em que o lead sem resposta entra no follow-up

@@ -31,7 +31,20 @@ class MotorTests(TestCase):
         self.assertEqual(fu.passo_atual, 1)
         self.assertEqual(fu.proximo_em, SEGUNDA_10H + timedelta(hours=1))
 
+    def janela_comercial(self):
+        """A loja usa qualquer horário; a janela continua disponível em Follow-up > Configurar."""
+        cfg = followup.FollowUpConfig.obter()
+        cfg.hora_inicio, cfg.hora_fim, cfg.enviar_domingo = 8, 20, False
+        cfg.save()
+
+    def test_padrao_e_qualquer_horario_e_dia(self):
+        l = novo_lead()
+        sab_noite = datetime(2026, 11, 29, 2, 30, tzinfo=tz.utc)   # sábado 23:30 em Recife
+        fu = followup.iniciar(l, sab_noite)
+        self.assertEqual(fu.proximo_em, sab_noite + timedelta(hours=1))   # domingo 00:30, sem empurrar
+
     def test_fora_do_horario_vai_para_a_manha_seguinte(self):
+        self.janela_comercial()
         l = novo_lead()
         noite = datetime(2026, 11, 23, 23, 30, tzinfo=tz.utc)      # 20:30 em Recife
         fu = followup.iniciar(l, noite)
@@ -39,6 +52,7 @@ class MotorTests(TestCase):
         self.assertEqual((loc.day, loc.hour), (24, 8))
 
     def test_domingo_pula_para_segunda(self):
+        self.janela_comercial()
         l = novo_lead()
         sab = datetime(2026, 11, 28, 22, 0, tzinfo=tz.utc)         # sábado 19h em Recife
         fu = followup.iniciar(l, sab)
