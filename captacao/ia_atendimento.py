@@ -75,7 +75,12 @@ FERRAMENTAS = [
          "entrada": {"type": "string", "enum": ["sem", "ate_10", "10_30", "acima_30"]},
          "troca": {"type": "string", "enum": ["sim", "nao"]},
          "troca_carro": {"type": "string", "description": "modelo e ano do carro ou moto da troca"},
-         "prazo": {"type": "string", "enum": ["semana", "30_dias", "pesquisando"]}}}},
+         "prazo": {"type": "string", "enum": ["semana", "30_dias", "pesquisando"]},
+         "financiou_antes": {"type": "string", "enum": ["sim", "nao"], "description": "já financiou um veículo antes"},
+         "restricao": {"type": "string", "enum": ["sim", "nao"], "description": "tem restrição no nome (Serasa/SPC)"},
+         "vem_a_loja": {"type": "string", "enum": ["sim", "nao"], "description": "vem à loja se a condição do financiamento for boa"}}}},
+    {"name": "solicitar_simulacao", "description": "Pede a simulação de financiamento ao consultor da loja. Só depois de colher os dados da simulação; você nunca informa parcela.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "chamar_atendente", "description": "Passa a conversa para uma pessoa da loja, com o resumo.",
      "parameters": {"type": "object", "properties": {
          "motivo": {"type": "string"}, "resumo": {"type": "string", "description": "o que já se sabe do cliente, em 2 ou 3 linhas"}},
@@ -199,6 +204,8 @@ def executar(nome, args, lead, agora=None):
                 return {"erro": "Este carro ainda não tem fotos para enviar. Ofereça o catálogo completo (ferramenta enviar_catalogo) e convide para ver o carro pessoalmente."}
             return {"ok": True, "id": v.pk, "fotos": n,
                     "aviso": "As fotos seguem logo depois da sua mensagem. Escreva uma frase curta dizendo que está enviando e siga a conversa."}
+        if nome == "solicitar_simulacao":
+            return _solicitar_simulacao(lead, agora)
         if nome == "enviar_catalogo":
             from django.urls import reverse
             return {"link": f"{settings.SITE_URL}{reverse('captacao:catalogo')}",
@@ -232,10 +239,46 @@ def _recusa_de_passar(lead, args):
     """Não deixa a IA passar a conversa por um assunto que a última mensagem do cliente nem menciona."""
     motivo = utils.sem_acento(f"{args.get('motivo', '')} {args.get('resumo', '')}").lower()
     ultima = _ultima_do_cliente(lead)
+    if any(p in motivo for p in ("simul", "parcela")):
+        faltam = _faltam_para_simulacao(lead)
+        if faltam:
+            return ("Antes de passar a simulação ao consultor, colha: " + "; ".join(faltam) + ". Pergunte uma coisa por vez e guarde com salvar_qualificacao; "
+                    "depois use solicitar_simulacao.")
     if "avali" in motivo and not any(p in ultima for p in ("avali", "quanto", "valor", "pega", "paga", "troca", "fipe", "preco")):
         return ("A última mensagem do cliente não fala de avaliação. A avaliação é feita na loja, com o veículo: responda ao que ele disse "
                 "agora e siga para marcar a visita.")
     return ""
+
+
+FALTA_SIMULACAO = {"entrada": "se tem entrada (ou carro/moto na troca)", "financiou_antes": "se já financiou antes",
+                   "restricao": "se tem restrição no nome", "vem_a_loja": "se vem à loja caso a condição do financiamento seja boa"}
+
+
+def _faltam_para_simulacao(lead):
+    r = lead.respostas or {}
+    faltam = []
+    if not (r.get("entrada") or r.get("troca")):
+        faltam.append(FALTA_SIMULACAO["entrada"])
+    for k in ("financiou_antes", "restricao", "vem_a_loja"):
+        if not r.get(k):
+            faltam.append(FALTA_SIMULACAO[k])
+    return faltam
+
+
+def _solicitar_simulacao(lead, agora):
+    faltam = _faltam_para_simulacao(lead)
+    if faltam:
+        return {"erro": "Ainda faltam dados antes de pedir a simulação ao consultor: " + "; ".join(faltam) +
+                ". Pergunte uma coisa por vez, guarde com salvar_qualificacao e só então peça a simulação."}
+    r = lead.respostas or {}
+    sn = lambda v: "sim" if v == "sim" else "não"      # noqa: E731
+    partes = [f"Carro: {(lead.carro_texto or 'não definido').split(' · ')[0]}",
+              f"Entrada: {utils.rotulo(utils.ENTRADA, r.get('entrada')) or 'não informou'}",
+              f"Troca: {sn(r.get('troca'))}" + (f" ({r['troca_carro']})" if r.get("troca_carro") else ""),
+              f"Já financiou: {sn(r.get('financiou_antes'))}", f"Restrição no nome: {sn(r.get('restricao'))}",
+              f"Vem à loja se a condição for boa: {sn(r.get('vem_a_loja'))}"]
+    passar_para_atendente(lead, "simulação de financiamento", "; ".join(partes), agora)
+    return {"ok": True, "aviso": "Diga ao cliente que o consultor vai fazer a simulação e retorna por aqui com as condições. Não informe parcela."}
 
 
 def _agendar(lead, inicio_txt, carro_id, agora):
@@ -266,6 +309,9 @@ def _agendar(lead, inicio_txt, carro_id, agora):
 def _qualificar(lead, args):
     validos = {"pagamento": dict(utils.PAGAMENTO), "entrada": dict(utils.ENTRADA), "troca": dict(utils.TROCA), "prazo": dict(utils.PRAZO)}
     novos = {k: v for k, v in args.items() if k in validos and v in validos[k]}
+    for k in ("financiou_antes", "restricao", "vem_a_loja"):
+        if args.get(k) in ("sim", "nao"):
+            novos[k] = args[k]
     if args.get("troca_carro") and novos.get("troca", lead.respostas.get("troca")) == "sim":
         novos["troca_carro"] = str(args["troca_carro"])[:100]
     if not novos:
@@ -319,7 +365,7 @@ def _historico(lead, limite=30):
 def _sistema(lead, cfg, agora):
     local = timezone.localtime(agora)
     nome = ((lead.nome or "").split() or [""])[0].title() or "cliente"
-    q = {k: v for k, v in (lead.respostas or {}).items() if k in ("pagamento", "entrada", "troca", "troca_carro", "prazo")}
+    q = {k: v for k, v in (lead.respostas or {}).items() if k in ("pagamento", "entrada", "troca", "troca_carro", "prazo", "financiou_antes", "restricao", "vem_a_loja")}
     return (prompt_ativo().texto + f"\n\nContexto desta conversa:\n- Agora: {DIAS[local.weekday()]}, {local:%d/%m/%Y} às {local:%H:%M} (horário de Recife).\n"
             f"- Cliente: {nome}. Carro de interesse: {(lead.carro_texto or 'ainda não definido').split(' · ')[0]}.\n"
             f"- Já respondeu: {q or 'nada ainda'}.\n"
@@ -330,6 +376,12 @@ def _sistema(lead, cfg, agora):
             "- Se o cliente pedir fotos do carro, use enviar_fotos; se o carro não tiver fotos ou o cliente quiser ver mais opções, ofereça o catálogo completo com enviar_catalogo. Nunca diga que não pode enviar sem tentar.\n"
             "- Áudios do cliente chegam transcritos, entre parênteses; responda ao que ele disse normalmente. Se vier \"não foi possível transcrever\" ou [inaudível], "
             "peça com simpatia que ele escreva a mensagem.\n"
+            "- SIMULAÇÃO DE FINANCIAMENTO: se o cliente pedir simulação, parcela ou \"quanto fica\", NÃO chame o atendente de imediato e NUNCA informe parcela, taxa ou aprovação "
+            "(você é o pré-atendimento: quem passa parcela é o consultor). Primeiro filtre, uma pergunta por mensagem, só o que ainda não foi respondido: "
+            "(1) entrada e se tem carro ou moto na troca; (2) se já financiou antes; (3) se tem alguma restrição no nome, perguntando com cuidado e sem julgar. "
+            "Guarde cada resposta com salvar_qualificacao (entrada, troca, financiou_antes, restricao). Com esses dados, pergunte: \"Se o consultor conseguir uma boa condição de "
+            "financiamento, você consegue vir até a loja?\" e guarde em vem_a_loja. Depois diga que o consultor é quem passa a parcela e use solicitar_simulacao; "
+            "avise que ele retorna por aqui com a simulação.\n"
             "- Sempre escreva uma resposta ao cliente, mesmo depois de chamar o atendente (diga que um consultor continua a conversa).\n"
             + (f"- Esta conversa foi devolvida a você às {timezone.localtime(lead.ia_retomada_em):%H:%M}: o que o cliente pediu antes disso já foi "
                "encaminhado a uma pessoa da loja. Continue de onde a conversa parou e conduza para o agendamento da visita.\n" if lead.ia_retomada_em else "")

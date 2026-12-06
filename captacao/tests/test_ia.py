@@ -90,6 +90,28 @@ class FerramentasTests(TestCase):
             r = ia.executar("enviar_fotos", {"id": v.pk}, l)
         self.assertIn("erro", r)
 
+    def test_simulacao_exige_filtro_antes_de_chamar_o_consultor(self):
+        l, _ = lead_com_mensagem("Quero fazer uma simulação")
+        r = ia.executar("solicitar_simulacao", {}, l)
+        self.assertIn("faltam", r["erro"])
+        r = ia.executar("chamar_atendente", {"motivo": "pediu simulação", "resumo": "quer parcela"}, l)
+        self.assertIn("erro", r)
+        l.refresh_from_db()
+        self.assertIsNone(l.ia_passou_em)
+
+    def test_simulacao_com_dados_completos_passa_ao_consultor_com_resumo(self):
+        l, _ = lead_com_mensagem("Quero fazer uma simulação")
+        ia.executar("salvar_qualificacao", {"entrada": "ate_10", "troca": "nao", "financiou_antes": "sim", "restricao": "nao"}, l)
+        self.assertIn("faltam", ia.executar("solicitar_simulacao", {}, l)["erro"])      # ainda não perguntou se vem à loja
+        ia.executar("salvar_qualificacao", {"vem_a_loja": "sim"}, l)
+        r = ia.executar("solicitar_simulacao", {}, l)
+        self.assertTrue(r["ok"])
+        l.refresh_from_db()
+        self.assertIsNotNone(l.ia_passou_em)
+        nota = l.historico.filter(tipo="nota").latest("pk").texto
+        self.assertIn("simulação de financiamento", nota)
+        self.assertIn("Restrição no nome: não", nota)
+
     def test_enviar_catalogo_devolve_o_link(self):
         l, _ = lead_com_mensagem()
         r = ia.executar("enviar_catalogo", {}, l)
