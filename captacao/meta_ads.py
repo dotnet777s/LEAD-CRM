@@ -193,7 +193,13 @@ def _linhas(nivel, alvo):
     return qs
 
 
+def _exigir_comandos():
+    if not settings.META_ADS_COMANDOS:
+        raise ErroAnuncios("Os comandos estão desligados: faça a mudança no Gerenciador de Anúncios da Meta.")
+
+
 def mudar_status(nivel, alvo, ligar, usuario=None):
+    _exigir_comandos()
     qs = _linhas(nivel, alvo)
     _, campo_nome, campo_status = NIVEIS[nivel]
     if ligar and nivel != "anuncio":
@@ -208,6 +214,7 @@ def mudar_status(nivel, alvo, ligar, usuario=None):
 
 
 def mudar_verba(nivel, alvo, valor, usuario=None):
+    _exigir_comandos()
     if nivel == "anuncio":
         raise ErroAnuncios("A verba fica no conjunto ou na campanha.")
     qs = _linhas(nivel, alvo)
@@ -331,6 +338,44 @@ def alertas(linhas):
     if verbas_ativas() > teto_diario() * Decimal("1.01"):
         out.append(("erro", f"As verbas ligadas somam R$ {verbas_ativas()} por dia; o teto é R$ {teto_diario()}."))
     return out
+
+
+GASTO_PARA_DECIDIR = Decimal("30")      # abaixo disso o anúncio ainda não tem dado para uma decisão
+
+
+def _mediana(valores):
+    v = sorted(valores)
+    return v[len(v) // 2] if v else None
+
+
+def recomendacoes(linhas):
+    """Sugestões para fazer à mão no Gerenciador da Meta: [(tipo, anuncio, motivo)], tipos: pausar, escalar, criativo, aguardar.
+    Compara cada anúncio no ar com a mediana dos outros (custo por visita; sem visitas, por conversa ou lead)."""
+    ativos = [l for l in linhas if l["anuncio"].situacao == "ACTIVE"]
+    conversas = lambda l: l["gasto"] / (l["conversas"] or l["leads"]) if (l["conversas"] or l["leads"]) and l["gasto"] else None   # noqa: E731
+    med_visita = _mediana([l["custo_visita"] for l in ativos if l["custo_visita"] and l["gasto"] >= GASTO_PARA_DECIDIR])
+    med_conversa = _mediana([conversas(l) for l in ativos if conversas(l) and l["gasto"] >= GASTO_PARA_DECIDIR])
+    out = []
+    for l in ativos:
+        a, g = l["anuncio"], l["gasto"]
+        nome = f"“{a.nome}”"
+        if g < GASTO_PARA_DECIDIR:
+            out.append(("aguardar", a, f"{nome}: gastou só R$ {g:.2f}. Espere chegar a R$ {GASTO_PARA_DECIDIR} antes de decidir."))
+            continue
+        if not l["leads"] and not l["conversas"]:
+            out.append(("pausar", a, f"{nome}: R$ {g:.2f} gastos e nenhuma conversa ou lead. Pausar."))
+        elif med_visita and l["custo_visita"] and l["custo_visita"] > 2 * med_visita:
+            out.append(("pausar", a, f"{nome}: cada visita custa R$ {l['custo_visita']}, mais que o dobro da mediana (R$ {med_visita}). Pausar ou trocar o começo do vídeo."))
+        elif l["leads"] >= 3 and not l["visitas"] and g >= 2 * GASTO_PARA_DECIDIR:
+            out.append(("criativo", a, f"{nome}: {l['leads']} leads e nenhuma visita (R$ {g:.2f}). Atrai curioso: reforce preço e condição no anúncio."))
+        elif med_visita and l["custo_visita"] and l["custo_visita"] <= Decimal("0.7") * med_visita and l["visitas"] >= 2:
+            out.append(("escalar", a, f"{nome}: visita a R$ {l['custo_visita']} (mediana R$ {med_visita}). Subir a verba em até 20%, respeitando o teto."))
+        elif med_conversa and conversas(l) and conversas(l) > 2 * med_conversa:
+            out.append(("pausar", a, f"{nome}: conversa a R$ {conversas(l):.2f}, mais que o dobro da mediana (R$ {med_conversa:.2f})."))
+        elif l["ctr"] is not None and l["impressoes"] >= IMPRESSOES_MINIMAS and l["ctr"] < CTR_FRACO:
+            out.append(("criativo", a, f"{nome}: CTR de {l['ctr']}%. Troque o começo do vídeo."))
+    ordem = {"pausar": 0, "criativo": 1, "escalar": 2, "aguardar": 3}
+    return sorted(out, key=lambda x: ordem[x[0]])
 
 
 def ritmo_do_mes():

@@ -151,6 +151,8 @@ META_CAPI_ENABLED = env_bool("META_CAPI_ENABLED", False)
 META_AD_ACCOUNT_ID = env("META_AD_ACCOUNT_ID")
 META_ADS_TOKEN = env("META_ADS_TOKEN")
 META_ADS_API_VERSION = env("META_ADS_API_VERSION", "v26.0")
+# Padrão: o CRM só lê e sugere; as mudanças são feitas à mão no Gerenciador (sem risco de bloqueio). Ligar só se quiser os botões.
+META_ADS_COMANDOS = env_bool("META_ADS_COMANDOS", False)
 META_CAPI_ANUNCIO_WHATSAPP = env_bool("META_CAPI_ANUNCIO_WHATSAPP", False)   # informar etapas de quem veio de anúncio no WhatsApp
 
 # --- Medição do formulário, teste A/B e consentimento (LGPD) ---

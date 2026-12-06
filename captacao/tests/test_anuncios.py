@@ -10,7 +10,7 @@ from captacao import meta_ads
 from captacao.models import AcaoAnuncio, AnuncioMeta, ConfigAnuncios, GastoDiario, Investimento, Lead
 
 ROTA = "captacao.meta_ads.requests.request"
-CONTA = dict(META_ADS_TOKEN="segredo-de-teste", META_AD_ACCOUNT_ID="123")
+CONTA = dict(META_ADS_TOKEN="segredo-de-teste", META_AD_ACCOUNT_ID="123", META_ADS_COMANDOS=True)
 
 
 class Resposta:
@@ -127,3 +127,38 @@ class AnunciosTests(TestCase):
         self.client.force_login(get_user_model().objects.create_superuser("chefe", password="x12345678"))
         self.assertContains(self.client.get("/anuncios/"), "Falta conectar a conta de anúncios")
         self.assertFalse(meta_ads.sincronizar_se_vencido())
+
+
+class RecomendacoesTests(TestCase):
+    def linha(self, nome, gasto, leads=0, visitas=0, conversas=0, ctr=2.0, imp=5000):
+        a = AnuncioMeta(ad_id=nome, nome=nome, situacao="ACTIVE")
+        l = meta_ads._zerado()
+        l.update(anuncio=a, gasto=Decimal(gasto), leads=leads, visitas=visitas, conversas=conversas, impressoes=imp,
+                 cliques=int(imp * ctr / 100), veiculos=set())
+        return meta_ads._custos(l)
+
+    def tipos(self, linhas):
+        return {a.nome: t for t, a, _ in meta_ads.recomendacoes(linhas)}
+
+    def test_regras(self):
+        r = self.tipos([self.linha("novo", "10", conversas=1), self.linha("morto", "50"),
+                        self.linha("caro", "200", leads=10, visitas=1, conversas=10), self.linha("bom", "100", leads=10, visitas=5, conversas=10),
+                        self.linha("ok1", "100", leads=5, visitas=2, conversas=5), self.linha("ok2", "100", leads=5, visitas=2, conversas=5),
+                        self.linha("curioso", "80", leads=5, visitas=0, conversas=5)])
+        self.assertEqual(r["novo"], "aguardar")
+        self.assertEqual(r["morto"], "pausar")
+        self.assertEqual(r["caro"], "pausar")
+        self.assertEqual(r["bom"], "escalar")
+        self.assertEqual(r["curioso"], "criativo")
+        self.assertNotIn("ok1", r)
+
+    def test_pausado_nao_recebe_sugestao(self):
+        l = self.linha("x", "100")
+        l["anuncio"].situacao = "PAUSED"
+        self.assertEqual(meta_ads.recomendacoes([l]), [])
+
+    @override_settings(**{**CONTA, "META_ADS_COMANDOS": False})
+    def test_por_padrao_o_crm_nao_comanda_a_meta(self):
+        with mock.patch(ROTA) as req, self.assertRaises(meta_ads.ErroAnuncios):
+            meta_ads.mudar_status("anuncio", "1", False)
+        req.assert_not_called()

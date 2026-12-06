@@ -19,6 +19,10 @@
     <small style="color:var(--mu)">sem impostos. Nenhum comando passa deste teto.</small></div>
 </div>
 
+<div class="box" style="margin-top:12px"><h2>Sugestões para esta semana</h2>
+  <small style="color:var(--mu)">O CRM só sugere. Faça a mudança no Gerenciador de Anúncios da Meta.</small>
+  {% for tipo, a, motivo in recomendacoes %}<p style="margin:8px 0 0"><b style="color:var({% if tipo == 'pausar' %}--danger{% elif tipo == 'escalar' %}--ok{% else %}--warn{% endif %})">{% if tipo == 'pausar' %}Pausar{% elif tipo == 'escalar' %}Escalar{% elif tipo == 'criativo' %}Trocar criativo{% else %}Aguardar{% endif %}</b> · {{ motivo }}</p>{% empty %}<p style="margin:8px 0 0;color:var(--mu)">Sem sugestões: ainda não há anúncio no ar com dados suficientes.</p>{% endfor %}</div>
+
 <div class="grid" style="margin-top:12px">
   <div class="box"><h2>O que olhar</h2>
     {% for tipo, texto in alertas %}<p style="margin:0 0 8px;color:var({% if tipo == 'erro' %}--danger{% else %}--warn{% endif %})">{{ texto }}</p>{% empty %}<small style="color:var(--mu)">Nada fora do normal.</small>{% endfor %}</div>
@@ -45,7 +49,7 @@
     <td><b>{{ a.nome }}</b><div style="color:var(--mu);font-size:12px">{{ a.campanha }} · {{ a.conjunto }} · {% if a.situacao == 'ACTIVE' %}no ar{% elif a.situacao == 'REMOVIDO' %}apagado{% else %}parado{% endif %}</div></td>
     <td class="n">R$ {{ l.gasto|floatformat:2 }}</td><td class="n">{% if l.ctr is not None %}{{ l.ctr }}%{% else %}—{% endif %}</td>
     <td class="n">{{ l.leads }}</td><td class="n">{{ l.custo_lead|default_if_none:"—" }}</td><td class="n">{{ l.qualificados }}</td><td class="n">{{ l.visitas }}</td><td class="n">{{ l.vendas }}</td><td class="n">{{ l.custo_venda|default_if_none:"—" }}</td>
-    <td>{% if a.situacao != 'REMOVIDO' %}
+    <td>{% if comandos and a.situacao != 'REMOVIDO' %}
       <form method="post" action="{% url 'captacao:anuncios_acao' %}" onsubmit="return confirm('{% if a.ligado %}Pausar{% else %}Ligar{% endif %} este anúncio na Meta?')">{% csrf_token %}
         <input type="hidden" name="nivel" value="anuncio"><input type="hidden" name="alvo" value="{{ a.ad_id }}"><input type="hidden" name="acao" value="{% if a.ligado %}pausar{% else %}ligar{% endif %}">
         <button class="btn sm {% if a.ligado %}red{% else %}sec{% endif %}">{% if a.ligado %}Pausar{% else %}Ligar{% endif %}</button></form>
