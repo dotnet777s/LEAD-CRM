@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 from django.utils import timezone
 
-from captacao import campanhas, envios, followup, ia_atendimento, whatsapp
+from captacao import campanhas, envios, followup, ia_atendimento, transcricao, whatsapp
 from captacao.models import WhatsAppConexao
 
 log = logging.getLogger(__name__)
@@ -22,6 +22,10 @@ def ciclo(agora_s, ultimos):
         ultimos["filas"] = agora_s
         followup.sincronizar()                  # leads que entraram numa etapa com follow-up
         campanhas.rodar_automaticas()           # régua, aniversário e "avise quando chegar"
+    try:
+        transcricao.rodar()                     # áudios do cliente viram texto antes de a IA responder
+    except Exception:  # noqa: BLE001
+        log.exception("transcrição de áudio falhou")
     try:
         ia_atendimento.rodar()                  # sugestão ou resposta da IA (desligada por padrão)
         if agora_s - ultimos.get("ia_analise", 0) >= 3600:

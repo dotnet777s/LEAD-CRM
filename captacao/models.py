@@ -442,6 +442,8 @@ class WhatsAppMensagem(models.Model):
     origem = models.CharField(max_length=12, blank=True)         # "" = CRM | celular | followup | agenda | aviso | campanha | programada
     automatica = models.BooleanField(default=False, db_index=True)   # saiu sozinha: conta no ritmo e no limite diário
     resposta_a = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="respostas")
+    transcricao = models.TextField(blank=True)                   # áudio do cliente em texto (automática, pelo Gemini)
+    transcricao_tentativas = models.PositiveSmallIntegerField(default=0)
     reacao_cliente = models.CharField(max_length=16, blank=True)
     reacao_loja = models.CharField(max_length=16, blank=True)
     apagada = models.BooleanField(default=False)

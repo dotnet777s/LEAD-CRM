@@ -566,3 +566,5 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .painel-ferr .btn{min-height:42px}
 @media(max-width:640px){#prog-box form,.painel-ferr form{grid-template-columns:1fr}.painel-ferr .btn{width:100%}}
 @media(prefers-reduced-motion:reduce){.linha-comp summary{transition:none}}
+.transc{margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);font-size:13.5px;line-height:1.4;max-width:300px}
+.transc small{display:block;color:var(--mu);font-size:11.5px;margin-bottom:2px}

@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from catalogo.models import Veiculo
 
-from . import mensagens_carro, services, telegram, utils
+from . import mensagens_carro, services, telegram, transcricao, utils
 from .models import Agendamento, Atividade, ConfigIA, Lead, PromptIA, SugestaoIA, WhatsAppMensagem
 
 log = logging.getLogger(__name__)
@@ -225,7 +225,7 @@ def executar(nome, args, lead, agora=None):
 
 def _ultima_do_cliente(lead):
     m = lead.mensagens_wa.filter(direcao="in", apagada=False).exclude(texto="").order_by("-criado_em", "-id").first()
-    return utils.sem_acento(m.texto).lower() if m else ""
+    return utils.sem_acento(m.transcricao or m.texto).lower() if m else ""
 
 
 def _recusa_de_passar(lead, args):
@@ -299,7 +299,11 @@ def _historico(lead, limite=30):
     msgs = list(lead.mensagens_wa.exclude(apagada=True).order_by("-criado_em", "-id")[:limite])[::-1]
     out = []
     for m in msgs:
-        texto = mascarar(m.texto or "").strip()
+        if m.tipo == "audio" and m.direcao == "in":
+            texto = (f"(áudio do cliente, transcrito) {mascarar(m.transcricao)}" if m.transcricao
+                     else "(o cliente mandou um áudio que não foi possível transcrever)")
+        else:
+            texto = mascarar(m.texto or "").strip()
         if not texto:
             continue
         papel = "user" if m.direcao == "in" else "model"
@@ -324,6 +328,8 @@ def _sistema(lead, cfg, agora):
             "- Avaliação do carro ou moto da troca: você nunca informa valor. Diga que a avaliação é feita pessoalmente na loja, com o veículo, "
             "e siga para marcar a visita. Só chame o atendente se o cliente insistir em saber o valor antes de ir, ou pedir uma pessoa.\n"
             "- Se o cliente pedir fotos do carro, use enviar_fotos; se o carro não tiver fotos ou o cliente quiser ver mais opções, ofereça o catálogo completo com enviar_catalogo. Nunca diga que não pode enviar sem tentar.\n"
+            "- Áudios do cliente chegam transcritos, entre parênteses; responda ao que ele disse normalmente. Se vier \"não foi possível transcrever\" ou [inaudível], "
+            "peça com simpatia que ele escreva a mensagem.\n"
             "- Sempre escreva uma resposta ao cliente, mesmo depois de chamar o atendente (diga que um consultor continua a conversa).\n"
             + (f"- Esta conversa foi devolvida a você às {timezone.localtime(lead.ia_retomada_em):%H:%M}: o que o cliente pediu antes disso já foi "
                "encaminhado a uma pessoa da loja. Continue de onde a conversa parou e conduza para o agendamento da visita.\n" if lead.ia_retomada_em else "")
@@ -390,6 +396,8 @@ def proximo_candidato(agora, so_marcados=False):
             continue
         if m.lead.mensagens_wa.filter(direcao="out", criado_em__gt=m.criado_em).exists():
             continue
+        if transcricao.aguardando(m):
+            continue                                # espera o áudio virar texto
         if SugestaoIA.objects.filter(gatilho=m).exists() or not _elegivel(m.lead, agora):
             continue
         return m
