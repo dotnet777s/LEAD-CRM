@@ -63,3 +63,33 @@ class TranscricaoTests(TestCase):
         falso = Falso(fala("Não consegui ouvir o áudio, pode escrever?"))
         ia.gerar(self.lead, falso, timezone.now())
         self.assertIn("não foi possível transcrever", falso.vistos[0][1][0]["text"])
+
+
+@override_settings(GEMINI_API_KEY="k")
+class BotaoTranscreverTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.u = get_user_model().objects.create_user("g", password="x", is_staff=True, is_superuser=True)
+        self.client.force_login(self.u)
+        self.lead = Lead.objects.create(nome="Maria", telefone="5581999998888", origem=Lead.Origem.WHATSAPP)
+
+    def test_botao_aparece_em_todo_audio_sem_texto(self):
+        a = audio(self.lead, wamid="A1")
+        b = audio(self.lead, wamid="A2", direcao="out")
+        from django.template.loader import render_to_string
+        for m in (a, b):
+            self.assertIn("Transcrever", render_to_string("captacao/_transcricao.html", {"m": m}))
+
+    def test_clicar_transcreve_audio_da_loja_e_mostra_o_texto(self):
+        m = audio(self.lead, direcao="out", wamid="A3")
+        with mock.patch("captacao.whatsapp.baixar_midia", return_value=(b"x" * 50, "audio/ogg")),                 mock.patch("captacao.transcricao._gemini", return_value="Bom dia, o carro está disponível"):
+            r = self.client.post(f"/whatsapp/midia/{m.pk}/transcrever/")
+        self.assertContains(r, "Bom dia, o carro está disponível")
+        self.assertNotContains(r, "Transcrever</span>")
+
+    def test_falha_mostra_aviso_e_mantem_o_botao(self):
+        m = audio(self.lead, wamid="A4")
+        with mock.patch("captacao.whatsapp.baixar_midia", return_value=(b"x" * 50, "audio/ogg")),                 mock.patch("captacao.transcricao._gemini", side_effect=RuntimeError("503")):
+            r = self.client.post(f"/whatsapp/midia/{m.pk}/transcrever/")
+        self.assertContains(r, "Não consegui transcrever")
+        self.assertContains(r, "Transcrever")

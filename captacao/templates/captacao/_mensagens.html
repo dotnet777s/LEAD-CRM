@@ -7,7 +7,7 @@
   {% if m.resposta_a %}<div class="citada">{{ m.resposta_a.texto|truncatechars:90 }}</div>{% endif %}
   {% if m.midia_id and not m.apagada %}
     {% if m.tipo == 'image' or m.tipo == 'sticker' %}<a href="{% url 'captacao:wa_midia' m.pk %}" target="_blank" rel="noopener"><img src="{% url 'captacao:wa_midia' m.pk %}" alt="Imagem" loading="lazy" width="260"></a>
-    {% elif m.tipo == 'audio' %}<audio controls preload="none" src="{% url 'captacao:wa_midia' m.pk %}"></audio>{% if m.direcao == 'in' %}<div class="transc">{% if m.transcricao %}<small>Transcrição automática</small><span>{{ m.transcricao }}</span>{% elif m.transcricao_tentativas >= 3 %}<small>Não foi possível transcrever este áudio</small>{% else %}<small>Transcrevendo…</small>{% endif %}</div>{% endif %}
+    {% elif m.tipo == 'audio' %}<audio controls preload="none" src="{% url 'captacao:wa_midia' m.pk %}"></audio>{% include "captacao/_transcricao.html" %}
     {% elif m.tipo == 'video' %}<video controls preload="none" width="260" src="{% url 'captacao:wa_midia' m.pk %}"></video>
     {% else %}<a href="{% url 'captacao:wa_midia' m.pk %}" target="_blank" rel="noopener">📎 Abrir arquivo</a>{% endif %}
   {% endif %}

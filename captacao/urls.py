@@ -58,6 +58,7 @@ urlpatterns = [
     path("conversas/nova/", views_conversas.NovaConversaView.as_view(), name="conversa_nova"),
     path("conversas/<int:pk>/etapa/", views_conversas.EtapaView.as_view(), name="conversa_etapa"),
     path("whatsapp/midia/<int:pk>/", views_conversas.MidiaView.as_view(), name="wa_midia"),
+    path("whatsapp/midia/<int:pk>/transcrever/", views_conversas.TranscreverView.as_view(), name="wa_transcrever"),
     path("whatsapp/mensagem/<int:pk>/<slug:acao>/", views_conversas.MensagemAcaoView.as_view(), name="wa_mensagem_acao"),
     path("configuracoes/", views_central.ConfiguracoesView.as_view(), name="configuracoes"),
     path("whatsapp/", views_central.ConexaoView.as_view(), name="wa_conexao"),

@@ -568,3 +568,7 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 @media(prefers-reduced-motion:reduce){.linha-comp summary{transition:none}}
 .transc{margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);font-size:13.5px;line-height:1.4;max-width:300px}
 .transc small{display:block;color:var(--mu);font-size:11.5px;margin-bottom:2px}
+.transc-bt{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line2);background:var(--sf2);color:var(--tx);font-size:13px;cursor:pointer}
+.transc-bt:hover{background:var(--sf3)}.transc-bt:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.transc-esp{display:none}.htmx-request .transc-esp{display:inline}.htmx-request .transc-txt{display:none}
+.transc-erro{color:var(--rd);margin-top:4px}

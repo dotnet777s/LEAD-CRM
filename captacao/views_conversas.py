@@ -17,7 +17,7 @@ from django.views.generic import TemplateView
 
 from catalogo.models import Veiculo
 
-from . import audio, fotos, followup, funil, ia_atendimento, mensagens_carro, services, utils, whatsapp
+from . import audio, fotos, followup, funil, ia_atendimento, mensagens_carro, services, transcricao, utils, whatsapp
 from .models import ConfigIA, Etiqueta, FollowUp, Historico, Lead, MensagemProgramada, ModeloWhatsApp, RespostaRapida, SugestaoIA, WhatsAppMensagem
 from .views import Base, eh_gestor, leads_visiveis, trigger
 
@@ -460,6 +460,20 @@ class MidiaView(Base, View):
         r["Cache-Control"] = "private, max-age=3600"
         r["X-Content-Type-Options"] = "nosniff"
         return r
+
+
+class TranscreverView(Base, View):
+    """Botão "Transcrever" do áudio (qualquer áudio da conversa, do cliente ou da loja): devolve o bloco com o texto."""
+    def post(self, request, pk):
+        m = get_object_or_404(WhatsAppMensagem, pk=pk, tipo="audio", lead__in=leads_visiveis(request.user))
+        erro = ""
+        if not m.transcricao:
+            if not settings.GEMINI_API_KEY:
+                erro = "A transcrição não está configurada."
+            elif not transcricao.transcrever(m):
+                erro = "Não consegui transcrever agora. Tente de novo em instantes."
+            m.refresh_from_db()
+        return render(request, "captacao/_transcricao.html", {"m": m, "erro": erro})
 
 
 class BadgeView(Base, View):
