@@ -10,6 +10,7 @@
     <details class="pop"><summary class="add-tag">🏷 Adicionar tag</summary>
       <form class="pop-box" hx-post="{% url 'captacao:lead_etiqueta' lead.pk 'add' %}" hx-target="#c-conv" hx-swap="innerHTML"><select name="etiqueta">{% for e in etiquetas_todas %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select><button class="btn sm">Adicionar</button></form></details>
   </div>
+  <button type="button" class="mais-topo so-mobile" data-mais aria-label="Mais opções da conversa" title="Mais">⋯</button>
   <button type="button" class="btn-final {% if lead.arquivada %}reabrir{% endif %}" hx-post="{% url 'captacao:conversa_acao' lead.pk 'finalizar' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if lead.arquivada %}↺ Reabrir{% else %}▣ Finalizar{% endif %}</button>
 </div>
 

@@ -629,3 +629,9 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
   .barra-funil .seg{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 2px;font-size:11.5px;flex:none}
   .barra-funil .seg.agen,.barra-funil .seg.atual{flex:none}
 }
+.mais-topo{display:none}
+@media(max-width:900px){
+  .mais-topo{display:grid;flex:none;width:44px;height:44px;place-items:center;border:0;background:none;color:var(--tx);font-size:26px;line-height:1;border-radius:50%;cursor:pointer}
+  .mais-topo:active{background:var(--sf2)}
+  .barra-acoes .mais-acoes>summary{display:none}      /* o ⋯ do cabeçalho abre o mesmo menu */
+}
