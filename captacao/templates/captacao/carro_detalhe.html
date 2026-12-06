@@ -16,6 +16,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
         <a class="btn" href="{{ caminho }}" target="_blank" rel="noopener">Abrir página de captura</a>
         <a class="btn sec" href="{% url 'captacao:estudio_carro' v.pk %}">Studio deste carro</a>
+        <a class="btn" href="{% url 'captacao:arte_carro' v.pk %}">🎨 Gerar arte com fundo novo</a>
         <button class="btn sec" data-copiar="{{ url }}">Copiar link</button><button class="btn sec" data-copiar="{{ url }}?{{ utm }}">Link do anúncio (com parâmetros)</button></div>
     </div>
   </div>

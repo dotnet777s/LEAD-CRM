@@ -93,8 +93,15 @@ class TelasArtesTests(TestCase):
     def test_so_gestor(self):
         U = get_user_model()
         self.client.force_login(U.objects.create_user("vend", password="x12345678"))
-        for url in ("/anuncios/artes/", f"/anuncios/artes/{self.v.pk}/", f"/anuncios/artes/{self.v.pk}/oferta/feed.jpg"):
-            self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get("/anuncios/artes/").status_code, 403)          # a lista de prioridades é do gestor
+        self.assertEqual(self.client.get(f"/anuncios/artes/{self.v.pk}/").status_code, 200)   # gerar a arte de um carro é de todos
+        self.client.logout()
+        self.assertEqual(self.client.get(f"/anuncios/artes/{self.v.pk}/oferta/feed.jpg").status_code, 302)
+
+    def test_botao_gerar_arte_aparece_no_estoque(self):
+        self.client.force_login(get_user_model().objects.create_user("vend", password="x12345678"))
+        self.assertContains(self.client.get("/carros/"), f"/anuncios/artes/{self.v.pk}/")
+        self.assertContains(self.client.get(f"/carros/{self.v.pk}/"), "Gerar arte com fundo novo")
 
     def test_paginas_e_imagem_para_o_gestor(self):
         self.client.force_login(get_user_model().objects.create_superuser("chefe", password="x12345678"))

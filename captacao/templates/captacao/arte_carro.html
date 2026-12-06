@@ -2,11 +2,10 @@
 {% block title %}TopCar · Artes · {{ v.modelo_fmt }}{% endblock %}
 {% block titulo %}Artes e textos{% endblock %}
 {% block content %}
-{% include "captacao/_abas.html" with grupo="resultados" ativa="anuncios" %}
 <div class="pg">
   <div class="fu-topo"><div><h1 style="margin:0;font-size:20px">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.versao_fmt }} {{ v.ano }}</h1>
     <small style="color:var(--mu)">Artes geradas do carro real (o fundo muda, o carro não). A primeira abertura de cada arte leva alguns segundos.</small></div>
-    <a class="btn sec sm" href="{% url 'captacao:artes' %}">Voltar</a></div>
+    <a class="btn sec sm" href="{% url 'captacao:carro' v.pk %}">Voltar ao carro</a></div>
   {% if not modelo_ok %}<div class="box" style="margin:10px 0;color:var(--danger)">Falta o modelo de recorte no servidor.</div>{% endif %}
   {% if not foto %}<div class="box" style="margin:10px 0">Este carro não tem foto.</div>{% else %}
   <div class="box" style="margin-top:10px"><h2>Foto usada</h2>

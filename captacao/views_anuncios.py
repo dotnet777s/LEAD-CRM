@@ -78,8 +78,8 @@ class ArtesView(SoGestor, TemplateView):
         return ctx
 
 
-class ArteCarroView(SoGestor, TemplateView):
-    """Kit de um carro: as artes (2 estilos x 3 formatos), a escolha da foto e os textos prontos."""
+class ArteCarroView(LoginRequiredMixin, TemplateView):
+    """Aberta a todos os usuários (estoque). Kit de um carro: as artes (2 estilos x 3 formatos), a escolha da foto e os textos prontos."""
     template_name = "captacao/arte_carro.html"
 
     def get_context_data(self, pk, **kw):
@@ -90,7 +90,7 @@ class ArteCarroView(SoGestor, TemplateView):
         return ctx
 
 
-class ArteImagemView(SoGestor, View):
+class ArteImagemView(LoginRequiredMixin, View):
     def get(self, request, pk, estilo, formato):
         v = get_object_or_404(Veiculo, pk=pk)
         try:
