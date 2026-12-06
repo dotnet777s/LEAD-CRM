@@ -582,3 +582,50 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .painel-ferr form,#prog-box form{grid-template-columns:1fr}.painel-ferr .btn{justify-self:end;width:auto;min-width:120px}
 @media(min-width:700px){#prog-box form{grid-template-columns:200px 1fr}#prog-box form .btn{grid-column:1/-1}}
 @media(max-width:640px){.painel-ferr .btn{width:100%}}
+.so-mobile{display:none}
+
+/* ===== Celular: o chat ocupa a tela toda, no estilo de app de mensagens ===== */
+@media(max-width:900px){
+  /* lista de conversas: nada passa da largura da tela */
+  .chat,.c-lista,.c-conv{min-width:0;max-width:100vw;overflow-x:hidden}
+  .c-lista #c-estado select,.busca-c input{min-width:0;width:100%}
+  .c-lista .abas-c,.c-lista .busca-c,.c-lista #c-estado{max-width:100vw}
+  /* conversa aberta: esconde a barra de cima e a de baixo do app, e usa a altura inteira */
+  body:has(.chat.em-conversa) .topbar,body:has(.chat.em-conversa) .bottombar{display:none}
+  body:has(.chat.em-conversa) .pg{padding:0}
+  .chat.em-conversa{height:100dvh;position:fixed;inset:0;z-index:30;background:var(--bg)}
+  .chat.em-conversa .c-conv{height:100dvh;overflow:hidden}
+  /* cabeçalho em uma linha: voltar, avatar, nome e carro, menu */
+  .c-topo2{flex-wrap:nowrap;gap:10px;padding:8px 10px;min-height:56px}
+  .c-topo2 .voltar{flex:none;width:40px;height:40px;background:none;font-size:22px;color:var(--tx)}
+  .c-topo2 .av{flex:none;width:38px;height:38px}
+  .id-c{flex:1 1 0;min-width:0}.id-c h2{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .id-c small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+  .c-topo2 .btn-final{display:none}
+  .so-mobile{display:block}
+  .tags-c{order:5;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-top:2px}.tags-c::-webkit-scrollbar{display:none}
+  .c-topo2{flex-wrap:wrap}.tags-c:empty{display:none}
+  /* ações: uma linha que rola para o lado, sem quebrar */
+  .barra-acoes{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:6px 10px;gap:6px;scrollbar-width:none}.barra-acoes::-webkit-scrollbar{display:none}
+  .barra-acoes>button,.barra-acoes>a,.barra-acoes summary{min-height:36px;display:inline-flex;align-items:center;font-size:13px}
+  .barra-acoes .mais-acoes{position:static}
+  .barra-acoes .mais-acoes .pop-box{position:fixed;left:10px;right:10px;top:auto;bottom:10px;max-width:none;max-height:70dvh;z-index:60;border-radius:16px}
+  .lista-mais button,.lista-mais summary{min-height:46px;font-size:15px}
+  /* etapa do funil: uma linha fina, sem quebra */
+  .barra-funil{gap:6px;padding:6px 10px}
+  .barra-funil .seg{padding:0 4px;min-height:38px;font-size:12px;white-space:nowrap;display:grid;place-items:center}
+  .barra-funil .seg.atual{display:block}.barra-funil .seg.atual summary{min-height:38px;display:grid;place-items:center;padding:0 6px;font-size:12.5px}
+  /* mensagens e campo de escrever */
+  .c-msgs{padding:12px 10px;gap:6px}.bolha{max-width:88%;font-size:15px}
+  .c-comp{padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  .linha-comp{gap:6px}.linha-comp summary,.linha-comp .enviar,.linha-comp .mic{width:42px;height:42px}
+  .menu-anexo{min-width:min(280px,calc(100vw - 24px))}
+  .painel-ferr{margin-bottom:8px}
+  #c-form .campo-msg textarea{font-size:16px}   /* 16px evita o zoom automático do iPhone ao focar */
+}
+@media(max-width:900px){
+  .c-topo2 .voltar{border:0;box-shadow:none;outline-offset:0}
+  .barra-funil{display:grid;grid-template-columns:1fr 1.4fr 1.3fr 1fr;gap:6px}
+  .barra-funil .seg{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 2px;font-size:11.5px;flex:none}
+  .barra-funil .seg.agen,.barra-funil .seg.atual{flex:none}
+}

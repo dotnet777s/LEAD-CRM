@@ -20,6 +20,7 @@
   <button type="button" data-abrir="#prog-box">⏱ Programar</button>
   <details class="pop mais-acoes"><summary>⋯ Mais</summary>
     <div class="pop-box lista-mais">
+      <button type="button" class="so-mobile" hx-post="{% url 'captacao:conversa_acao' lead.pk 'finalizar' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if lead.arquivada %}↺ Reabrir conversa{% else %}▣ Finalizar conversa{% endif %}</button>
       <button type="button" data-abrir="#coment-box">📌 Fixar comentário</button>
       {% if fu %}<button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'pausar_followup' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if fu.status == 'pausado' %}▶ Retomar follow-up{% else %}⏸ Pausar follow-up{% endif %}</button>{% endif %}
       <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'fixar' %}" hx-target="#c-conv" hx-swap="innerHTML">📌 {% if lead.fixada %}Desafixar conversa{% else %}Fixar conversa{% endif %}</button>
