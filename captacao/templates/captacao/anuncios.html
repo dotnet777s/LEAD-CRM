@@ -23,6 +23,13 @@
   <small style="color:var(--mu)">O CRM só sugere. Faça a mudança no Gerenciador de Anúncios da Meta.</small>
   {% for tipo, a, motivo in recomendacoes %}<p style="margin:8px 0 0"><b style="color:var({% if tipo == 'pausar' %}--danger{% elif tipo == 'escalar' %}--ok{% else %}--warn{% endif %})">{% if tipo == 'pausar' %}Pausar{% elif tipo == 'escalar' %}Escalar{% elif tipo == 'criativo' %}Trocar criativo{% else %}Aguardar{% endif %}</b> · {{ motivo }}</p>{% empty %}<p style="margin:8px 0 0;color:var(--mu)">Sem sugestões: ainda não há anúncio no ar com dados suficientes.</p>{% endfor %}</div>
 
+<div class="box" style="margin-top:12px"><h2>Carros para anunciar esta semana</h2>
+  <small style="color:var(--mu)">Verba sugerida para a frente de captação: R$ {{ plano.verba_dia }} por dia (65% do teto de R$ {{ plano.teto_dia }}). Concentrar em poucos carros rende mais que espalhar. Monte no Gerenciador da Meta.</small>
+  {% for x in plano.anunciar %}<p style="margin:8px 0 0"><b>{{ x.carro.marca_fmt }} {{ x.carro.modelo_fmt }} {{ x.carro.versao_fmt }} {{ x.carro.ano }}</b> · {{ x.preco }} · <b>R$ {{ x.verba_dia }}/dia</b><br>
+    <small style="color:var(--mu)">{% for m in x.motivos %}{{ m }}{% if not forloop.last %} · {% endif %}{% empty %}carro com fotos e sem anúncio no ar{% endfor %}</small></p>
+  {% empty %}<p style="margin:8px 0 0;color:var(--mu)">Nenhum carro novo para anunciar: todos os carros com fotos já têm anúncio, ou faltam fotos.</p>{% endfor %}
+  {% if plano.no_ar %}<p style="margin:12px 0 0;color:var(--mu)">Já no ar: {% for x in plano.no_ar %}{{ x.carro.modelo_fmt }} {{ x.carro.ano }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}</div>
+
 <div class="grid" style="margin-top:12px">
   <div class="box"><h2>O que olhar</h2>
     {% for tipo, texto in alertas %}<p style="margin:0 0 8px;color:var({% if tipo == 'erro' %}--danger{% else %}--warn{% endif %})">{{ texto }}</p>{% empty %}<small style="color:var(--mu)">Nada fora do normal.</small>{% endfor %}</div>

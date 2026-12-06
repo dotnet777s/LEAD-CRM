@@ -6,7 +6,7 @@ from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
 
-from . import meta_ads
+from . import meta_ads, plano_anuncios
 from .models import AcaoAnuncio, ConfigAnuncios
 from .utils import parse_valor
 from .views import eh_gestor
@@ -28,7 +28,7 @@ class AnunciosView(SoGestor, TemplateView):
         periodo, de, ate = intervalo(g)
         linhas, total, sem_anuncio = meta_ads.resultados(de, ate)
         ctx.update(periodo=periodo, de=de, ate=ate, linhas=linhas, total=total, sem_anuncio=sem_anuncio,
-                   alertas=meta_ads.alertas(linhas), recomendacoes=meta_ads.recomendacoes(linhas), comandos=settings.META_ADS_COMANDOS, ritmo=meta_ads.ritmo_do_mes(), projecao=meta_ads.projecao(),
+                   alertas=meta_ads.alertas(linhas), recomendacoes=meta_ads.recomendacoes(linhas), plano=plano_anuncios.plano(), comandos=settings.META_ADS_COMANDOS, ritmo=meta_ads.ritmo_do_mes(), projecao=meta_ads.projecao(),
                    cfg=ConfigAnuncios.obter(), configurado=meta_ads.configurado(), acoes=AcaoAnuncio.objects.all()[:15],
                    periodos=[("hoje", "Hoje"), ("7d", "7 dias"), ("30d", "30 dias"), ("mes", "Este mês"), ("custom", "Datas")])
         return ctx

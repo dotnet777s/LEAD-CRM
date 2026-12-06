@@ -162,3 +162,38 @@ class RecomendacoesTests(TestCase):
         with mock.patch(ROTA) as req, self.assertRaises(meta_ads.ErroAnuncios):
             meta_ads.mudar_status("anuncio", "1", False)
         req.assert_not_called()
+
+
+class PlanoDeCarrosTests(TestCase):
+    def setUp(self):
+        from .helpers import novo_veiculo
+        self.novo = novo_veiculo
+        self.agora = timezone.now()
+
+    def test_prioriza_procura_e_deixa_de_fora_carro_com_poucas_fotos(self):
+        from captacao import plano_anuncios
+        procurado = self.novo(modelo="Argo", fotos=8, cadastrado_em=self.agora - timedelta(days=20))
+        parado = self.novo(modelo="Mobi", fotos=6, cadastrado_em=self.agora - timedelta(days=60))
+        self.novo(modelo="Uno", fotos=2)
+        for i in range(3):
+            Lead.objects.create(nome="A", telefone=f"558199990{i:03d}", veiculo=procurado)
+        r = plano_anuncios.plano(self.agora)
+        nomes = [x["carro"].modelo for x in r["anunciar"]]
+        self.assertEqual(nomes[0], "Argo")
+        self.assertIn("Mobi", nomes)
+        self.assertNotIn("Uno", nomes)
+        self.assertTrue(any("3 cliente" in m for m in r["anunciar"][0]["motivos"]))
+        self.assertLessEqual(sum(x["verba_dia"] for x in r["anunciar"]), r["verba_dia"])
+
+    def test_carro_com_anuncio_no_ar_vai_para_a_lista_de_ja_anunciados(self):
+        from captacao import plano_anuncios
+        v = self.novo(modelo="Spin", ano_modelo=2024, fotos=6)
+        AnuncioMeta.objects.create(ad_id="1", nome="AD - SPIN 24", situacao="ACTIVE")
+        r = plano_anuncios.plano(self.agora)
+        self.assertEqual([x["carro"].pk for x in r["no_ar"]], [v.pk])
+        self.assertEqual(r["anunciar"], [])
+
+    def test_tela_mostra_o_plano(self):
+        self.novo(modelo="Argo", fotos=6)
+        self.client.force_login(get_user_model().objects.create_superuser("chefe", password="x12345678"))
+        self.assertContains(self.client.get("/anuncios/"), "Carros para anunciar esta semana")

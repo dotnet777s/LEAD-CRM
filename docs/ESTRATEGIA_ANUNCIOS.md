@@ -42,7 +42,7 @@ Rascunho para revisão. Sem acesso à conta da Meta ainda, então nada aqui foi 
 
 ## 6. O que o CRM vai ganhar (em ordem)
 1. **Recomendações com motivo** (pausar, escalar, trocar criativo), usando custo por visita e por venda por anúncio, que o CRM já calcula. Feito: aparecem em Anúncios > "Sugestões para esta semana"; você aplica no Gerenciador.
-2. **Plano de carros para anunciar**: pontua o estoque (procura medida por visualizações e conversas, tempo parado, fotos, preço) e sugere quais carros merecem verba na semana, e quanto.
+2. **Plano de carros para anunciar** (feito, em Anúncios): pontua o estoque (procura medida por visualizações e conversas, tempo parado, fotos, preço) e sugere quais carros merecem verba na semana, e quanto.
 3. **Públicos a partir do CRM**: enviar para a Meta (em formato anonimizado) a lista de compradores para excluir e, com volume, criar públicos parecidos; e os que viram carro e não chamaram para o Reencontro.
 4. ~~Criar campanha pelo CRM~~ descartado: campanhas são criadas à mão. O CRM entrega o plano (carros, verba por frente, criativos) para você montar.
 5. **Relatório semanal** automático com decisão sugerida.
