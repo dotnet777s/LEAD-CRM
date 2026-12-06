@@ -238,8 +238,10 @@
       });
       return;
     }
+    if (e.target.closest('[data-fechar]')) { var pf = e.target.closest('.painel-ferr'); if (pf) pf.hidden = true; return; }
     var a = e.target.closest('[data-abrir]');
     if (a) {
+      var pop = a.closest('details.pop'); if (pop) pop.open = false;
       var alvo = d.querySelector(a.dataset.abrir); if (!alvo) return;
       if (alvo.tagName === 'DETAILS') { var pai = alvo.closest('.mais-ferr'); if (pai) pai.open = true; alvo.open = !alvo.open; alvo.scrollIntoView({ block: 'nearest' }); }
       else {

@@ -53,6 +53,15 @@
   {% elif not conectado %}<div class="aviso-jan">O WhatsApp está desconectado: as mensagens não saem. <a href="{% url 'captacao:wa_conexao' %}">Reconectar</a></div>{% endif %}
   <div id="c-sug" hx-get="{% url 'captacao:conversa_sugestao' lead.pk %}" hx-trigger="every 4s" hx-swap="innerHTML">{% include "captacao/_sugestao_ia.html" %}</div>
   <div id="responder-box" class="responder-box" hidden><div><small>Respondendo a</small><span id="responder-txt"></span></div><button type="button" id="responder-x" title="Cancelar">×</button></div>
+  <div class="paineis-ferr">
+    {% if api %}<div class="painel-ferr" id="modelo-box" hidden><button type="button" class="painel-x" data-fechar aria-label="Fechar">×</button>
+      <form hx-post="{% url 'captacao:conversa_modelo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML"><label>Modelo de mensagem<select name="modelo"><option value="">Escolha um modelo…</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select></label><button class="btn sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar modelo</button></form></div>{% endif %}
+    <div class="painel-ferr" id="prog-box" {% if not programadas %}hidden{% endif %}><button type="button" class="painel-x" data-fechar aria-label="Fechar">×</button>
+      <form hx-post="{% url 'captacao:conversa_programar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML"><label>Quando enviar<input type="datetime-local" name="quando" required></label><label>Mensagem<input type="text" name="texto" placeholder="Texto que vai sair nesse horário" maxlength="1500" required></label><button class="btn sm">Programar</button></form>
+      {% for p in programadas %}<div class="vis-i"><b>{{ p.enviar_em|date:"d/m H:i" }}</b><small>{{ p.texto|truncatechars:80 }}</small><button type="button" class="link" style="color:var(--rd)" hx-post="{% url 'captacao:programada_cancelar' p.pk %}" hx-target="#c-conv" hx-swap="innerHTML">Cancelar</button></div>{% endfor %}</div>
+    <div class="painel-ferr" id="nota-box" hidden><button type="button" class="painel-x" data-fechar aria-label="Fechar">×</button>
+      <form hx-post="{% url 'captacao:conversa_nota' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML"><label>Nota interna (o cliente não vê)<input type="text" name="texto" placeholder="Ex.: combinou de passar sábado" maxlength="500" autocomplete="off"></label><button class="btn sec sm">Anotar</button></form></div>
+  </div>
   {% if api %}
   <form id="f-anexo" hx-post="{% url 'captacao:conversa_arquivo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" hx-encoding="multipart/form-data">
     <input type="file" name="arquivo" id="in-anexo" hidden>
@@ -66,6 +75,9 @@
         <button type="button" data-anexo=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,application/*"><span aria-hidden="true">📄</span> Documento</button>
         <button type="button" data-anexo="audio/*"><span aria-hidden="true">🎵</span> Áudio (arquivo)</button>
         <button type="button" hx-get="{% url 'captacao:conversa_carro_form' lead.pk %}" hx-target="#dlg-box" {% if lead.nao_contatar %}disabled{% endif %}><span aria-hidden="true">🚗</span> Enviar carro</button>
+        <hr><button type="button" data-abrir="#modelo-box"><span aria-hidden="true">📋</span> Enviar modelo</button>
+        <button type="button" data-abrir="#prog-box"><span aria-hidden="true">⏱</span> Programar mensagem{% if programadas %} ({{ programadas|length }}){% endif %}</button>
+        <button type="button" data-abrir="#nota-box"><span aria-hidden="true">📝</span> Nota interna</button>
       </div></details>
     {% if rapidas %}<details class="pop rapidas"><summary role="button" aria-label="Respostas rápidas" title="Respostas rápidas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></summary><div class="pop-box lista-rap">{% for r in rapidas %}<button type="button" data-rapida="{{ r.texto }}"><b>{{ r.titulo }}</b><small>{{ r.texto|truncatechars:70 }}</small></button>{% endfor %}</div></details>{% endif %}
     <form hx-post="{% url 'captacao:conversa_enviar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" id="c-form">
@@ -78,18 +90,11 @@
       <button type="button" class="mic" id="mic" aria-label="Gravar áudio" title="Gravar áudio" {% if lead.nao_contatar %}disabled{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button></form>
   </div>
   {% endif %}
+  {% if not api %}
   <div class="ferr-barra" role="toolbar" aria-label="Mais ações da conversa">
     {% if api %}<button type="button" class="ferr-chip" data-abrir="#modelo-box" aria-controls="modelo-box"><span aria-hidden="true">📋</span> Modelos</button>{% endif %}
     <button type="button" class="ferr-chip" data-abrir="#prog-box" aria-controls="prog-box"><span aria-hidden="true">⏱</span> Programar{% if programadas %} ({{ programadas|length }}){% endif %}</button>
     <button type="button" class="ferr-chip" data-abrir="#nota-box" aria-controls="nota-box"><span aria-hidden="true">📝</span> Nota interna</button>
   </div>
-  <div class="paineis-ferr">
-    {% if api %}<div class="painel-ferr" id="modelo-box" hidden>
-      <form hx-post="{% url 'captacao:conversa_modelo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML"><label>Modelo de mensagem<select name="modelo"><option value="">Escolha um modelo…</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select></label><button class="btn sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar modelo</button></form></div>{% endif %}
-    <div class="painel-ferr" id="prog-box" {% if not programadas %}hidden{% endif %}>
-      <form hx-post="{% url 'captacao:conversa_programar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML"><label>Quando enviar<input type="datetime-local" name="quando" required></label><label>Mensagem<input type="text" name="texto" placeholder="Texto que vai sair nesse horário" maxlength="1500" required></label><button class="btn sm">Programar</button></form>
-      {% for p in programadas %}<div class="vis-i"><b>{{ p.enviar_em|date:"d/m H:i" }}</b><small>{{ p.texto|truncatechars:80 }}</small><button type="button" class="link" style="color:var(--rd)" hx-post="{% url 'captacao:programada_cancelar' p.pk %}" hx-target="#c-conv" hx-swap="innerHTML">Cancelar</button></div>{% endfor %}</div>
-    <div class="painel-ferr" id="nota-box" hidden>
-      <form hx-post="{% url 'captacao:conversa_nota' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML"><label>Nota interna (o cliente não vê)<input type="text" name="texto" placeholder="Ex.: combinou de passar sábado" maxlength="500" autocomplete="off"></label><button class="btn sec sm">Anotar</button></form></div>
-  </div>
+  {% endif %}
 </div>
