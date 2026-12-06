@@ -344,9 +344,12 @@ class ConfiguracoesView(Base, TemplateView):
         from .models import EtapaFunil, FollowUpConfig
         ctx = super().get_context_data(**kw)
         cfg = FollowUpConfig.obter()
+        from .models import ConfigIA
+        ia_cfg = ConfigIA.obter()
         funil.garantir_padroes()
         ctx.update(
             wa_ok=whatsapp.conectado(), n_modelos=ModeloWhatsApp.objects.filter(status="APPROVED").count(), n_etapas=EtapaFunil.objects.count(),
             n_etiquetas=Etiqueta.objects.count(), fu_ativo=cfg.ativo, fu_etapas=len(cfg.etapas_gatilho), n_equipe=get_user_model().objects.filter(is_active=True).count(),
+            ia_modo=ia_cfg.modo, ia_modo_txt=ia_cfg.get_modo_display(),
             imap_ok=bool(settings.PORTAIS_IMAP_HOST and settings.PORTAIS_IMAP_USER), estoque_ok=fonte.configurada(), gestor=eh_gestor(self.request.user))
         return ctx

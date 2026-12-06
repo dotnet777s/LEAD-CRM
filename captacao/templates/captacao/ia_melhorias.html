@@ -1,0 +1,21 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Sugestões da IA{% endblock %}
+{% block titulo %}Sugestões da IA{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="config" ativa="ia" %}
+<div class="pg">
+  <div class="fu-topo"><div><h1 style="margin:0;font-size:20px">Sugestões da IA</h1>
+    <small style="color:var(--mu)">Toda segunda a IA compara o que ela escreveu com o que o atendente enviou e propõe regras novas. Nada entra no prompt sem a sua aprovação.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:ia' %}">Voltar</a></div>
+  {% for m in messages %}<p class="ok-msg">{{ m }}</p>{% endfor %}
+  <form method="post" class="box" style="margin:10px 0">{% csrf_token %}<input type="hidden" name="acao" value="analisar">
+    Últimos 14 dias: {{ material.pares|length }} resposta(s) corrigida(s) · {{ material.agendamentos_pela_ia }} visita(s) marcada(s) pela IA · {{ material.passou_para_pessoa }} passada(s) para uma pessoa.
+    <button class="btn sm" style="margin-left:8px">Analisar agora</button></form>
+  {% for m in pendentes %}<form method="post" class="box" style="margin-bottom:10px">{% csrf_token %}<input type="hidden" name="id" value="{{ m.pk }}">
+    <h2>{{ m.titulo }}</h2><small style="color:var(--mu)">{{ m.motivo }}</small>
+    <textarea name="regra" rows="2" style="width:100%;margin-top:6px">{{ m.regra }}</textarea>
+    <p style="margin:6px 0 0"><button name="acao" value="aprovar" class="btn sm">Aprovar (cria nova versão)</button> <button name="acao" value="recusar" class="btn sec sm">Recusar</button></p></form>
+  {% empty %}<div class="box" style="margin-bottom:10px"><small style="color:var(--mu)">Nada para decidir agora.</small></div>{% endfor %}
+  {% if historico %}<div class="box"><h2>Já decididas</h2>{% for m in historico %}<p style="margin:0 0 6px">{{ m.get_status_display }} · {{ m.titulo }}{% if m.prompt_versao %} · v{{ m.prompt_versao }}{% endif %}</p>{% endfor %}</div>{% endif %}
+</div>
+{% endblock %}

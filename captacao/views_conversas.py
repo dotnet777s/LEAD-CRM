@@ -17,8 +17,8 @@ from django.views.generic import TemplateView
 
 from catalogo.models import Veiculo
 
-from . import audio, fotos, followup, funil, services, utils, whatsapp
-from .models import Etiqueta, FollowUp, Historico, Lead, MensagemProgramada, ModeloWhatsApp, RespostaRapida, WhatsAppMensagem
+from . import audio, fotos, followup, funil, ia_atendimento, services, utils, whatsapp
+from .models import ConfigIA, Etiqueta, FollowUp, Historico, Lead, MensagemProgramada, ModeloWhatsApp, RespostaRapida, SugestaoIA, WhatsAppMensagem
 from .views import Base, eh_gestor, leads_visiveis, trigger
 
 ABAS = [("todas", "Todas"), ("meus", "Meus"), ("portais", "Portais"), ("arquivadas", "Arquivadas")]
@@ -128,13 +128,22 @@ def _contexto_conversa(request, lead, erro=""):
     if fu:
         fu.pos, fu.total = followup.posicao(fu)
     etapa = funil.mapa().get(lead.etapa)
-    return {"lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "conectado": whatsapp.conectado(),
+    return {"sugestao": _sugestao_pendente(lead), "ia_modo": ConfigIA.obter().modo,
+            "lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "conectado": whatsapp.conectado(),
             "rapidas": RespostaRapida.objects.all(), "modelos": ModeloWhatsApp.objects.filter(status="APPROVED"), "reacoes": REACOES,
             "carros": Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0).order_by("marca", "modelo"),
             "erro": erro, "etiquetas_todas": Etiqueta.objects.all(), "programadas": lead.programadas.filter(status="pendente"), "fu": fu,
             "etapas_lista": funil.todas(), "etapa_atual": etapa, "cor_av": AVATARES[lead.pk % len(AVATARES)],
             "atendentes": get_user_model().objects.filter(is_active=True).order_by("first_name", "username"),
             "gestor": eh_gestor(request.user)}
+
+
+def _sugestao_pendente(lead):
+    """Resposta que a IA preparou para a última mensagem do cliente (só vale enquanto ninguém respondeu)."""
+    s = lead.sugestoes_ia.filter(status=SugestaoIA.Status.PENDENTE).select_related("gatilho").first()
+    if s and lead.mensagens_wa.filter(direcao="out", criado_em__gt=s.gatilho.criado_em).exists():
+        return None
+    return s
 
 
 def _marcar_lidas(lead):
@@ -178,6 +187,9 @@ class EnviarView(Base, View):
         try:
             whatsapp.enviar_texto(lead, texto, request.user, resposta_a=_citada(request, lead))
             services.marcar_atendimento(lead, request.user)
+            sid = request.POST.get("sugestao", "")
+            if sid.isdigit() and lead.sugestoes_ia.filter(pk=sid).exists():
+                ia_atendimento.registrar_envio(int(sid), texto)
         except whatsapp.WhatsAppErro as e:
             return _resposta(request, lead, str(e))
         return _resposta(request, lead)
@@ -326,6 +338,16 @@ class AcaoConversaView(Base, View):
             if nome:
                 lead.nome = nome
                 lead.save(update_fields=["nome", "atualizado_em"])
+        elif acao == "ia_descartar":
+            s = _sugestao_pendente(lead)
+            if s:
+                ia_atendimento.descartar(s.pk)
+        elif acao == "ia_pausar":
+            lead.ia_pausada = not lead.ia_pausada
+            if not lead.ia_pausada:
+                lead.ia_passou_em = None        # voltar a ligar também reabre depois de a IA ter passado a conversa
+            lead.save(update_fields=["ia_pausada", "ia_passou_em", "atualizado_em"])
+            services.adicionar_nota(lead, "IA pausada nesta conversa" if lead.ia_pausada else "IA liberada nesta conversa", request.user)
         elif acao == "pausar_followup":
             fu = lead.followups.filter(status__in=["ativo", "pausado"]).first()
             if fu:

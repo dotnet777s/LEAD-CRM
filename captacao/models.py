@@ -65,6 +65,8 @@ class Lead(models.Model):
     portal = models.CharField(max_length=10, choices=Portal.choices, blank=True, db_default="", db_index=True)
     email = models.EmailField(blank=True, db_default="")
     nao_contatar = models.BooleanField("Não quer receber mensagens", default=False, db_default=False)
+    ia_pausada = models.BooleanField("IA pausada neste lead", default=False, db_default=False)
+    ia_passou_em = models.DateTimeField("IA passou para um atendente em", null=True, blank=True)
     etiquetas = models.ManyToManyField("Etiqueta", blank=True, related_name="leads")
     aniversario = models.DateField("Aniversário", null=True, blank=True)
     comentario_fixo = models.CharField("Comentário fixado na conversa", max_length=300, blank=True, db_default="")
@@ -824,6 +826,105 @@ class AcaoAnuncio(models.Model):
     criado_em = models.DateTimeField(auto_now_add=True)
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     texto = models.CharField(max_length=300)
+
+    class Meta:
+        ordering = ["-criado_em", "-pk"]
+
+
+class ConfigIA(models.Model):
+    """IA de pré-atendimento (uma linha só). Padrão: desligada."""
+
+    class Modo(models.TextChoices):
+        DESLIGADO = "desligado", "Desligada"
+        SUGERIR = "sugerir", "Só sugere (o atendente aprova)"
+        AUTOMATICO = "automatico", "Responde sozinha nos horários abaixo"
+
+    modo = models.CharField(max_length=10, choices=Modo.choices, default=Modo.DESLIGADO)
+    auto_das = models.PositiveSmallIntegerField("Responde sozinha a partir das (h)", default=18)
+    auto_ate = models.PositiveSmallIntegerField("até as (h)", default=6)
+    auto_domingo = models.BooleanField("Domingo o dia todo", default=True)
+    visita_de = models.PositiveSmallIntegerField("Visitas a partir das (h)", default=8)
+    visita_ate = models.PositiveSmallIntegerField("Última visita termina às (h), seg a sex", default=18)
+    visita_ate_sabado = models.PositiveSmallIntegerField("Sábado até (h)", default=17)
+    visita_domingo = models.BooleanField("Agenda visitas aos domingos", default=False)
+    vagas_por_horario = models.PositiveSmallIntegerField("Visitas ao mesmo tempo", default=2)
+    antecedencia_h = models.PositiveSmallIntegerField("Antecedência mínima (h)", default=2)
+    max_trocas = models.PositiveSmallIntegerField("Respostas automáticas antes de chamar uma pessoa", default=10)
+
+    @classmethod
+    def obter(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+    def na_janela_automatica(self, agora=None):
+        local = timezone.localtime(agora or timezone.now())
+        if local.weekday() == 6 and self.auto_domingo:
+            return True
+        h = local.hour
+        if self.auto_das == self.auto_ate:
+            return False
+        return (h >= self.auto_das or h < self.auto_ate) if self.auto_das > self.auto_ate else (self.auto_das <= h < self.auto_ate)
+
+
+class PromptIA(models.Model):
+    """Versões do prompt da IA. A mais nova ativa vale."""
+    versao = models.PositiveIntegerField(unique=True)
+    texto = models.TextField()
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(default=timezone.now)
+    criado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    nota = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-versao"]
+
+
+class SugestaoIA(models.Model):
+    """Cada resposta que a IA preparou: guarda o que ela escreveu, o que foi enviado de fato e o que ela consultou.
+    É a base do aprendizado (comparar rascunho e texto final)."""
+
+    class Status(models.TextChoices):
+        GERANDO = "gerando", "Gerando"
+        PENDENTE = "pendente", "Aguardando o atendente"
+        AGUARDANDO = "aguardando", "Vai sair sozinha"
+        USADA = "usada", "Enviada como estava"
+        EDITADA = "editada", "Enviada com edição"
+        DESCARTADA = "descartada", "Descartada"
+        AUTOMATICA = "automatica", "Enviada sozinha"
+        EXPIRADA = "expirada", "Substituída por outra"
+        FALHOU = "falhou", "Falhou"
+
+    lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name="sugestoes_ia")
+    gatilho = models.OneToOneField(WhatsAppMensagem, on_delete=models.CASCADE, related_name="sugestao_ia")
+    texto = models.TextField(blank=True)
+    final = models.TextField(blank=True)
+    passos = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.GERANDO, db_index=True)
+    erro = models.CharField(max_length=300, blank=True)
+    prompt_versao = models.PositiveIntegerField(default=0)
+    criado_em = models.DateTimeField(default=timezone.now, db_index=True)
+    enviar_em = models.DateTimeField(null=True, blank=True)
+    resolvido_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-criado_em", "-pk"]
+
+
+class MelhoriaIA(models.Model):
+    """Mudança que a análise propõe para o prompt da IA. Só entra depois de aprovada por uma pessoa."""
+
+    class Status(models.TextChoices):
+        PENDENTE = "pendente", "Para decidir"
+        APROVADA = "aprovada", "Aprovada"
+        RECUSADA = "recusada", "Recusada"
+
+    titulo = models.CharField(max_length=120)
+    regra = models.TextField()                      # texto que entra no prompt se aprovada
+    motivo = models.TextField(blank=True)           # o que a análise viu nas conversas
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDENTE, db_index=True)
+    criado_em = models.DateTimeField(default=timezone.now)
+    decidido_em = models.DateTimeField(null=True, blank=True)
+    decidido_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    prompt_versao = models.PositiveIntegerField(null=True, blank=True)    # versão criada ao aprovar
 
     class Meta:
         ordering = ["-criado_em", "-pk"]

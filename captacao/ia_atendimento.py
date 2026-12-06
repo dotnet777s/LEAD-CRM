@@ -1,0 +1,498 @@
+"""IA de pré-atendimento: responde o cliente no WhatsApp com o objetivo de agendar a visita.
+
+Ela não responde de memória: usa ferramentas do CRM (estoque, agenda, qualificação, chamar atendente).
+Modos (Configurações > IA): desligado, sugerir (o atendente aprova no chat) e automático (só nos horários definidos;
+fora deles ela sugere). Padrão: desligado. O worker do WhatsApp chama `rodar()` a cada ciclo.
+
+Privacidade: ao modelo vai só o primeiro nome e as mensagens com telefone, e-mail e CPF mascarados.
+"""
+import logging
+import random
+import re
+from datetime import datetime, timedelta
+
+from django.conf import settings
+from django.db import IntegrityError
+from django.utils import timezone
+
+from catalogo.models import Veiculo
+
+from . import services, telegram, utils
+from .models import Agendamento, Atividade, ConfigIA, Lead, PromptIA, SugestaoIA, WhatsAppMensagem
+
+log = logging.getLogger(__name__)
+
+ESPERA_SEGUNDOS = 8                    # espera o cliente terminar de escrever antes de responder
+JANELA_MENSAGEM = timedelta(hours=3)   # mensagem mais antiga que isso não é respondida (reconexão, fila parada)
+FOLGA_APOS_HUMANO = timedelta(hours=6)
+MAX_VOLTAS_FERRAMENTA = 5
+DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+
+PROMPT_PADRAO = """Você é a assistente de atendimento da TopCar Veículos (Olinda-PE) no WhatsApp. Seu único objetivo é levar o cliente a **agendar uma visita à loja**.
+
+Estilo:
+- Mensagens curtas (no máximo 3 linhas), tom simpático e direto, português do Brasil, sem formalidade excessiva, no máximo um emoji.
+- Uma pergunta por mensagem. Nunca repita o que o cliente já respondeu.
+- Se o cliente já disse qual carro quer, comece por ele. Não pergunte "o que procura".
+
+Fluxo:
+1. Abrir: cumprimente pelo nome, confirme o carro de interesse e pergunte se ele ainda está vendo esse carro.
+2. Entender: descubra, uma coisa por vez, como pretende pagar (à vista, financiado), se tem entrada, se tem carro ou moto na troca e quando quer comprar. Guarde cada resposta com a ferramenta salvar_qualificacao.
+3. Propor: mostre o carro certo (ou um parecido do estoque, se o dele não estiver disponível) e convide para ver de perto.
+4. Agendar: use horarios_livres, ofereça dois horários reais e, quando o cliente escolher, confirme com agendar_visita. Depois da confirmação, diga que ele vai receber os detalhes por aqui.
+5. Passar para uma pessoa (ferramenta chamar_atendente) quando: pedir desconto ou negociar valor; pedir avaliação do carro da troca; falar de crédito aprovado ou documentos; reclamar; pedir um atendente; ou depois de várias trocas sem avançar. Antes de passar, diga que um consultor continua a conversa.
+
+Verdades que você pode dizer: garantia de 90 dias, vistoria cautelar aprovada, carro revisado, financiamento em até 60x, entrada no cartão em até 21x, aceitamos carro ou moto na troca.
+
+Você nunca:
+- inventa dado do carro, preço, ano, disponibilidade ou condição: use só o que as ferramentas devolvem;
+- promete aprovação de crédito, taxa, parcela exata, desconto ou valor de avaliação;
+- cria urgência falsa;
+- fala de cor ou quilometragem;
+- continua se o cliente pedir para parar (agradeça e pare).
+"""
+
+FERRAMENTAS = [
+    {"name": "buscar_estoque", "description": "Procura carros disponíveis na loja. Sem filtro, devolve alguns.",
+     "parameters": {"type": "object", "properties": {
+         "termo": {"type": "string", "description": "marca ou modelo, ex.: argo, spin, hb20"},
+         "preco_max": {"type": "number", "description": "preço máximo em reais"}}}},
+    {"name": "ver_carro", "description": "Detalhes de um carro do estoque pelo id.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
+    {"name": "horarios_livres", "description": "Horários livres para visita nos próximos dias, já dentro do horário da loja.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "agendar_visita", "description": "Marca a visita num horário devolvido por horarios_livres.",
+     "parameters": {"type": "object", "properties": {
+         "inicio": {"type": "string", "description": "o campo inicio de um horário livre, ex.: 2026-12-07T09:00"},
+         "carro_id": {"type": "integer", "description": "id do carro de interesse, se souber"}}, "required": ["inicio"]}},
+    {"name": "salvar_qualificacao", "description": "Guarda o que o cliente contou. Preencha só o que ele disse.",
+     "parameters": {"type": "object", "properties": {
+         "pagamento": {"type": "string", "enum": ["a_vista", "financiado", "consorcio"]},
+         "entrada": {"type": "string", "enum": ["sem", "ate_10", "10_30", "acima_30"]},
+         "troca": {"type": "string", "enum": ["sim", "nao"]},
+         "troca_carro": {"type": "string", "description": "modelo e ano do carro ou moto da troca"},
+         "prazo": {"type": "string", "enum": ["semana", "30_dias", "pesquisando"]}}}},
+    {"name": "chamar_atendente", "description": "Passa a conversa para uma pessoa da loja, com o resumo.",
+     "parameters": {"type": "object", "properties": {
+         "motivo": {"type": "string"}, "resumo": {"type": "string", "description": "o que já se sabe do cliente, em 2 ou 3 linhas"}},
+         "required": ["motivo", "resumo"]}},
+]
+
+
+# ---------------------------------------------------------------- privacidade
+def mascarar(texto):
+    texto = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[e-mail]", texto or "")
+    texto = re.sub(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b", "[documento]", texto)
+    return re.sub(r"(?<!\d)(?:\+?55)?\s*\(?\d{2}\)?\s*9?\s*\d{4}[\s.-]?\d{4}(?!\d)", "[telefone]", texto)
+
+
+# ---------------------------------------------------------------- provedor (Gemini)
+class ErroIA(Exception):
+    pass
+
+
+class Gemini:
+    """Mensagens neutras: {"role": "user"|"model"|"tool", "text", "calls", "name", "result", "raw"}."""
+    ultimo_bom = None
+
+    def turno(self, sistema, msgs, ferramentas):
+        from google import genai
+        from google.genai import types
+        if not settings.GEMINI_API_KEY:
+            raise ErroIA("Falta GEMINI_API_KEY no .env.")
+        cliente = genai.Client(api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=25_000))
+        conteudo = []
+        for m in msgs:
+            if m["role"] == "user":
+                conteudo.append(types.Content(role="user", parts=[types.Part(text=m["text"])]))
+            elif m["role"] == "model":
+                conteudo.append(m["raw"] if m.get("raw") is not None else types.Content(role="model", parts=[types.Part(text=m["text"])]))
+            else:
+                conteudo.append(types.Content(role="user", parts=[types.Part.from_function_response(name=m["name"], response=m["result"])]))
+        cfg = types.GenerateContentConfig(
+            system_instruction=sistema, temperature=0.4, max_output_tokens=700,
+            tools=[types.Tool(function_declarations=[types.FunctionDeclaration(
+                name=f["name"], description=f["description"], parameters_json_schema=f["parameters"]) for f in ferramentas])],
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+        ultimo = None
+        ordem = sorted(settings.IA_MODELOS, key=lambda m: m != Gemini.ultimo_bom)     # começa pelo que respondeu por último
+        for modelo in ordem:
+            try:
+                r = cliente.models.generate_content(model=modelo, contents=conteudo, config=cfg)
+                Gemini.ultimo_bom = modelo
+                break
+            except Exception as e:  # noqa: BLE001 - tenta o próximo modelo
+                ultimo = e
+                log.warning("ia: %s falhou: %s", modelo, type(e).__name__)
+        else:
+            raise ErroIA(f"O modelo não respondeu ({type(ultimo).__name__}).")
+        if not r.candidates or not r.candidates[0].content:
+            raise ErroIA("Resposta vazia do modelo.")
+        partes = r.candidates[0].content.parts or []
+        texto = "".join(p.text for p in partes if getattr(p, "text", None) and not getattr(p, "thought", False)).strip()
+        chamadas = [{"name": p.function_call.name, "args": dict(p.function_call.args or {})} for p in partes if getattr(p, "function_call", None)]
+        return {"text": texto, "calls": chamadas, "raw": r.candidates[0].content}
+
+
+# ---------------------------------------------------------------- ferramentas
+def _carro(v):
+    from django.urls import reverse
+    return {"id": v.pk, "nome": f"{v.marca_fmt} {v.modelo_fmt} {v.versao_fmt or ''}".strip(), "ano": v.ano,
+            "preco": utils.preco_brl(v.valor_venda), "cambio": v.cambio_fmt or "",
+            "pagina": settings.SITE_URL + reverse("captacao:captura", args=[v.pk, utils.slug_veiculo(v)])}
+
+
+def horarios_livres(agora=None, cfg=None, dias=4, por_dia=3):
+    """Horários cheios livres dentro do horário da loja, com vagas por horário e antecedência mínima."""
+    agora, cfg = agora or timezone.now(), cfg or ConfigIA.obter()
+    local = timezone.localtime(agora)
+    saida, dia = [], local.date()
+    for _ in range(dias + 2):
+        wd = dia.weekday()
+        fim = cfg.visita_ate_sabado if wd == 5 else cfg.visita_ate
+        if wd == 6 and not cfg.visita_domingo:
+            dia += timedelta(days=1)
+            continue
+        livres = []
+        for h in range(cfg.visita_de, fim):
+            ini = timezone.make_aware(datetime(dia.year, dia.month, dia.day, h, 0))
+            if ini < agora + timedelta(hours=cfg.antecedencia_h):
+                continue
+            ocupados = Agendamento.objects.filter(status__in=["agendado", "confirmado"], inicio__lt=ini + timedelta(minutes=30), fim__gt=ini).count()
+            if ocupados < cfg.vagas_por_horario:
+                livres.append(ini)
+        if livres:                                    # espalha: manhã, meio do dia e tarde
+            passo = max(1, len(livres) // por_dia)
+            escolhidos = livres[::passo][:por_dia]
+            saida += [{"inicio": f"{i:%Y-%m-%dT%H:%M}", "rotulo": f"{DIAS[i.weekday()]} {i:%d/%m} às {i:%H:%M}"} for i in escolhidos]
+        dia += timedelta(days=1)
+        if len({s["inicio"][:10] for s in saida}) >= dias:
+            break
+    return saida
+
+
+def executar(nome, args, lead, agora=None):
+    """Roda uma ferramenta. Sempre devolve um dict (erros viram {"erro": ...} para o modelo corrigir)."""
+    agora = agora or timezone.now()
+    try:
+        if nome == "buscar_estoque":
+            qs = Veiculo.objects.filter(status__in=Veiculo.EM_LOJA)
+            termo = utils.sem_acento(str(args.get("termo") or "")).lower().strip()
+            if args.get("preco_max"):
+                qs = qs.filter(valor_venda__lte=float(args["preco_max"]))
+            carros = [v for v in qs.order_by("-total_fotos", "valor_venda")[:200]
+                      if not termo or termo in utils.sem_acento(f"{v.marca} {v.modelo} {v.versao}").lower()]
+            return {"carros": [_carro(v) for v in carros[:5]], "total": len(carros)}
+        if nome == "ver_carro":
+            v = Veiculo.objects.filter(pk=int(args.get("id")), status__in=Veiculo.EM_LOJA).first()
+            return _carro(v) if v else {"erro": "Carro não está mais disponível."}
+        if nome == "horarios_livres":
+            return {"horarios": horarios_livres(agora), "endereco": settings.LOJA.get("endereco", "")}
+        if nome == "agendar_visita":
+            livres = {h["inicio"] for h in horarios_livres(agora, dias=6, por_dia=24)}
+            if str(args.get("inicio")) not in livres:
+                return {"erro": "Horário indisponível. Use um horário devolvido por horarios_livres."}
+            return _agendar(lead, str(args["inicio"]), args.get("carro_id"), agora)
+        if nome == "salvar_qualificacao":
+            return _qualificar(lead, args)
+        if nome == "chamar_atendente":
+            passar_para_atendente(lead, str(args.get("motivo") or "")[:200], str(args.get("resumo") or "")[:500], agora)
+            return {"ok": True}
+    except (ValueError, TypeError) as e:
+        return {"erro": f"Argumento inválido ({type(e).__name__})."}
+    return {"erro": "Ferramenta desconhecida."}
+
+
+def _agendar(lead, inicio_txt, carro_id, agora):
+    ini = timezone.make_aware(datetime.strptime(inicio_txt, "%Y-%m-%dT%H:%M"))
+    ativ = Atividade.objects.filter(ativa=True, nome__icontains="visita").first()
+    ag = Agendamento.objects.create(lead=lead, atividade=ativ, inicio=ini, fim=ini + timedelta(minutes=ativ.duracao_min if ativ else 30),
+                                    observacao="Marcado pela IA")
+    if carro_id:
+        v = Veiculo.objects.filter(pk=int(carro_id)).first()
+        if v:
+            lead.veiculo, lead.carro_texto = v, f"{v.marca_fmt} {v.modelo_fmt} {v.ano} · {utils.preco_brl(v.valor_venda)}"
+            lead.save(update_fields=["veiculo", "carro_texto", "atualizado_em"])
+    try:
+        if lead.etapa != Lead.Etapa.VISITA:
+            services.mudar_etapa(lead, Lead.Etapa.VISITA, None, visita_em=ini)
+        else:
+            lead.visita_em = ini
+            lead.save(update_fields=["visita_em", "atualizado_em"])
+    except services.RegraErro:
+        pass
+    from . import agendamentos
+    agendamentos.programar(ag, agora)
+    services.adicionar_nota(lead, f"IA agendou a visita para {timezone.localtime(ini):%d/%m %H:%M}")
+    return {"ok": True, "quando": f"{DIAS[ini.weekday()]} {timezone.localtime(ini):%d/%m} às {timezone.localtime(ini):%H:%M}",
+            "endereco": settings.LOJA.get("endereco", "")}
+
+
+def _qualificar(lead, args):
+    validos = {"pagamento": dict(utils.PAGAMENTO), "entrada": dict(utils.ENTRADA), "troca": dict(utils.TROCA), "prazo": dict(utils.PRAZO)}
+    novos = {k: v for k, v in args.items() if k in validos and v in validos[k]}
+    if args.get("troca_carro") and novos.get("troca", lead.respostas.get("troca")) == "sim":
+        novos["troca_carro"] = str(args["troca_carro"])[:100]
+    if not novos:
+        return {"erro": "Nada para guardar."}
+    lead.respostas = {**(lead.respostas or {}), **novos}
+    lead.classe = utils.classificar(lead.respostas)
+    lead.save(update_fields=["respostas", "classe", "atualizado_em"])
+    return {"ok": True, "guardado": novos}
+
+
+def passar_para_atendente(lead, motivo, resumo, agora=None):
+    agora = agora or timezone.now()
+    Lead.objects.filter(pk=lead.pk).update(ia_passou_em=agora)
+    lead.ia_passou_em = agora
+    services.adicionar_nota(lead, f"IA passou para um atendente. Motivo: {motivo}. Resumo: {resumo}"[:490])
+    try:
+        telegram.avisar_ia_passou(lead, motivo, resumo)
+    except Exception:  # noqa: BLE001 - o aviso nunca impede de passar a conversa
+        log.exception("ia: falha no aviso do Telegram")
+
+
+# ---------------------------------------------------------------- conversa
+def prompt_ativo():
+    p = PromptIA.objects.filter(ativo=True).order_by("-versao").first()
+    return p or PromptIA.objects.create(versao=1, texto=PROMPT_PADRAO, ativo=True)
+
+
+def _historico(lead, limite=30):
+    msgs = list(lead.mensagens_wa.exclude(apagada=True).order_by("-criado_em", "-id")[:limite])[::-1]
+    out = []
+    for m in msgs:
+        texto = mascarar(m.texto or "").strip()
+        if not texto:
+            continue
+        papel = "user" if m.direcao == "in" else "model"
+        if out and out[-1]["role"] == papel:
+            out[-1]["text"] += "\n" + texto
+        else:
+            out.append({"role": papel, "text": texto})
+    while out and out[0]["role"] != "user":
+        out.pop(0)
+    return out
+
+
+def _sistema(lead, cfg, agora):
+    local = timezone.localtime(agora)
+    nome = ((lead.nome or "").split() or [""])[0].title() or "cliente"
+    q = {k: v for k, v in (lead.respostas or {}).items() if k in ("pagamento", "entrada", "troca", "troca_carro", "prazo")}
+    return (prompt_ativo().texto + f"\n\nContexto desta conversa:\n- Agora: {DIAS[local.weekday()]}, {local:%d/%m/%Y} às {local:%H:%M} (horário de Recife).\n"
+            f"- Cliente: {nome}. Carro de interesse: {(lead.carro_texto or 'ainda não definido').split(' · ')[0]}.\n"
+            f"- Já respondeu: {q or 'nada ainda'}.\n"
+            f"- A loja atende de segunda a sexta das {cfg.visita_de}h às {cfg.visita_ate}h e aos sábados até {cfg.visita_ate_sabado}h"
+            f"{', e aos domingos' if cfg.visita_domingo else '; fecha aos domingos'}. Endereço: {settings.LOJA.get('endereco', '')}.")
+
+
+def gerar(lead, provedor=None, agora=None):
+    """Conversa com o modelo e as ferramentas. Devolve (texto, passos)."""
+    agora, provedor, cfg = agora or timezone.now(), provedor or Gemini(), ConfigIA.obter()
+    msgs, passos = _historico(lead), []
+    if not msgs:
+        raise ErroIA("Sem mensagem do cliente para responder.")
+    sistema = _sistema(lead, cfg, agora)
+    for _ in range(MAX_VOLTAS_FERRAMENTA):
+        r = provedor.turno(sistema, msgs, FERRAMENTAS)
+        if not r["calls"]:
+            if not r["text"]:
+                raise ErroIA("O modelo não escreveu resposta.")
+            return r["text"], passos
+        msgs.append({"role": "model", "text": r["text"], "calls": r["calls"], "raw": r.get("raw")})
+        for c in r["calls"]:
+            res = executar(c["name"], c["args"], lead, agora)
+            passos.append({"ferramenta": c["name"], "args": c["args"], "resultado": res})
+            msgs.append({"role": "tool", "name": c["name"], "result": res})
+    raise ErroIA("O modelo não terminou a conversa a tempo.")
+
+
+# ---------------------------------------------------------------- fila (worker)
+def disponivel():
+    return bool(settings.GEMINI_API_KEY)
+
+
+def _elegivel(lead, agora):
+    if lead.nao_contatar or not lead.telefone or lead.ia_pausada or lead.ia_passou_em:
+        return False
+    if lead.etapa in (Lead.Etapa.VENDIDO, Lead.Etapa.PERDIDO):
+        return False
+    return not lead.mensagens_wa.filter(direcao="out", automatica=False, criado_em__gt=agora - FOLGA_APOS_HUMANO).exists()
+
+
+def proximo_candidato(agora):
+    recentes = (WhatsAppMensagem.objects.filter(direcao="in", apagada=False, criado_em__gte=agora - JANELA_MENSAGEM,
+                                               criado_em__lte=agora - timedelta(seconds=ESPERA_SEGUNDOS))
+                .exclude(texto="").select_related("lead").order_by("criado_em"))
+    vistos = set()
+    for m in reversed(list(recentes)):               # a mais nova de cada lead
+        if m.lead_id in vistos:
+            continue
+        vistos.add(m.lead_id)
+        if m.lead.mensagens_wa.filter(criado_em__gt=m.criado_em, direcao="in").exists():
+            continue
+        if m.lead.mensagens_wa.filter(direcao="out", criado_em__gt=m.criado_em).exists():
+            continue
+        if SugestaoIA.objects.filter(gatilho=m).exists() or not _elegivel(m.lead, agora):
+            continue
+        return m
+    return None
+
+
+def rodar(agora=None, provedor=None):
+    """Um passo do worker: envia a resposta automática que venceu ou gera a próxima. Devolve o que fez (ou None)."""
+    cfg = ConfigIA.obter()
+    if cfg.modo == ConfigIA.Modo.DESLIGADO or not (provedor or disponivel()):
+        return None
+    agora = agora or timezone.now()
+    enviada = _enviar_vencidas(agora)
+    if enviada:
+        return "enviada"
+    m = proximo_candidato(agora)
+    if not m:
+        return None
+    try:
+        s = SugestaoIA.objects.create(lead=m.lead, gatilho=m, status=SugestaoIA.Status.GERANDO, prompt_versao=prompt_ativo().versao)
+    except IntegrityError:
+        return None
+    automatico = cfg.modo == ConfigIA.Modo.AUTOMATICO and cfg.na_janela_automatica(agora)
+    try:
+        if automatico and _muitas_voltas(m.lead, cfg, agora):
+            passar_para_atendente(m.lead, "muitas trocas sem agendar", "A IA conversou várias vezes e o cliente não agendou.", agora)
+            texto, passos = "Vou chamar um consultor da loja para continuar com você por aqui, ok?", []
+        else:
+            texto, passos = gerar(m.lead, provedor, agora)
+    except Exception as e:  # noqa: BLE001 - uma falha não pode derrubar o worker nem repetir cobrança
+        log.warning("ia: lead %s: %s", m.lead_id, e)
+        SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.FALHOU, erro=str(e)[:300], resolvido_em=agora)
+        return "falhou"
+    SugestaoIA.objects.filter(lead=m.lead, status=SugestaoIA.Status.PENDENTE).exclude(pk=s.pk).update(
+        status=SugestaoIA.Status.EXPIRADA, resolvido_em=agora)
+    SugestaoIA.objects.filter(pk=s.pk).update(
+        texto=texto, passos=passos, status=SugestaoIA.Status.AGUARDANDO if automatico else SugestaoIA.Status.PENDENTE,
+        enviar_em=agora + timedelta(seconds=min(25, max(4, len(texto) // 12) + random.randint(0, 4))) if automatico else None)
+    return "automatica" if automatico else "sugestao"
+
+
+def _muitas_voltas(lead, cfg, agora):
+    return lead.mensagens_wa.filter(origem="ia", criado_em__gte=agora - timedelta(hours=12)).count() >= cfg.max_trocas
+
+
+def _enviar_vencidas(agora):
+    from . import whatsapp
+    for s in SugestaoIA.objects.filter(status=SugestaoIA.Status.AGUARDANDO, enviar_em__lte=agora).select_related("lead", "gatilho")[:1]:
+        lead = s.lead
+        if lead.mensagens_wa.filter(direcao="out", criado_em__gt=s.gatilho.criado_em).exists() or not _elegivel(lead, agora):
+            SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.DESCARTADA, resolvido_em=agora,
+                                                      erro="Alguém respondeu antes ou a IA foi pausada.")
+            return "descartada"
+        try:
+            whatsapp.enviar_texto(lead, s.texto, origem="ia")
+        except whatsapp.WhatsAppErro as e:
+            SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.FALHOU, erro=str(e)[:300], resolvido_em=agora)
+            return "falhou"
+        SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.AUTOMATICA, final=s.texto, resolvido_em=agora)
+        return "enviada"
+    return None
+
+
+# ---------------------------------------------------------------- aprendizado: o que o atendente fez com a sugestão
+def registrar_envio(sugestao_id, texto_final, agora=None):
+    """Chamado quando o atendente envia a mensagem que partiu de uma sugestão (igual ou editada)."""
+    s = SugestaoIA.objects.filter(pk=sugestao_id, status=SugestaoIA.Status.PENDENTE).first()
+    if not s:
+        return None
+    igual = " ".join(texto_final.split()) == " ".join(s.texto.split())
+    s.status = SugestaoIA.Status.USADA if igual else SugestaoIA.Status.EDITADA
+    s.final, s.resolvido_em = texto_final, agora or timezone.now()
+    s.save(update_fields=["status", "final", "resolvido_em"])
+    return s
+
+
+def descartar(sugestao_id, agora=None):
+    return SugestaoIA.objects.filter(pk=sugestao_id, status=SugestaoIA.Status.PENDENTE).update(
+        status=SugestaoIA.Status.DESCARTADA, resolvido_em=agora or timezone.now())
+
+
+# ---------------------------------------------------------------- aprendizado: análise e melhorias
+MARCA_REGRAS = "Regras aprendidas com o atendimento:"
+
+
+def _json_modelo(sistema, pedido):
+    """Pede ao modelo uma resposta em JSON (lista de objetos). Usa o mesmo rodízio de modelos do atendimento."""
+    import json
+    from google import genai
+    from google.genai import types
+    if not settings.GEMINI_API_KEY:
+        raise ErroIA("Falta GEMINI_API_KEY no .env.")
+    cliente = genai.Client(api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=60_000))
+    cfg = types.GenerateContentConfig(system_instruction=sistema, temperature=0.3, response_mime_type="application/json")
+    ultimo = None
+    for modelo in sorted(settings.IA_MODELOS, key=lambda m: m != Gemini.ultimo_bom):
+        try:
+            r = cliente.models.generate_content(model=modelo, contents=pedido, config=cfg)
+            return json.loads(r.text)
+        except Exception as e:  # noqa: BLE001
+            ultimo = e
+    raise ErroIA(f"A análise não respondeu ({type(ultimo).__name__}).")
+
+
+def material_da_analise(dias=14, agora=None):
+    """Pares rascunho x enviado e conversas que viraram agendamento ou foram para uma pessoa (tudo mascarado)."""
+    desde = (agora or timezone.now()) - timedelta(days=dias)
+    S = SugestaoIA.Status
+    pares = []
+    for s in SugestaoIA.objects.filter(criado_em__gte=desde, status__in=[S.EDITADA, S.DESCARTADA]).select_related("gatilho")[:40]:
+        pares.append({"cliente_disse": mascarar(s.gatilho.texto)[:300], "ia_escreveu": mascarar(s.texto)[:400],
+                      "atendente_fez": "descartou" if s.status == S.DESCARTADA else mascarar(s.final)[:400]})
+    agendou = Agendamento.objects.filter(criado_em__gte=desde, observacao="Marcado pela IA").count()
+    return {"pares": pares, "agendamentos_pela_ia": agendou, "passou_para_pessoa": Lead.objects.filter(ia_passou_em__gte=desde).count(),
+            "enviadas_como_estavam": SugestaoIA.objects.filter(criado_em__gte=desde, status__in=[S.USADA, S.AUTOMATICA]).count()}
+
+
+def analisar(dias=14, agora=None, chamar=None):
+    """Cria propostas de melhoria do prompt (pendentes). `chamar` troca o modelo nos testes. Devolve quantas criou."""
+    import json
+    from .models import MelhoriaIA
+    mat = material_da_analise(dias, agora)
+    if len(mat["pares"]) < 3:
+        return 0                                    # pouco material: não inventa regra
+    sistema = ("Você melhora o prompt de uma IA que atende clientes de uma loja de carros no WhatsApp para agendar visitas. "
+               "Receba o prompt atual e exemplos em que o atendente descartou ou reescreveu a resposta da IA. "
+               "Proponha de 1 a 5 regras curtas e específicas que evitariam esses desvios, sem repetir o que o prompt já diz, "
+               "sem prometer preço, desconto, crédito ou urgência falsa. Responda um JSON: lista de objetos com "
+               '"titulo" (até 80 caracteres), "regra" (uma ou duas frases, imperativas) e "motivo" (o que os exemplos mostram).')
+    pedido = "PROMPT ATUAL:\n" + prompt_ativo().texto + "\n\nEXEMPLOS:\n" + json.dumps(mat, ensure_ascii=False)
+    itens = (chamar or _json_modelo)(sistema, pedido)
+    existentes = set(MelhoriaIA.objects.values_list("regra", flat=True))
+    n = 0
+    for it in itens if isinstance(itens, list) else []:
+        regra = str(it.get("regra", "")).strip()[:500]
+        if regra and regra not in existentes:
+            MelhoriaIA.objects.create(titulo=str(it.get("titulo", "Melhoria"))[:120], regra=regra, motivo=str(it.get("motivo", ""))[:800])
+            n += 1
+    return n
+
+
+def aprovar_melhoria(melhoria, usuario, regra=None):
+    """Aprova (opcionalmente editada): cria nova versão do prompt com a regra no bloco de regras aprendidas."""
+    atual = prompt_ativo()
+    regra = (regra or melhoria.regra).strip()
+    texto = atual.texto.rstrip()
+    texto += f"\n- {regra}" if MARCA_REGRAS in texto else f"\n\n{MARCA_REGRAS}\n- {regra}"
+    PromptIA.objects.filter(ativo=True).update(ativo=False)
+    novo = PromptIA.objects.create(versao=atual.versao + 1, texto=texto, criado_por=usuario, nota=f"Aprendido: {melhoria.titulo}"[:200])
+    melhoria.status, melhoria.regra, melhoria.decidido_em, melhoria.decidido_por, melhoria.prompt_versao = "aprovada", regra, timezone.now(), usuario, novo.versao
+    melhoria.save()
+    return novo
+
+
+def analise_semanal(agora=None):
+    """Chamada pelo worker: no máximo uma análise por semana, só com a IA ligada."""
+    from .models import MelhoriaIA
+    agora = agora or timezone.now()
+    if ConfigIA.obter().modo == ConfigIA.Modo.DESLIGADO or not disponivel():
+        return 0
+    if MelhoriaIA.objects.filter(criado_em__gte=agora - timedelta(days=7)).exists() or agora.weekday() != 0:
+        return 0
+    return analisar(agora=agora)

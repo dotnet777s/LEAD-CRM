@@ -23,7 +23,7 @@ ATRASO_MAXIMO = timedelta(hours=24)           # mais atrasado que isso, o robô 
 
 def enviadas_24h(agora=None):
     agora = agora or timezone.now()
-    return WhatsAppMensagem.objects.filter(automatica=True, criado_em__gte=agora - timedelta(hours=24)).count()
+    return WhatsAppMensagem.objects.filter(automatica=True, criado_em__gte=agora - timedelta(hours=24)).exclude(origem="ia").count()   # resposta da IA a quem escreveu não é abordagem
 
 
 def folga_do_dia(agora=None):

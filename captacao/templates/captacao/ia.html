@@ -1,0 +1,40 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · IA de atendimento{% endblock %}
+{% block titulo %}IA de atendimento{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="config" ativa="ia" %}
+<div class="pg">
+  {% for m in messages %}<p class="ok-msg">{{ m }}</p>{% endfor %}
+  <p><a class="btn sec sm" href="{% url 'captacao:ia_melhorias' %}">Sugestões da IA{% if n_melhorias %} ({{ n_melhorias }}){% endif %}</a></p>
+  {% if not chave_ok %}<div class="box" style="margin-bottom:12px;color:var(--danger)">Falta a chave <b>GEMINI_API_KEY</b> no arquivo .env do servidor. Sem ela a IA não responde.</div>{% endif %}
+  <form method="post" class="box cfg">{% csrf_token %}
+    <h2>Como a IA trabalha</h2>
+    {% for valor, rotulo in modos %}<label class="chk"><input type="radio" name="modo" value="{{ valor }}" {% if cfg.modo == valor %}checked{% endif %}> {{ rotulo }}</label>{% endfor %}
+    <small style="color:var(--mu)">Fora da janela abaixo, no modo automático ela só sugere. Se alguém da loja escrever, ela para naquela conversa. Agora: {% if na_janela %}dentro da janela automática{% else %}fora da janela automática{% endif %}.</small>
+
+    <h2 style="margin-top:14px">Responde sozinha</h2>
+    <label>Das <input type="number" name="auto_das" min="0" max="23" value="{{ cfg.auto_das }}" style="width:70px"> h até as <input type="number" name="auto_ate" min="0" max="23" value="{{ cfg.auto_ate }}" style="width:70px"> h</label>
+    <label class="chk"><input type="checkbox" name="auto_domingo" {% if cfg.auto_domingo %}checked{% endif %}> Domingo o dia todo</label>
+
+    <h2 style="margin-top:14px">Visitas que ela pode marcar</h2>
+    <label>A partir das <input type="number" name="visita_de" min="0" max="23" value="{{ cfg.visita_de }}" style="width:70px"> h · seg a sex até <input type="number" name="visita_ate" min="0" max="23" value="{{ cfg.visita_ate }}" style="width:70px"> h · sábado até <input type="number" name="visita_ate_sabado" min="0" max="23" value="{{ cfg.visita_ate_sabado }}" style="width:70px"> h</label>
+    <label class="chk"><input type="checkbox" name="visita_domingo" {% if cfg.visita_domingo %}checked{% endif %}> Marca visitas aos domingos</label>
+    <label>Visitas ao mesmo tempo <input type="number" name="vagas_por_horario" min="1" max="20" value="{{ cfg.vagas_por_horario }}" style="width:70px"> · antecedência mínima <input type="number" name="antecedencia_h" min="0" max="48" value="{{ cfg.antecedencia_h }}" style="width:70px"> h · chama uma pessoa após <input type="number" name="max_trocas" min="2" max="40" value="{{ cfg.max_trocas }}" style="width:70px"> respostas automáticas</label>
+
+    <h2 style="margin-top:14px">Prompt (versão {{ prompt.versao }})</h2>
+    <textarea name="prompt" rows="18" style="width:100%;font-family:inherit">{{ prompt.texto }}</textarea>
+    <input type="text" name="nota" placeholder="O que mudou (opcional)" maxlength="200" style="width:100%;margin-top:6px">
+    <small style="color:var(--mu)">Ao mudar o texto, nasce uma nova versão. As anteriores ficam guardadas abaixo.</small>
+    <p><button class="btn">Salvar</button></p>
+  </form>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="box"><h2>Últimos 30 dias</h2>
+      Enviadas sozinhas: <b>{{ auto }}</b><br>Sugestões usadas como estavam: <b>{{ usadas }}</b><br>Usadas com edição: <b>{{ editadas }}</b><br>Descartadas: <b>{{ descartadas }}</b><br>
+      {% if pct_aprovada is not None %}Aproveitamento das sugestões: <b>{{ pct_aprovada }}%</b><br>{% endif %}Passou para uma pessoa: <b>{{ passou }}</b> · Falhas: <b>{{ falhas }}</b></div>
+    <div class="box"><h2>Versões do prompt</h2>{% for v in versoes %}<p style="margin:0 0 6px">v{{ v.versao }} · {{ v.criado_em|date:"d/m H:i" }}{% if v.ativo %} · <b>ativa</b>{% endif %}{% if v.nota %} · {{ v.nota }}{% endif %}</p>{% endfor %}</div>
+  </div>
+  <div class="box" style="margin-top:12px"><h2>Últimas respostas</h2>
+    {% for s in recentes %}<p style="margin:0 0 8px"><b>{{ s.lead.nome }}</b> · {{ s.get_status_display }} · {{ s.criado_em|date:"d/m H:i" }}<br><small style="color:var(--mu)">{{ s.texto|default:s.erro|truncatechars:160 }}</small></p>{% empty %}<small style="color:var(--mu)">Nada ainda.</small>{% endfor %}</div>
+</div>
+{% endblock %}

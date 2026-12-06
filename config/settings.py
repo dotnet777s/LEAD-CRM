@@ -168,6 +168,10 @@ FINANCIAMENTO_TAXA_AM = float(env("FINANCIAMENTO_TAXA_AM", "1.99") or 1.99)     
 FINANCIAMENTO_ENTRADA_PCT = int(env("FINANCIAMENTO_ENTRADA_PCT", "30") or 30)
 FINANCIAMENTO_PARCELAS = int(env("FINANCIAMENTO_PARCELAS", "60") or 60)
 
+# IA de pré-atendimento (Gemini; a mesma chave do Studio). Modelos em ordem de preferência.
+GEMINI_API_KEY = env("GEMINI_API_KEY")
+IA_MODELOS = [m.strip() for m in (env("IA_MODELOS") or env("GEMINI_MODELOS") or "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
+
 # --- Telegram (avisos aos consultores) ---
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_BOT_USERNAME = env("TELEGRAM_BOT_USERNAME", "leadsreceiverbot")

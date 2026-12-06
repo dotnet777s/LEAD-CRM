@@ -173,6 +173,21 @@ def avisar_novo_lead(lead):
     return n
 
 
+def avisar_ia_passou(lead, motivo, resumo):
+    """A IA de pré-atendimento passou a conversa para uma pessoa: o SDR precisa assumir."""
+    if not configurado():
+        return 0
+    texto = (f"🤖 <b>IA PASSOU A CONVERSA</b>\n\n👤 <b>{esc(lead.nome)}</b>\n📱 {esc(lead.telefone_formatado)}\n"
+             f"🚗 {esc((lead.carro_texto or 'Sem carro definido').split(' · ')[0])}\n\n"
+             f"Motivo: {esc(motivo)}\n{esc(resumo)}")
+    n = 0
+    chave = timezone.now().strftime("%Y%m%d%H%M")
+    for v in _chats():
+        _, criada = enfileirar(v.chat_id, texto, botoes_lead(lead), lead, "ia", f"ia:{lead.pk}:{v.chat_id}:{chave}")
+        n += criada
+    return n
+
+
 def avisar_retorno_portal(lead, portal, carro):
     """Quem já era lead chamou de novo por um portal: o SDR precisa saber (o card não é duplicado)."""
     if not configurado():
