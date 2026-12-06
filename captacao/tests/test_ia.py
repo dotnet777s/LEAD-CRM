@@ -90,6 +90,11 @@ class FerramentasTests(TestCase):
             r = ia.executar("enviar_fotos", {"id": v.pk}, l)
         self.assertIn("erro", r)
 
+    def test_enviar_catalogo_devolve_o_link(self):
+        l, _ = lead_com_mensagem()
+        r = ia.executar("enviar_catalogo", {}, l)
+        self.assertTrue(r["link"].endswith("/catalogo/"))
+
     def test_enviar_fotos_com_foto_confirma(self):
         v = novo_veiculo(modelo="Ka")
         l, _ = lead_com_mensagem()

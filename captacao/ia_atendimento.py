@@ -61,6 +61,8 @@ FERRAMENTAS = [
      "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
     {"name": "enviar_fotos", "description": "Manda as fotos de um carro ao cliente, logo depois da sua mensagem. Use quando ele pedir fotos, imagens ou 'ver o carro'.",
      "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
+    {"name": "enviar_catalogo", "description": "Devolve o link do catálogo completo da loja, onde o cliente vê todo o estoque com fotos. Use quando ele quiser ver mais opções ou fotos e o carro não tiver fotos para enviar.",
+     "parameters": {"type": "object", "properties": {}}},
     {"name": "horarios_livres", "description": "Horários livres para visita nos próximos dias, já dentro do horário da loja.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "agendar_visita", "description": "Marca a visita num horário devolvido por horarios_livres.",
@@ -194,9 +196,13 @@ def executar(nome, args, lead, agora=None):
                 return {"erro": "Carro não está mais disponível."}
             n = len(mensagens_carro.fotos_do_carro(v))
             if not n:
-                return {"erro": "Este carro ainda não tem fotos no sistema. Diga que vai pedir para um consultor enviar e convide para ver pessoalmente."}
+                return {"erro": "Este carro ainda não tem fotos para enviar. Ofereça o catálogo completo (ferramenta enviar_catalogo) e convide para ver o carro pessoalmente."}
             return {"ok": True, "id": v.pk, "fotos": n,
                     "aviso": "As fotos seguem logo depois da sua mensagem. Escreva uma frase curta dizendo que está enviando e siga a conversa."}
+        if nome == "enviar_catalogo":
+            from django.urls import reverse
+            return {"link": f"{settings.SITE_URL}{reverse('captacao:catalogo')}",
+                    "aviso": "Escreva o link exatamente assim na sua mensagem, com uma frase curta, e continue convidando para a visita."}
         if nome == "horarios_livres":
             return {"horarios": horarios_livres(agora), "endereco": settings.LOJA.get("endereco", "")}
         if nome == "agendar_visita":
@@ -313,11 +319,11 @@ def _sistema(lead, cfg, agora):
     return (prompt_ativo().texto + f"\n\nContexto desta conversa:\n- Agora: {DIAS[local.weekday()]}, {local:%d/%m/%Y} às {local:%H:%M} (horário de Recife).\n"
             f"- Cliente: {nome}. Carro de interesse: {(lead.carro_texto or 'ainda não definido').split(' · ')[0]}.\n"
             f"- Já respondeu: {q or 'nada ainda'}.\n"
-            "- Não mande link de site nem de página: passe as informações do carro aqui na conversa e convide para a visita.\n"
+            "- Não mande link de site nem de página, exceto o do catálogo completo (ferramenta enviar_catalogo): passe as informações do carro aqui na conversa e convide para a visita.\n"
             "- Responda sempre à ÚLTIMA mensagem do cliente. Assuntos de mensagens antigas que já foram encaminhados não voltam a ser motivo para chamar o atendente.\n"
             "- Avaliação do carro ou moto da troca: você nunca informa valor. Diga que a avaliação é feita pessoalmente na loja, com o veículo, "
             "e siga para marcar a visita. Só chame o atendente se o cliente insistir em saber o valor antes de ir, ou pedir uma pessoa.\n"
-            "- Se o cliente pedir fotos do carro, use a ferramenta enviar_fotos; nunca diga que não pode enviar sem tentar.\n"
+            "- Se o cliente pedir fotos do carro, use enviar_fotos; se o carro não tiver fotos ou o cliente quiser ver mais opções, ofereça o catálogo completo com enviar_catalogo. Nunca diga que não pode enviar sem tentar.\n"
             "- Sempre escreva uma resposta ao cliente, mesmo depois de chamar o atendente (diga que um consultor continua a conversa).\n"
             + (f"- Esta conversa foi devolvida a você às {timezone.localtime(lead.ia_retomada_em):%H:%M}: o que o cliente pediu antes disso já foi "
                "encaminhado a uma pessoa da loja. Continue de onde a conversa parou e conduza para o agendamento da visita.\n" if lead.ia_retomada_em else "")
