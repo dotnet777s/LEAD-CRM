@@ -83,6 +83,21 @@ class FerramentasTests(TestCase):
         self.assertEqual(len(r["carros"]), 1)
         self.assertEqual(ia.executar("buscar_estoque", {"termo": "onix"}, l)["total"], 0)
 
+    def test_enviar_fotos_sem_foto_avisa_e_nao_promete(self):
+        v = novo_veiculo(modelo="Ka")
+        l, _ = lead_com_mensagem()
+        with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=[]):
+            r = ia.executar("enviar_fotos", {"id": v.pk}, l)
+        self.assertIn("erro", r)
+
+    def test_enviar_fotos_com_foto_confirma(self):
+        v = novo_veiculo(modelo="Ka")
+        l, _ = lead_com_mensagem()
+        with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=[mock.Mock(pk=1), mock.Mock(pk=2)]):
+            r = ia.executar("enviar_fotos", {"id": v.pk}, l)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["fotos"], 2)
+
     def test_agendar_visita_cria_agendamento_e_move_o_lead(self):
         Atividade.objects.create(nome="Visita à loja", duracao_min=30)
         l, _ = lead_com_mensagem()
@@ -156,6 +171,21 @@ class FilaTests(TestCase):
         lead_com_mensagem(quando=SEG_10H - timedelta(minutes=1))
         ia.rodar(SEG_10H, Falso(fala("oi")))
         self.assertEqual(SugestaoIA.objects.get().status, "pendente")
+
+    def test_automatico_manda_as_fotos_depois_do_texto(self):
+        self.modo("automatico")
+        v = novo_veiculo(modelo="Ka")
+        l, _ = lead_com_mensagem("Manda foto do Ka", quando=SEG_20H - timedelta(minutes=1))
+        falso = Falso(chama("enviar_fotos", id=v.pk), fala("Mandando as fotos do Ka aqui!"))
+        fotos = [mock.Mock(pk=7), mock.Mock(pk=8)]
+        with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=fotos):
+            self.assertEqual(ia.rodar(SEG_20H, falso), "automatica")
+            s = SugestaoIA.objects.get()
+            self.assertEqual(s.carro_das_fotos().pk, v.pk)
+            with mock.patch("captacao.whatsapp.enviar_texto") as txt, mock.patch("captacao.whatsapp.enviar_imagem") as img:
+                self.assertEqual(ia.rodar(s.enviar_em + timedelta(seconds=1), Falso()), "enviada")
+        txt.assert_called_once()
+        self.assertEqual(img.call_count, 2)
 
     def test_automatico_na_janela_envia_depois_do_atraso(self):
         self.modo("automatico")

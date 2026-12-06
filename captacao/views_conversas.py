@@ -205,7 +205,9 @@ class EnviarView(Base, View):
             services.marcar_atendimento(lead, request.user)
             sid = request.POST.get("sugestao", "")
             if sid.isdigit() and lead.sugestoes_ia.filter(pk=sid).exists():
-                ia_atendimento.registrar_envio(int(sid), texto)
+                sug = ia_atendimento.registrar_envio(int(sid), texto)
+                if sug:
+                    ia_atendimento.mandar_fotos(sug, lead, request.user, "")
         except whatsapp.WhatsAppErro as e:
             return _resposta(request, lead, str(e))
         return _resposta(request, lead)

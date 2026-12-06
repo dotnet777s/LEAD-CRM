@@ -1,6 +1,7 @@
 {% if sugestao %}<div class="ia-sug">
   <small>🤖 Sugestão da IA</small>
   <div class="ia-txt">{{ sugestao.texto }}</div>
+  {% with fc=sugestao.carro_das_fotos %}{% if fc %}<small>📷 As fotos do {{ fc.marca_fmt }} {{ fc.modelo_fmt }} {{ fc.ano }} vão junto ao usar.</small>{% endif %}{% endwith %}
   <div class="ia-bt"><button type="button" class="btn sm" onclick="var f=document.getElementById('c-form');f.texto.value=this.dataset.t;f.texto.dispatchEvent(new Event('input'));f.sugestao.value='{{ sugestao.pk }}';f.texto.focus()" data-t="{{ sugestao.texto }}">Usar</button>
     <button type="button" class="btn sec sm" hx-post="{% url 'captacao:conversa_acao' lead.pk 'ia_descartar' %}" hx-target="#c-conv" hx-swap="innerHTML">Descartar</button></div></div>
 {% elif ia_trabalhando %}<div class="ia-sug ia-esp">🤖 {% if ia_trabalhando == 'aguardando' %}A IA vai responder em instantes…{% else %}A IA está preparando a resposta…{% endif %}</div>{% endif %}

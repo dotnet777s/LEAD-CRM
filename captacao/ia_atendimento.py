@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from catalogo.models import Veiculo
 
-from . import services, telegram, utils
+from . import mensagens_carro, services, telegram, utils
 from .models import Agendamento, Atividade, ConfigIA, Lead, PromptIA, SugestaoIA, WhatsAppMensagem
 
 log = logging.getLogger(__name__)
@@ -58,6 +58,8 @@ FERRAMENTAS = [
          "termo": {"type": "string", "description": "marca ou modelo, ex.: argo, spin, hb20"},
          "preco_max": {"type": "number", "description": "preço máximo em reais"}}}},
     {"name": "ver_carro", "description": "Detalhes de um carro do estoque pelo id.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
+    {"name": "enviar_fotos", "description": "Manda as fotos de um carro ao cliente, logo depois da sua mensagem. Use quando ele pedir fotos, imagens ou 'ver o carro'.",
      "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
     {"name": "horarios_livres", "description": "Horários livres para visita nos próximos dias, já dentro do horário da loja.",
      "parameters": {"type": "object", "properties": {}}},
@@ -186,6 +188,15 @@ def executar(nome, args, lead, agora=None):
         if nome == "ver_carro":
             v = Veiculo.objects.filter(pk=int(args.get("id")), status__in=Veiculo.EM_LOJA).first()
             return _carro(v) if v else {"erro": "Carro não está mais disponível."}
+        if nome == "enviar_fotos":
+            v = Veiculo.objects.filter(pk=int(args.get("id")), status__in=Veiculo.EM_LOJA).first()
+            if not v:
+                return {"erro": "Carro não está mais disponível."}
+            n = len(mensagens_carro.fotos_do_carro(v))
+            if not n:
+                return {"erro": "Este carro ainda não tem fotos no sistema. Diga que vai pedir para um consultor enviar e convide para ver pessoalmente."}
+            return {"ok": True, "id": v.pk, "fotos": n,
+                    "aviso": "As fotos seguem logo depois da sua mensagem. Escreva uma frase curta dizendo que está enviando e siga a conversa."}
         if nome == "horarios_livres":
             return {"horarios": horarios_livres(agora), "endereco": settings.LOJA.get("endereco", "")}
         if nome == "agendar_visita":
@@ -306,6 +317,7 @@ def _sistema(lead, cfg, agora):
             "- Responda sempre à ÚLTIMA mensagem do cliente. Assuntos de mensagens antigas que já foram encaminhados não voltam a ser motivo para chamar o atendente.\n"
             "- Avaliação do carro ou moto da troca: você nunca informa valor. Diga que a avaliação é feita pessoalmente na loja, com o veículo, "
             "e siga para marcar a visita. Só chame o atendente se o cliente insistir em saber o valor antes de ir, ou pedir uma pessoa.\n"
+            "- Se o cliente pedir fotos do carro, use a ferramenta enviar_fotos; nunca diga que não pode enviar sem tentar.\n"
             "- Sempre escreva uma resposta ao cliente, mesmo depois de chamar o atendente (diga que um consultor continua a conversa).\n"
             + (f"- Esta conversa foi devolvida a você às {timezone.localtime(lead.ia_retomada_em):%H:%M}: o que o cliente pediu antes disso já foi "
                "encaminhado a uma pessoa da loja. Continue de onde a conversa parou e conduza para o agendamento da visita.\n" if lead.ia_retomada_em else "")
@@ -431,12 +443,29 @@ def _enviar_vencidas(agora):
             return "descartada"
         try:
             whatsapp.enviar_texto(lead, s.texto, origem="ia")
+            mandar_fotos(s, lead)
         except whatsapp.WhatsAppErro as e:
             SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.FALHOU, erro=str(e)[:300], resolvido_em=agora)
             return "falhou"
         SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.AUTOMATICA, final=s.texto, resolvido_em=agora)
         return "enviada"
     return None
+
+
+def mandar_fotos(sugestao, lead, usuario=None, origem="ia"):
+    """Envia as fotos que a IA pediu (ferramenta enviar_fotos). Falha nas fotos não desfaz a mensagem de texto."""
+    from . import whatsapp
+    carro = sugestao.carro_das_fotos()
+    if not carro:
+        return 0
+    n = 0
+    try:
+        for f in mensagens_carro.fotos_do_carro(carro, 6):
+            whatsapp.enviar_imagem(lead, mensagens_carro.url_foto(f), "", usuario, origem)
+            n += 1
+    except whatsapp.WhatsAppErro as e:
+        log.warning("ia: fotos do lead %s: %s", lead.pk, e)
+    return n
 
 
 # ---------------------------------------------------------------- aprendizado: o que o atendente fez com a sugestão

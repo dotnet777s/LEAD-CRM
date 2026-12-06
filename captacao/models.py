@@ -909,6 +909,14 @@ class SugestaoIA(models.Model):
     class Meta:
         ordering = ["-criado_em", "-pk"]
 
+    def carro_das_fotos(self):
+        """Carro cujas fotos a IA quer mandar junto com a resposta (ferramenta enviar_fotos), ou None."""
+        from catalogo.models import Veiculo
+        for x in self.passos or []:
+            if x.get("ferramenta") == "enviar_fotos" and (x.get("resultado") or {}).get("ok"):
+                return Veiculo.objects.filter(pk=x["resultado"].get("id")).first()
+        return None
+
 
 class MelhoriaIA(models.Model):
     """Mudança que a análise propõe para o prompt da IA. Só entra depois de aprovada por uma pessoa."""
