@@ -3,7 +3,7 @@ from django.urls import reverse_lazy
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import views, views_anuncios, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_ia, views_painel, views_publico as pub, views_studio, views_video
+from . import views, views_anuncios, views_app, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_ia, views_painel, views_publico as pub, views_studio, views_video
 
 app_name = "captacao"
 
@@ -153,4 +153,9 @@ urlpatterns = [
     path("entrar/", auth_views.LoginView.as_view(template_name="captacao/login.html",
                                                  redirect_authenticated_user=True), name="entrar"),
     path("sair/", auth_views.LogoutView.as_view(), name="sair"),
+    path("sw.js", views_app.service_worker, name="sw"),
+    path("offline/", views_app.offline, name="offline"),
+    path("app/push/chave/", views_app.push_chave, name="push_chave"),
+    path("app/push/inscrever/", views_app.push_inscrever, name="push_inscrever"),
+    path("app/push/sair/", views_app.push_sair, name="push_sair"),
 ]

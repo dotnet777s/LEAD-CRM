@@ -12,7 +12,7 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
-from . import utils
+from . import push, utils
 from .models import Lead, NotificacaoTelegram, TelegramVinculo
 
 log = logging.getLogger(__name__)
@@ -163,7 +163,8 @@ def botoes_lead(lead):
 
 
 def avisar_novo_lead(lead):
-    """Lead novo: avisa o SDR (todo chat vinculado)."""
+    """Lead novo: avisa o SDR (todo chat vinculado) e quem instalou o app."""
+    push.avisar("Novo lead", f"{lead.nome} · {(lead.carro_texto or 'sem carro definido').split(' · ')[0]}", f"/lead/{lead.pk}/", f"novo-{lead.pk}")
     if not configurado():
         return 0
     n = 0
@@ -175,6 +176,7 @@ def avisar_novo_lead(lead):
 
 def avisar_ia_passou(lead, motivo, resumo):
     """A IA de pré-atendimento passou a conversa para uma pessoa: o SDR precisa assumir."""
+    push.avisar("IA passou a conversa", f"{lead.nome}: {motivo}", f"/conversas/?lead={lead.pk}", f"ia-{lead.pk}")
     if not configurado():
         return 0
     texto = (f"🤖 <b>IA PASSOU A CONVERSA</b>\n\n👤 <b>{esc(lead.nome)}</b>\n📱 {esc(lead.telefone_formatado)}\n"
@@ -203,7 +205,8 @@ def avisar_retorno_portal(lead, portal, carro):
 
 
 def avisar_mensagem_whatsapp(lead, texto, wamid, followup_parou=False):
-    """O cliente escreveu no WhatsApp (API oficial): avisa o SDR com o trecho da mensagem."""
+    """O cliente escreveu no WhatsApp: avisa o SDR com o trecho da mensagem."""
+    push.avisar(lead.nome, (texto or "Nova mensagem")[:140], f"/conversas/?lead={lead.pk}", f"msg-{lead.pk}")
     if not configurado():
         return 0
     extra = "\n⏹ Follow-up parado automaticamente." if followup_parou else ""

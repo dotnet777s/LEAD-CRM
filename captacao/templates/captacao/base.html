@@ -8,6 +8,9 @@
 <meta name="theme-color" content="#090d12">
 <link rel="icon" href="{% static 'captacao/favicon.png' %}">
 <link rel="manifest" href="{% static 'captacao/manifest.webmanifest' %}">
+<link rel="apple-touch-icon" href="{% static 'captacao/icone-192.png' %}">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TopCar CRM"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>(function(){try{var t=localStorage.getItem('tema');if(!t)t='dark';document.documentElement.setAttribute('data-theme',t);
 if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('recolher');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 <link rel="stylesheet" href="{% static 'captacao/crm.css' %}">
@@ -77,6 +80,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
       <details class="usuario"><summary aria-label="Minha conta"><span class="av-u">{{ request.user.first_name|default:request.user.username|slice:":1"|upper }}</span></summary>
         <div class="menu-u"><div class="quem"><b>{{ request.user.first_name|default:request.user.username }}</b><small>{{ request.user.username }}</small></div>
           <a href="{% url 'captacao:conta' %}"><svg class="i"><use href="#s-user"/></svg>Minha conta</a>
+          <div id="app-opcoes" class="app-opcoes"></div>
           <form method="post" action="{% url 'captacao:sair' %}">{% csrf_token %}<button><svg class="i"><use href="#s-out"/></svg>Sair</button></form></div></details>
     </header>
     <div class="conteudo">{% block content %}{% endblock %}</div>
@@ -102,6 +106,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
 <dialog id="dlg"><div id="dlg-box"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="{% static 'captacao/crm.js' %}"></script>
+<script src="{% static 'captacao/app.js' %}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 {% endwith %}

@@ -1,2 +1,4 @@
-{"name":"TopCar CRM","short_name":"TopCar CRM","start_url":"/conversas/","scope":"/","display":"standalone","background_color":"#070a0e","theme_color":"#070a0e",
- "icons":[{"src":"icone-192.png","sizes":"192x192","type":"image/png"},{"src":"icone-512.png","sizes":"512x512","type":"image/png"}]}
+{"id":"/conversas/","name":"TopCar CRM","short_name":"TopCar CRM","description":"Leads, conversas e agenda da TopCar Veículos.","lang":"pt-BR",
+ "start_url":"/conversas/","scope":"/","display":"standalone","orientation":"portrait","background_color":"#070a0e","theme_color":"#090d12",
+ "icons":[{"src":"icone-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icone-512.png","sizes":"512x512","type":"image/png","purpose":"any"}],
+ "shortcuts":[{"name":"Conversas","url":"/conversas/"},{"name":"Funil","url":"/"},{"name":"Agenda","url":"/agenda/"}]}

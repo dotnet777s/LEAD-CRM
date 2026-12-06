@@ -16,3 +16,4 @@ numpy==2.5.5
 edge-tts==7.4.2
 opencv-python-headless==5.1.0.95
 playwright==1.65.2
+pywebpush==2.5.0

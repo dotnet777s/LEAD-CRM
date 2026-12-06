@@ -928,3 +928,34 @@ class MelhoriaIA(models.Model):
 
     class Meta:
         ordering = ["-criado_em", "-pk"]
+
+
+class ConfigPush(models.Model):
+    """Chaves VAPID dos avisos no celular (geradas sozinhas na primeira vez; uma linha só)."""
+    chave_privada = models.TextField(blank=True)
+    chave_publica = models.CharField(max_length=200, blank=True)
+
+    @classmethod
+    def obter(cls):
+        c, _ = cls.objects.get_or_create(pk=1)
+        if not c.chave_privada:
+            import base64
+            from cryptography.hazmat.primitives import serialization
+            from py_vapid import Vapid
+            v = Vapid()
+            v.generate_keys()
+            c.chave_privada = v.private_pem().decode()
+            c.chave_publica = base64.urlsafe_b64encode(v.public_key.public_bytes(
+                serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)).decode().rstrip("=")
+            c.save()
+        return c
+
+
+class PushInscricao(models.Model):
+    """Aparelho que aceitou receber avisos do CRM."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_inscricoes")
+    endpoint = models.TextField(unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    aparelho = models.CharField(max_length=120, blank=True)
+    criado_em = models.DateTimeField(default=timezone.now)
