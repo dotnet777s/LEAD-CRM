@@ -13,28 +13,12 @@ from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
 
+from . import textos_padrao, utils
 from .models import FollowUp, FollowUpConfig, FollowUpPasso, FollowUpTentativa, Historico, Lead, WhatsAppMensagem
 
 LETRAS = "ABC"
 
-PASSOS_PADRAO = [
-    dict(ordem=1, espera_dias=0, espera_horas=1, hora_envio=None, variantes=[
-        "Olá, {nome}! Tudo bem? Aqui é da TopCar Veículos. Passando para saber se ficou alguma dúvida sobre {carro}. Posso ajudar com valores ou condições?",
-        "Olá, {nome}, tudo bem? Falo da TopCar Veículos. Você demonstrou interesse em {carro}. Ainda faz sentido para você? Fico à disposição.",
-        "Olá, {nome}! Sei que a rotina é corrida, então serei breve: continuo à disposição para ajudar com {carro}. Quer retomar de onde paramos?"]),
-    dict(ordem=2, espera_dias=1, espera_horas=0, hora_envio=10, variantes=[
-        "Olá, {nome}! Conseguiu ver minha mensagem anterior? Posso enviar mais fotos e as condições de pagamento de {carro}.",
-        "{nome}, passando rapidamente: se quiser, simulo a parcela de {carro} com a entrada que você preferir.",
-        "Olá, {nome}! Se ainda estiver pensando em {carro}, posso te mostrar também outras opções parecidas. Quer ver?"]),
-    dict(ordem=3, espera_dias=2, espera_horas=0, hora_envio=10, variantes=[
-        "Olá, {nome}! Surgiram algumas opções interessantes aqui na loja. Você ainda está procurando um carro?",
-        "{nome}, tudo bem? Queria saber se você ainda tem interesse em {carro}. Se sim, passo as condições atuais.",
-        "Olá, {nome}, uma pergunta rápida: você ainda busca um carro ou já resolveu? Assim sei como ajudar melhor."]),
-    dict(ordem=4, espera_dias=3, espera_horas=0, hora_envio=10, variantes=[
-        "Olá, {nome}! Como não tivemos retorno, vou encerrar o atendimento por agora para não incomodar. Quando quiser retomar, é só me chamar por aqui.",
-        "Olá, {nome}, vou pausar nosso atendimento por aqui. Se ainda fizer sentido, responda esta mensagem que continuamos de onde paramos.",
-        "{nome}, não quero ser insistente, então este é meu último contato por ora. Se precisar, estou à disposição."]),
-]
+PASSOS_PADRAO = textos_padrao.PASSOS
 
 
 def garantir_passos():
@@ -175,13 +159,9 @@ def montar_mensagem(fu, passo=None, usuario=None):
         return ""
     cfg = FollowUpConfig.obter()
     texto = cfg.texto_portal if fu.imediato and cfg.texto_portal.strip() else passo.variantes[fu.variante % len(passo.variantes)]
-    nome = (fu.lead.nome or "").strip()
-    if nome.startswith("Cliente do portal"):
-        nome = ""
-    if cfg.primeiro_nome and nome:
-        nome = nome.split()[0]
+    nome = utils.so_nome(fu.lead.nome, primeiro=cfg.primeiro_nome)
     carro = (fu.lead.carro_texto or "").split(" · ")[0] or "o carro que você viu"
-    return texto.replace("{nome}", nome.title() if nome else "tudo bem").replace("{carro}", carro)
+    return utils.preencher_nome(texto, nome).replace("{carro}", carro)
 
 
 def total_passos():

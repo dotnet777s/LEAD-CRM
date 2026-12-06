@@ -133,7 +133,7 @@ class ConversasTests(Logado):
         self.assertEqual(corpo["mediatype"], "image")
         self.assertIn("https://contato.topcarpe.com.br/foto/", corpo["media"])
         self.assertIn("R$ 59.900", corpo["caption"])
-        self.assertIn("/v/", corpo["caption"])
+        self.assertNotIn("http", corpo["caption"])
         l.refresh_from_db()
         self.assertEqual(l.veiculo_id, v.pk)
 

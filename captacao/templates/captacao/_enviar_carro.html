@@ -1,0 +1,15 @@
+<form class="env-carro" hx-post="{% url 'captacao:conversa_carro' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML">
+  <h2>Enviar carro para {{ lead.nome|truncatechars:24 }}</h2>
+  {% if not carro %}<p>Nenhum carro com fotos no estoque agora.</p>{% else %}
+  <label>Carro
+    <select name="carro" hx-get="{% url 'captacao:conversa_carro_form' lead.pk %}" hx-trigger="change" hx-target="#dlg-box" hx-include="this">
+      {% for c in carros %}<option value="{{ c.pk }}" {% if c.pk == carro.pk %}selected{% endif %}>{{ c.marca_fmt }} {{ c.modelo_fmt }} {{ c.versao_fmt }} {{ c.ano }} · {{ c.valor_venda|floatformat:0 }}</option>{% endfor %}
+    </select></label>
+  <div class="ec-prev">{% if capa %}<img src="{% url 'captacao:foto' capa.pk 400 %}" alt="">{% endif %}
+    <textarea name="legenda" rows="12" maxlength="1000">{{ legenda }}</textarea></div>
+  <div class="ec-modo">
+    <label><input type="radio" name="modo" value="capa" checked> <b>Só a capa</b><small>1 foto com o texto</small></label>
+    <label><input type="radio" name="modo" value="completo"> <b>Catálogo completo</b><small>até {{ n_fotos }} fotos, o texto vai na primeira</small></label></div>
+  <div class="ec-bt"><button type="button" class="btn sec" onclick="document.getElementById('dlg').close()">Cancelar</button><button class="btn">Enviar</button></div>
+  {% endif %}
+</form>

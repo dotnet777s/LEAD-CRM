@@ -15,17 +15,20 @@
 
 <div class="barra-acoes">
   <button type="button" hx-get="{% url 'captacao:lead' lead.pk %}" hx-target="#dlg-box">🗒 Ficha</button>
-  <a href="{% url 'captacao:agenda' %}?lead={{ lead.pk }}">📅 Agendar</a>
   <button type="button" data-preencher="{% url 'captacao:conversa_simular' lead.pk %}">🧮 Simular</button>
-  <button type="button" data-abrir="#prog-box">⏱ Programar</button>
   <button type="button" data-preencher="{% url 'captacao:conversa_localizacao' lead.pk %}">📍 Localização</button>
-  <button type="button" data-abrir="#coment-box">📌 Fixar comentário</button>
-  <details class="pop"><summary>🙋 Atendente{% if lead.vendedor %}: {{ lead.vendedor.first_name|default:lead.vendedor.username }}{% endif %}</summary>
+  <button type="button" data-abrir="#prog-box">⏱ Programar</button>
+  <details class="pop mais-acoes"><summary>⋯ Mais</summary>
+    <div class="pop-box lista-mais">
+      <button type="button" data-abrir="#coment-box">📌 Fixar comentário</button>
+      {% if fu %}<button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'pausar_followup' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if fu.status == 'pausado' %}▶ Retomar follow-up{% else %}⏸ Pausar follow-up{% endif %}</button>{% endif %}
+      <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'fixar' %}" hx-target="#c-conv" hx-swap="innerHTML">📌 {% if lead.fixada %}Desafixar conversa{% else %}Fixar conversa{% endif %}</button>
+      <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'nao_lida' %}" hx-swap="none" onclick="document.getElementById('chat').classList.remove('em-conversa')">✉ Marcar como não lida</button>
+      <details class="pop"><summary>🙋 Atendente{% if lead.vendedor %}: {{ lead.vendedor.first_name|default:lead.vendedor.username }}{% endif %}</summary>
     <form class="pop-box" hx-post="{% url 'captacao:conversa_acao' lead.pk 'atendente' %}" hx-target="#c-conv" hx-swap="innerHTML"><select name="atendente"><option value="">Sem atendente</option>{% for u in atendentes %}<option value="{{ u.pk }}" {% if u.pk == lead.vendedor_id %}selected{% endif %}>{{ u.first_name|default:u.username }}</option>{% endfor %}</select><button class="btn sm">Salvar</button></form></details>
-  {% if ia_modo != 'desligado' %}<button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'ia_pausar' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if lead.ia_pausada or lead.ia_passou_em %}▶ Liberar a IA{% else %}⏸ Pausar a IA{% endif %}</button>{% endif %}
-  {% if fu %}<button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'pausar_followup' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if fu.status == 'pausado' %}▶ Retomar follow-up{% else %}⏸ Pausar follow-up{% endif %}</button>{% endif %}
-  <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'fixar' %}" hx-target="#c-conv" hx-swap="innerHTML">📌 {% if lead.fixada %}Desafixar conversa{% else %}Fixar conversa{% endif %}</button>
-  <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'nao_lida' %}" hx-swap="none" onclick="document.getElementById('chat').classList.remove('em-conversa')">✉ Não lida</button>
+      <details class="pop"><summary>🤖 IA: {{ lead.get_ia_modo_display }}{% if lead.ia_passou_em %} (passou){% endif %}</summary>
+    <form class="pop-box" hx-post="{% url 'captacao:conversa_acao' lead.pk 'ia_modo' %}" hx-target="#c-conv" hx-swap="innerHTML"><select name="modo">{% for v, r in ia_modos %}<option value="{{ v }}" {% if v == lead.ia_modo %}selected{% endif %}>{{ r }}</option>{% endfor %}</select><button class="btn sm">Salvar</button></form></details>
+    </div></details>
 </div>
 
 <div class="barra-funil">
@@ -48,11 +51,7 @@
   {% if erro %}<div class="err" style="margin:0">{{ erro }}</div>{% endif %}
   {% if not api %}<div class="aviso-jan">O WhatsApp ainda não está ligado ao CRM. <a class="btn sm" style="margin-left:6px" target="_blank" rel="noopener" href="{{ lead.whatsapp_url }}">Abrir no WhatsApp do celular</a></div>
   {% elif not conectado %}<div class="aviso-jan">O WhatsApp está desconectado: as mensagens não saem. <a href="{% url 'captacao:wa_conexao' %}">Reconectar</a></div>{% endif %}
-  {% if sugestao %}<div class="ia-sug" style="margin:6px 10px;padding:8px 10px;border:1px solid var(--bd,#ddd);border-radius:8px;background:rgba(80,120,255,.07)">
-    <small style="color:var(--mu)">🤖 Sugestão da IA</small>
-    <div style="white-space:pre-wrap;margin:4px 0 6px">{{ sugestao.texto }}</div>
-    <button type="button" class="btn sm" onclick="var f=document.getElementById('c-form');f.texto.value=this.dataset.t;f.sugestao.value='{{ sugestao.pk }}';f.texto.focus()" data-t="{{ sugestao.texto }}">Usar</button>
-    <button type="button" class="btn sec sm" hx-post="{% url 'captacao:conversa_acao' lead.pk 'ia_descartar' %}" hx-target="#c-conv" hx-swap="innerHTML">Descartar</button></div>{% endif %}
+  <div id="c-sug" hx-get="{% url 'captacao:conversa_sugestao' lead.pk %}" hx-trigger="every 4s" hx-swap="innerHTML">{% include "captacao/_sugestao_ia.html" %}</div>
   <div id="responder-box" class="responder-box" hidden><div><small>Respondendo a</small><span id="responder-txt"></span></div><button type="button" id="responder-x" title="Cancelar">×</button></div>
   {% if api %}
   <form id="f-anexo" hx-post="{% url 'captacao:conversa_arquivo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" hx-encoding="multipart/form-data">
@@ -66,7 +65,9 @@
         <button type="button" data-anexo="image/*,video/*">📷 Fotos e vídeos</button>
         <button type="button" data-anexo=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,application/*">📄 Documento</button>
         <button type="button" data-anexo="audio/*">🎵 Áudio (arquivo)</button>
+        <button type="button" hx-get="{% url 'captacao:conversa_carro_form' lead.pk %}" hx-target="#dlg-box" {% if lead.nao_contatar %}disabled{% endif %}>🚗 Enviar carro</button>
       </div></details>
+    {% if rapidas %}<details class="pop rapidas"><summary title="Respostas rápidas">⚡</summary><div class="pop-box lista-rap">{% for r in rapidas %}<button type="button" data-rapida="{{ r.texto }}"><b>{{ r.titulo }}</b><small>{{ r.texto|truncatechars:70 }}</small></button>{% endfor %}</div></details>{% endif %}
     <details class="pop emoji"><summary title="Emoji">😊</summary><div class="pop-box grade-emoji">{% for e in "😊😁😂🙏👍👏🔥🚗🔑💰📅✅😉🤝📍⭐🎉" %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div></details>
     <form hx-post="{% url 'captacao:conversa_enviar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" id="c-form">
       <input type="hidden" name="responder" class="in-responder"><input type="hidden" name="sugestao" value="">
@@ -80,7 +81,6 @@
       <select id="c-rapidas" aria-label="Respostas rápidas"><option value="">Respostas rápidas</option>{% for r in rapidas %}<option value="{{ r.texto }}">{{ r.titulo }}</option>{% endfor %}</select>
       {% if api %}
       <form hx-post="{% url 'captacao:conversa_modelo' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" style="display:flex;gap:6px"><select name="modelo" aria-label="Modelo"><option value="">Modelos</option>{% for m in modelos %}<option value="{{ m.pk }}">{{ m.nome }}</option>{% endfor %}</select><button class="btn sec sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar modelo</button></form>
-      <form hx-post="{% url 'captacao:conversa_carro' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" style="display:flex;gap:6px"><select name="carro" aria-label="Carro"><option value="">Enviar um carro</option>{% for c in carros %}<option value="{{ c.pk }}">{{ c.marca_fmt }} {{ c.modelo_fmt }} {{ c.ano }}</option>{% endfor %}</select><button class="btn sec sm" {% if lead.nao_contatar %}disabled{% endif %}>Enviar foto</button></form>
       {% endif %}
     </div>
     <details class="dprog" id="prog-box" {% if programadas %}open{% endif %}><summary>Programar uma mensagem{% if programadas %} ({{ programadas|length }}){% endif %}</summary>

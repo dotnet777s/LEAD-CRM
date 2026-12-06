@@ -434,7 +434,7 @@ class PortalNaHoraTests(TestCase):
         l = self.chegar()
         self.assertEqual(envios.rodar(), "followup")
         texto = req.call_args.kwargs["json"]["text"]
-        self.assertIn("Olá, Joao! Aqui é da TopCar Veículos. Recebemos seu interesse em Fiat Argo 2022", texto)
+        self.assertIn("Olá, Joao! 👋" + chr(10) * 2 + "Aqui é da TopCar Veículos. Recebemos seu interesse no Fiat Argo 2022", texto)
         fu = l.followups.get()
         self.assertEqual((fu.imediato, fu.passo_atual), (False, 2))
         self.assertTrue(fu.tentativas.get().primeiro_contato)

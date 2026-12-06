@@ -4,6 +4,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from . import textos_padrao
+
 
 class Lead(models.Model):
     """Lead do CRM (tabela própria; o estoque só é lido, via catalogo.Veiculo)."""
@@ -66,6 +68,8 @@ class Lead(models.Model):
     email = models.EmailField(blank=True, db_default="")
     nao_contatar = models.BooleanField("Não quer receber mensagens", default=False, db_default=False)
     ia_pausada = models.BooleanField("IA pausada neste lead", default=False, db_default=False)
+    ia_modo = models.CharField("IA nesta conversa", max_length=10, blank=True, default="", db_default="",
+                               choices=[("", "Padrão da loja"), ("desligado", "Desligada"), ("sugerir", "Só sugere"), ("automatico", "Responde sozinha")])
     ia_passou_em = models.DateTimeField("IA passou para um atendente em", null=True, blank=True)
     etiquetas = models.ManyToManyField("Etiqueta", blank=True, related_name="leads")
     aniversario = models.DateField("Aniversário", null=True, blank=True)
@@ -333,8 +337,7 @@ class FollowUpConfig(models.Model):
     auto_desde = models.DateTimeField(null=True, blank=True)      # o envio automático só pega passos vencidos depois disto
     texto_portal = models.TextField(
         "Primeira mensagem de quem chega por e-mail dos portais", max_length=900,
-        default="Olá, {nome}! Aqui é da TopCar Veículos. Recebemos seu interesse em {carro}. "
-                "Posso te passar mais detalhes e as condições de pagamento?")
+        default=textos_padrao.TEXTO_PORTAL)
     # ritmo dos envios automáticos (follow-up, agenda, avisos, campanhas): número que dispara em rajada é bloqueado
     intervalo_min_seg = models.PositiveIntegerField("Intervalo mínimo entre envios (s)", default=60)
     intervalo_max_seg = models.PositiveIntegerField("Intervalo máximo entre envios (s)", default=180)
@@ -728,12 +731,9 @@ class AgendaConfig(models.Model):
     lembrete_24h = models.BooleanField("Lembrete 1 dia antes", default=True)
     lembrete_2h = models.BooleanField("Lembrete 2 horas antes", default=True)
     pos_visita = models.BooleanField("Agradecer depois da visita", default=True)
-    txt_confirmacao = models.TextField(default="Olá, {nome}! Sua visita à TopCar Veículos está agendada para {dia}, {data}, às {hora}. "
-                                               "Endereço: {endereco}. Qualquer imprevisto, é só avisar por aqui.")
-    txt_lembrete = models.TextField(default="Olá, {nome}! Lembrando da sua visita à TopCar Veículos {quando}, às {hora}. "
-                                            "Endereço: {endereco}. Te esperamos!")
-    txt_pos = models.TextField(default="Olá, {nome}! Obrigado pela visita à TopCar Veículos. Se ficou alguma dúvida ou quiser simular "
-                                       "o pagamento, é só me chamar por aqui.")
+    txt_confirmacao = models.TextField(default=textos_padrao.CONFIRMACAO)
+    txt_lembrete = models.TextField(default=textos_padrao.LEMBRETE)
+    txt_pos = models.TextField(default=textos_padrao.POS)
     modelo_confirmacao = models.ForeignKey("ModeloWhatsApp", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     modelo_lembrete = models.ForeignKey("ModeloWhatsApp", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     modelo_pos = models.ForeignKey("ModeloWhatsApp", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

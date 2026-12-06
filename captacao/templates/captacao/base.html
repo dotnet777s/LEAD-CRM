@@ -65,6 +65,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
       <a href="{% url 'captacao:carros' %}" class="{% if rota == 'carros' %}on{% endif %}"><svg class="i"><use href="#s-car"/></svg><span>Carros</span></a>
       <a href="{% url 'captacao:estudio_carros' %}" class="{% if rota == 'estudio_hoje' or rota == 'estudio_esteira' or rota == 'estudio_carros' or rota == 'estudio_carro' or rota == 'estudio_roteiros' or rota == 'estudio_editor' %}on{% endif %}"><svg class="i"><use href="#s-film"/></svg><span>Studio</span></a>
       <a href="{% url 'captacao:conteudo_semana' %}" class="{% if rota == 'conteudo_semana' or rota == 'conteudo_postagens' %}on{% endif %}"><svg class="i"><use href="#s-cal2"/></svg><span>Conteúdo</span></a>
+      {% if eh_gestor %}<a href="{% url 'captacao:anuncios' %}" class="{% if rota == 'anuncios' %}on{% endif %}"><svg class="i"><use href="#s-mega"/></svg><span>Anúncios</span></a>{% endif %}
       <div class="sep"></div>
       <a href="{% url 'captacao:visao_geral' %}" class="{% if rota == 'visao_geral' or rota == 'painel' or rota == 'funil_form' or rota == 'eventos' %}on{% endif %}"><svg class="i"><use href="#s-chart"/></svg><span>Resultados</span></a>
       <a href="{% url 'captacao:configuracoes' %}" class="{% if rota == 'configuracoes' or rota == 'modelos' or rota == 'etapas' or rota == 'etapa_editar' or rota == 'funil_config' or rota == 'wa_conexao' or rota == 'equipe' or rota == 'conta' or rota == 'senha' or rota == 'followup_config' %}on{% endif %}"><svg class="i"><use href="#s-cog"/></svg><span>Configurações</span></a>
@@ -91,6 +92,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
     <a href="{% url 'captacao:carros' %}"><svg class="i"><use href="#s-car"/></svg>Carros</a>
     <a href="{% url 'captacao:estudio_carros' %}"><svg class="i"><use href="#s-film"/></svg>Studio</a>
     <a href="{% url 'captacao:conteudo_semana' %}"><svg class="i"><use href="#s-cal2"/></svg>Conteúdo</a>
+    {% if eh_gestor %}<a href="{% url 'captacao:anuncios' %}"><svg class="i"><use href="#s-mega"/></svg>Anúncios</a>{% endif %}
     <a href="{% url 'captacao:visao_geral' %}"><svg class="i"><use href="#s-chart"/></svg>Resultados</a>
     <a href="{% url 'captacao:configuracoes' %}"><svg class="i"><use href="#s-cog"/></svg>Configurações</a>
     <a href="{% url 'captacao:conta' %}"><svg class="i"><use href="#s-user"/></svg>Minha conta</a>

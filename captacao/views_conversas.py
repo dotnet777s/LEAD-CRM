@@ -17,7 +17,7 @@ from django.views.generic import TemplateView
 
 from catalogo.models import Veiculo
 
-from . import audio, fotos, followup, funil, ia_atendimento, services, utils, whatsapp
+from . import audio, fotos, followup, funil, ia_atendimento, mensagens_carro, services, utils, whatsapp
 from .models import ConfigIA, Etiqueta, FollowUp, Historico, Lead, MensagemProgramada, ModeloWhatsApp, RespostaRapida, SugestaoIA, WhatsAppMensagem
 from .views import Base, eh_gestor, leads_visiveis, trigger
 
@@ -128,7 +128,7 @@ def _contexto_conversa(request, lead, erro=""):
     if fu:
         fu.pos, fu.total = followup.posicao(fu)
     etapa = funil.mapa().get(lead.etapa)
-    return {"sugestao": _sugestao_pendente(lead), "ia_modo": ConfigIA.obter().modo,
+    return {**_estado_ia(lead), "ia_modo": ConfigIA.obter().modo, "ia_modos": Lead._meta.get_field("ia_modo").choices,
             "lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "conectado": whatsapp.conectado(),
             "rapidas": RespostaRapida.objects.all(), "modelos": ModeloWhatsApp.objects.filter(status="APPROVED"), "reacoes": REACOES,
             "carros": Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0).order_by("marca", "modelo"),
@@ -146,6 +146,16 @@ def _sugestao_pendente(lead):
     return s
 
 
+def _estado_ia(lead):
+    """Contexto da caixa de sugestão: a sugestão pendente ou o que a IA está fazendo agora."""
+    ctx = {"lead": lead, "sugestao": _sugestao_pendente(lead), "ia_trabalhando": ""}
+    if not ctx["sugestao"]:
+        s = lead.sugestoes_ia.filter(status__in=[SugestaoIA.Status.GERANDO, SugestaoIA.Status.AGUARDANDO],
+                                     criado_em__gte=timezone.now() - timedelta(minutes=3)).first()
+        ctx["ia_trabalhando"] = s.status if s else ""
+    return ctx
+
+
 def _marcar_lidas(lead):
     nao = list(lead.mensagens_wa.filter(direcao="in", lida=False))
     if nao:
@@ -154,6 +164,12 @@ def _marcar_lidas(lead):
     if lead.marcada_nao_lida:
         lead.marcada_nao_lida = False
         lead.save(update_fields=["marcada_nao_lida"])
+
+
+class SugestaoIAView(Base, View):
+    def get(self, request, pk):
+        lead = self.lead(request, pk)
+        return render(request, "captacao/_sugestao_ia.html", _estado_ia(lead))
 
 
 class ConversaView(Base, View):
@@ -258,8 +274,22 @@ class ModeloEnvioView(Base, View):
         return _resposta(request, lead)
 
 
+class CarroFormView(Base, View):
+    """Janela "Enviar carro": escolhe ou troca o carro, ajusta o texto e decide entre só a capa ou todas as fotos."""
+    def get(self, request, pk):
+        lead = self.lead(request, pk)
+        carros = list(Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0).order_by("marca", "modelo"))
+        pedido = request.GET.get("carro", "")
+        carro = next((c for c in carros if str(c.pk) == pedido), None) or next((c for c in carros if c.pk == lead.veiculo_id), None) or (carros[0] if carros else None)
+        capas = fotos.capas([c.pk for c in carros]) if carros else {}
+        return render(request, "captacao/_enviar_carro.html", {
+            "lead": lead, "carros": carros, "carro": carro, "legenda": mensagens_carro.legenda(carro, lead) if carro else "",
+            "n_fotos": min(carro.total_fotos, mensagens_carro.MAX_FOTOS) if carro else 0,
+            "capa": capas.get(carro.pk) if carro else None})
+
+
 class CarroEnvioView(Base, View):
-    """Manda a foto principal do carro com preço e o link da página."""
+    """Manda o carro: a capa com o texto, ou todas as fotos (o texto vai na primeira)."""
     def post(self, request, pk):
         lead = self.lead(request, pk)
         carro = Veiculo.objects.filter(pk=request.POST.get("carro", "")).first() if request.POST.get("carro", "").isdigit() else None
@@ -267,14 +297,13 @@ class CarroEnvioView(Base, View):
             return _resposta(request, lead, "Escolha um carro.")
         if lead.nao_contatar:
             return _resposta(request, lead, "Este cliente pediu para não receber mensagens.")
-        capa = fotos.capas([carro.pk]).get(carro.pk)
-        link = f"{settings.SITE_URL}{reverse('captacao:captura', args=[carro.pk, utils.slug_veiculo(carro)])}"
-        legenda = (f"{carro.marca_fmt} {carro.modelo_fmt} {carro.versao_fmt} {carro.ano}".replace("  ", " ").strip()
-                   + f"\n{utils.preco_brl(carro.valor_venda)}\nVeja fotos e simule: {link}")
+        legenda = (request.POST.get("legenda") or "").strip()[:1000] or mensagens_carro.legenda(carro, lead)
+        todas = request.POST.get("modo") == "completo"
         try:
-            if capa:
-                foto_url = f"{settings.SITE_URL}{reverse('captacao:foto', args=[capa.pk, 1200])}"
-                whatsapp.enviar_imagem(lead, foto_url, legenda, request.user)
+            lista = mensagens_carro.fotos_do_carro(carro, mensagens_carro.MAX_FOTOS if todas else 1)
+            if lista:
+                for i, f in enumerate(lista):
+                    whatsapp.enviar_imagem(lead, mensagens_carro.url_foto(f), legenda if i == 0 else "", request.user)
             else:
                 whatsapp.enviar_texto(lead, legenda, request.user)
             if not lead.veiculo_id:
@@ -284,7 +313,8 @@ class CarroEnvioView(Base, View):
             services.marcar_atendimento(lead, request.user)
         except whatsapp.WhatsAppErro as e:
             return _resposta(request, lead, str(e))
-        return _resposta(request, lead)
+        r = render(request, "captacao/_conversa.html", _contexto_conversa(request, lead))
+        return trigger(r, conversasAtualizar=1, fecharDlg=1)
 
 
 class NotaInternaView(Base, View):
@@ -342,6 +372,12 @@ class AcaoConversaView(Base, View):
             s = _sugestao_pendente(lead)
             if s:
                 ia_atendimento.descartar(s.pk)
+        elif acao == "ia_modo":
+            modo = p.get("modo", "")
+            if modo in ("", "desligado", "sugerir", "automatico"):
+                lead.ia_modo, lead.ia_pausada, lead.ia_passou_em = modo, False, None
+                lead.save(update_fields=["ia_modo", "ia_pausada", "ia_passou_em", "atualizado_em"])
+                services.adicionar_nota(lead, f"IA nesta conversa: {lead.get_ia_modo_display()}", request.user)
         elif acao == "ia_pausar":
             lead.ia_pausada = not lead.ia_pausada
             if not lead.ia_pausada:

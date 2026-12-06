@@ -245,6 +245,13 @@
       else { alvo.hidden = !alvo.hidden; var inp = alvo.querySelector('input[type=text]'); if (inp && !alvo.hidden) inp.focus(); }
       return;
     }
+    var rp = e.target.closest('[data-rapida]');
+    if (rp) {
+      var q = d.querySelector('#c-form textarea');
+      if (q && !q.disabled) { q.value = rp.dataset.rapida; q.dispatchEvent(new Event('input')); q.focus(); }
+      var dr = rp.closest('details'); if (dr) dr.open = false;
+      return;
+    }
     var em = e.target.closest('[data-emoji]');
     if (em) {
       var t = d.querySelector('#c-form textarea');

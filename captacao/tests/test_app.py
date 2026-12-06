@@ -66,3 +66,12 @@ class AppTests(TestCase):
 
     def test_sem_aparelho_nao_faz_nada(self):
         self.assertEqual(push.enviar("t", "c"), 0)
+
+
+class MenuAnunciosTests(TestCase):
+    def test_menu_mostra_anuncios_so_para_gestor(self):
+        U = get_user_model()
+        self.client.force_login(U.objects.create_user("vend", password="x12345678"))
+        self.assertNotContains(self.client.get("/conversas/"), "/anuncios/")
+        self.client.force_login(U.objects.create_superuser("chefe", password="x12345678"))
+        self.assertContains(self.client.get("/conversas/"), 'href="/anuncios/"')

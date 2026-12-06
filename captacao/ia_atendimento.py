@@ -136,10 +136,10 @@ class Gemini:
 
 # ---------------------------------------------------------------- ferramentas
 def _carro(v):
-    from django.urls import reverse
+    from . import mensagens_carro
     return {"id": v.pk, "nome": f"{v.marca_fmt} {v.modelo_fmt} {v.versao_fmt or ''}".strip(), "ano": v.ano,
-            "preco": utils.preco_brl(v.valor_venda), "cambio": v.cambio_fmt or "",
-            "pagina": settings.SITE_URL + reverse("captacao:captura", args=[v.pk, utils.slug_veiculo(v)])}
+            "preco": utils.preco_brl(v.valor_venda), "cambio": v.cambio_fmt or "", "combustivel": (v.combustivel or "").title(),
+            "destaques": mensagens_carro.destaques(v)}
 
 
 def horarios_livres(agora=None, cfg=None, dias=4, por_dia=3):
@@ -238,6 +238,8 @@ def _qualificar(lead, args):
     lead.respostas = {**(lead.respostas or {}), **novos}
     lead.classe = utils.classificar(lead.respostas)
     lead.save(update_fields=["respostas", "classe", "atualizado_em"])
+    from . import classificacao
+    classificacao.etiquetar_perfil(lead)
     return {"ok": True, "guardado": novos}
 
 
@@ -282,6 +284,7 @@ def _sistema(lead, cfg, agora):
     return (prompt_ativo().texto + f"\n\nContexto desta conversa:\n- Agora: {DIAS[local.weekday()]}, {local:%d/%m/%Y} às {local:%H:%M} (horário de Recife).\n"
             f"- Cliente: {nome}. Carro de interesse: {(lead.carro_texto or 'ainda não definido').split(' · ')[0]}.\n"
             f"- Já respondeu: {q or 'nada ainda'}.\n"
+            "- Não mande link de site nem de página: passe as informações do carro aqui na conversa e convide para a visita.\n"
             f"- A loja atende de segunda a sexta das {cfg.visita_de}h às {cfg.visita_ate}h e aos sábados até {cfg.visita_ate_sabado}h"
             f"{', e aos domingos' if cfg.visita_domingo else '; fecha aos domingos'}. Endereço: {settings.LOJA.get('endereco', '')}.")
 
@@ -312,18 +315,27 @@ def disponivel():
     return bool(settings.GEMINI_API_KEY)
 
 
+def modo_do_lead(lead, cfg=None):
+    """Modo valendo para esta conversa: o escolhido nela ou o da loja."""
+    return lead.ia_modo or (cfg or ConfigIA.obter()).modo
+
+
 def _elegivel(lead, agora):
-    if lead.nao_contatar or not lead.telefone or lead.ia_pausada or lead.ia_passou_em:
+    if lead.nao_contatar or not lead.telefone or lead.ia_pausada or lead.ia_passou_em or modo_do_lead(lead) == ConfigIA.Modo.DESLIGADO:
         return False
     if lead.etapa in (Lead.Etapa.VENDIDO, Lead.Etapa.PERDIDO):
         return False
+    if lead.ia_modo:            # ligada de propósito nesta conversa (teste ou atendimento guiado): não espera a loja ficar quieta
+        return True
     return not lead.mensagens_wa.filter(direcao="out", automatica=False, criado_em__gt=agora - FOLGA_APOS_HUMANO).exists()
 
 
-def proximo_candidato(agora):
+def proximo_candidato(agora, so_marcados=False):
     recentes = (WhatsAppMensagem.objects.filter(direcao="in", apagada=False, criado_em__gte=agora - JANELA_MENSAGEM,
                                                criado_em__lte=agora - timedelta(seconds=ESPERA_SEGUNDOS))
                 .exclude(texto="").select_related("lead").order_by("criado_em"))
+    if so_marcados:             # IA da loja desligada: só as conversas em que ela foi ligada à mão
+        recentes = recentes.exclude(lead__ia_modo="")
     vistos = set()
     for m in reversed(list(recentes)):               # a mais nova de cada lead
         if m.lead_id in vistos:
@@ -342,20 +354,24 @@ def proximo_candidato(agora):
 def rodar(agora=None, provedor=None):
     """Um passo do worker: envia a resposta automática que venceu ou gera a próxima. Devolve o que fez (ou None)."""
     cfg = ConfigIA.obter()
-    if cfg.modo == ConfigIA.Modo.DESLIGADO or not (provedor or disponivel()):
+    if not (provedor or disponivel()):
+        return None
+    desligada = cfg.modo == ConfigIA.Modo.DESLIGADO
+    if desligada and not Lead.objects.exclude(ia_modo="").exists():
         return None
     agora = agora or timezone.now()
     enviada = _enviar_vencidas(agora)
     if enviada:
         return "enviada"
-    m = proximo_candidato(agora)
+    m = proximo_candidato(agora, so_marcados=desligada)
     if not m:
         return None
     try:
         s = SugestaoIA.objects.create(lead=m.lead, gatilho=m, status=SugestaoIA.Status.GERANDO, prompt_versao=prompt_ativo().versao)
     except IntegrityError:
         return None
-    automatico = cfg.modo == ConfigIA.Modo.AUTOMATICO and cfg.na_janela_automatica(agora)
+    modo = modo_do_lead(m.lead, cfg)
+    automatico = modo == ConfigIA.Modo.AUTOMATICO and (bool(m.lead.ia_modo) or cfg.na_janela_automatica(agora))
     try:
         if automatico and _muitas_voltas(m.lead, cfg, agora):
             passar_para_atendente(m.lead, "muitas trocas sem agendar", "A IA conversou várias vezes e o cliente não agendou.", agora)

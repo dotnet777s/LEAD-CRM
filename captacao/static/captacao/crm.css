@@ -495,3 +495,33 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .responder-box div{min-width:0}.responder-box small{display:block;color:var(--brand);font-weight:700}
 .responder-box span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .responder-box button{background:none;border:0;color:var(--mu);font-size:20px;cursor:pointer;padding:0 6px}
+
+/* sugestão da IA no chat */
+.ia-sug{margin:6px 10px;padding:9px 12px;border:1px solid var(--line2);border-radius:12px;background:color-mix(in srgb,var(--ac,#2ee66b) 8%,var(--sf))}
+.ia-sug small{color:var(--mu);font-weight:600}.ia-txt{white-space:pre-wrap;margin:4px 0 8px;line-height:1.45}.ia-bt{display:flex;gap:8px}
+.ia-esp{color:var(--mu);font-size:13.5px;animation:iapulsa 1.4s ease-in-out infinite}@keyframes iapulsa{50%{opacity:.5}}
+
+/* janela Enviar carro */
+.env-carro{display:grid;gap:12px;min-width:min(520px,88vw)}.env-carro h2{margin:0}.env-carro label{display:grid;gap:4px;font-size:13px;color:var(--mu)}
+.ec-prev{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:start}.ec-prev img{width:120px;border-radius:10px;object-fit:cover;aspect-ratio:4/3}
+.ec-prev textarea{width:100%;font:inherit;line-height:1.45}@media(max-width:560px){.ec-prev{grid-template-columns:1fr}.ec-prev img{width:100%}}
+.ec-modo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ec-modo label{border:1px solid var(--line2);border-radius:10px;padding:10px;cursor:pointer;color:var(--tx)}
+.ec-modo label:has(input:checked){border-color:var(--ac,#2ee66b);background:color-mix(in srgb,var(--ac,#2ee66b) 10%,transparent)}.ec-modo small{display:block;color:var(--mu)}
+.ec-bt{display:flex;justify-content:flex-end;gap:8px}
+
+/* chat mais limpo: poucas ações à vista, o resto em "Mais" */
+.barra-acoes{gap:6px;padding:6px 12px}
+.barra-acoes>button,.barra-acoes>a,.barra-acoes summary{border:1px solid var(--line);background:var(--sf2);padding:6px 12px;border-radius:999px}
+.barra-acoes>button:hover,.barra-acoes summary:hover{border-color:var(--line2)}
+.mais-acoes{margin-left:auto}.lista-mais{min-width:230px;display:grid;gap:2px;padding:6px}
+.lista-mais>button,.lista-mais summary{display:flex;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px;color:var(--tx2);font-size:13.5px;cursor:pointer}
+.lista-mais>button:hover,.lista-mais summary:hover{background:var(--sf2);color:var(--tx)}
+.lista-mais details{border:0}.lista-mais .pop-box{position:static;box-shadow:none;border:0;padding:4px 0 0}
+.lista-rap{min-width:280px;max-height:320px;overflow:auto;display:grid;gap:2px;padding:6px}
+.lista-rap button{display:grid;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px;cursor:pointer;color:var(--tx)}
+.lista-rap button:hover{background:var(--sf2)}.lista-rap small{color:var(--mu);font-weight:400}
+.bolha{box-shadow:0 1px 2px rgba(0,0,0,.18);padding:9px 12px 6px}.c-msgs{gap:8px;padding:18px 22px}
+.bolha.out{background:color-mix(in srgb,var(--brand) 26%,var(--sf))}
+.c-comp{padding:10px 14px 12px;box-shadow:0 -6px 18px rgba(0,0,0,.08)}
+.linha-comp textarea{box-shadow:inset 0 0 0 1px var(--line2);border:0;background:var(--sf2)}
+.linha-comp .enviar{width:42px;height:42px;border-radius:50%}

@@ -10,7 +10,7 @@ from urllib.parse import quote
 from django.conf import settings
 from django.utils import timezone
 
-from . import modelos, whatsapp
+from . import modelos, utils, whatsapp
 from .models import AgendaConfig, Agendamento, AgendamentoMensagem as M
 
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
@@ -28,9 +28,10 @@ def texto(ag, tipo):
     cfg = AgendaConfig.obter()
     modelo_txt = {M.Tipo.CONFIRMACAO: cfg.txt_confirmacao, M.Tipo.POS: cfg.txt_pos}.get(tipo, cfg.txt_lembrete)
     e = extras(ag)
-    primeiro = ((ag.lead.nome or "").split() or [""])[0].title() or "tudo bem"
+    primeiro = utils.so_nome(ag.lead.nome)
     valores = {"nome": primeiro, "data": e["data"], "hora": e["hora"], "dia": e["dia_semana"], "quando": e["quando"], "atividade": e["atividade"],
                "profissional": e["profissional"], "endereco": settings.LOJA.get("endereco", ""), "carro": (ag.lead.carro_texto or "").split(" · ")[0]}
+    modelo_txt = utils.preencher_nome(modelo_txt, valores.pop("nome"))
     for k, v in valores.items():
         modelo_txt = modelo_txt.replace("{%s}" % k, v)
     return modelo_txt

@@ -162,3 +162,23 @@ def parse_valor(texto):
         return Decimal(s)
     except Exception:  # noqa: BLE001
         return None
+
+
+def so_nome(nome, primeiro=True):
+    """Nome para cumprimentar: vazio quando o contato não tem nome de verdade (emoji, número, 'Cliente do portal...')."""
+    import re
+    nome = (nome or "").strip()
+    if nome.startswith("Cliente do portal") or not re.search(r"[A-Za-zÀ-ÿ]{2}", nome):
+        return ""
+    return (nome.split()[0] if primeiro else nome).title()
+
+
+def preencher_nome(texto, nome):
+    """Troca {nome}. Sem nome, a frase continua certa: 'Olá, {nome}!' vira 'Olá!' e '{nome}, tudo bem?' vira 'Tudo bem?'."""
+    import re
+    if nome:
+        return texto.replace("{nome}", nome)
+    texto = re.sub(r",\s*\{nome\}(?=\s*[!?.,])", "", texto)
+    texto = re.sub(r"\s*,\s*\{nome\}\b", "", texto)
+    texto = re.sub(r"(^|\n)\{nome\},\s*(\w)", lambda m: m.group(1) + m.group(2).upper(), texto)
+    return texto.replace("{nome}", "").replace("  ", " ")

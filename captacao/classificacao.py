@@ -77,6 +77,7 @@ def etiquetar_origem(lead):
     elif lead.origem == Lead.Origem.META_LP:
         etiquetar(lead, "Anúncio pago")
         etiquetar(lead, "Landing page")
+    etiquetar_perfil(lead)
 
 
 def veio_de_anuncio_no_whatsapp(lead, anuncio=None, quando=None):
@@ -198,3 +199,48 @@ def cliente_respondeu(lead):
         Historico.objects.create(lead=lead, tipo=Historico.Tipo.NOTA, texto="Funil automático: o cliente respondeu")
         return True
     return False
+
+
+# ---------------------------------------------------------------- etiquetas do perfil (categoria do carro e o que o cliente respondeu)
+# grupo -> {chave: (nome da etiqueta, cor)}. Dentro de cada grupo só vale uma: ao mudar a resposta, a anterior sai.
+PERFIL = {
+    "categoria": {"hatch": ("Hatch", "#38bdf8"), "sedan": ("Sedan", "#60a5fa"), "suv": ("SUV", "#818cf8"), "minivan": ("Minivan", "#a78bfa")},
+    "pagamento": {"a_vista": ("À vista", "#22c55e"), "financiado": ("Financiado", "#5ab0ff"), "consorcio": ("Consórcio", "#14b8a6")},
+    "entrada": {"sem": ("Sem entrada", "#94a3b8"), "ate_10": ("Entrada até 10 mil", "#f59e0b"), "10_30": ("Entrada 10 a 30 mil", "#f59e0b"),
+                "acima_30": ("Entrada acima de 30 mil", "#f59e0b")},
+    "troca": {"sim": ("Tem troca", "#f5b942")},
+    "prazo": {"semana": ("Compra esta semana", "#ef5350"), "30_dias": ("Compra em 30 dias", "#fb923c"), "pesquisando": ("Só pesquisando", "#94a3b8")},
+    "classe": {"A": ("Classe A", "#ef5350"), "B": ("Classe B", "#f5b942"), "C": ("Classe C", "#94a3b8")},
+}
+
+
+def etiquetas_do_perfil(lead):
+    """{grupo: (nome, cor)} do que já se sabe do lead."""
+    from .views_publico import categoria_do_veiculo
+    r = lead.respostas or {}
+    achados = {}
+    if lead.veiculo_id:
+        cat = categoria_do_veiculo(lead.veiculo.modelo, lead.veiculo.versao or "")
+        if cat:
+            achados["categoria"] = PERFIL["categoria"][cat]
+    for grupo in ("pagamento", "entrada", "troca", "prazo"):
+        if r.get(grupo) in PERFIL[grupo]:
+            achados[grupo] = PERFIL[grupo][r[grupo]]
+    if r.get("pagamento") and lead.classe in PERFIL["classe"]:       # classe só vale depois de o cliente responder algo
+        achados["classe"] = PERFIL["classe"][lead.classe]
+    return achados
+
+
+def etiquetar_perfil(lead):
+    """Põe as etiquetas de categoria e de perfil e tira a anterior do mesmo grupo. Seguro para chamar sempre."""
+    achados = etiquetas_do_perfil(lead)
+    atuais = {e.nome: e for e in lead.etiquetas.all()}
+    for grupo, opcoes in PERFIL.items():
+        nomes = {n for n, _ in opcoes.values()}
+        quer = achados.get(grupo)
+        for nome in nomes & set(atuais):
+            if not quer or nome != quer[0]:
+                lead.etiquetas.remove(atuais[nome])
+        if quer and quer[0] not in atuais:
+            e = Etiqueta.objects.get_or_create(nome=quer[0], defaults={"cor": quer[1], "ordem": Etiqueta.objects.count()})[0]
+            lead.etiquetas.add(e)
