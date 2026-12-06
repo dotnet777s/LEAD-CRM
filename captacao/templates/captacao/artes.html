@@ -1,0 +1,17 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Artes dos anúncios{% endblock %}
+{% block titulo %}Artes e textos{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="resultados" ativa="anuncios" %}
+<div class="pg">
+  <div class="fu-topo"><div><h1 style="margin:0;font-size:20px">Artes e textos dos anúncios</h1>
+    <small style="color:var(--mu)">O carro é o da foto real, só o fundo muda. Escolha o carro para gerar as artes e os textos.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:anuncios' %}">Voltar</a></div>
+  {% if not modelo_ok %}<div class="box" style="margin:10px 0;color:var(--danger)">Falta o modelo de recorte no servidor (studio/modelos/u2netp.onnx).</div>{% endif %}
+  <div class="box" style="margin-top:10px"><h2>Mais fortes agora (sem anúncio no ar)</h2>
+    {% for v in prioridade %}<a class="chip-carro" href="{% url 'captacao:arte_carro' v.pk %}">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.versao_fmt }} {{ v.ano }}</a>{% empty %}<small style="color:var(--mu)">Nenhum.</small>{% endfor %}</div>
+  {% if no_ar %}<div class="box" style="margin-top:10px"><h2>Já com anúncio no ar</h2>
+    {% for v in no_ar %}<a class="chip-carro" href="{% url 'captacao:arte_carro' v.pk %}">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.ano }}</a>{% endfor %}</div>{% endif %}
+</div>
+<style>.chip-carro{display:inline-block;margin:4px 6px 4px 0;padding:8px 14px;border:1px solid var(--line2);border-radius:999px;color:var(--tx);text-decoration:none;background:var(--sf2)}.chip-carro:hover{border-color:var(--brand)}</style>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Artes · {{ v.modelo_fmt }}{% endblock %}
+{% block titulo %}Artes e textos{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="resultados" ativa="anuncios" %}
+<div class="pg">
+  <div class="fu-topo"><div><h1 style="margin:0;font-size:20px">{{ v.marca_fmt }} {{ v.modelo_fmt }} {{ v.versao_fmt }} {{ v.ano }}</h1>
+    <small style="color:var(--mu)">Artes geradas do carro real (o fundo muda, o carro não). A primeira abertura de cada arte leva alguns segundos.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:artes' %}">Voltar</a></div>
+  {% if not modelo_ok %}<div class="box" style="margin:10px 0;color:var(--danger)">Falta o modelo de recorte no servidor.</div>{% endif %}
+  {% if not foto %}<div class="box" style="margin:10px 0">Este carro não tem foto.</div>{% else %}
+  <div class="box" style="margin-top:10px"><h2>Foto usada</h2>
+    <small style="color:var(--mu)">Prefira uma foto de frente em três quartos, com o carro inteiro. Se o recorte ficar ruim, troque a foto.</small>
+    <div class="fotos-arte">{% for f in fotos %}<a href="?foto={{ f.pk }}" class="{% if f.pk == foto.pk %}on{% endif %}"><img src="{% url 'captacao:foto' f.pk 400 %}" alt="" loading="lazy"></a>{% endfor %}</div></div>
+  {% for est, rot in estilos.items %}
+  <div class="box" style="margin-top:12px"><h2>{{ rot }}</h2>
+    <div class="grade-artes">{% for fk, f in formatos.items %}
+      <figure><a href="{% url 'captacao:arte_imagem' v.pk est fk %}?foto={{ foto.pk }}" target="_blank"><img src="{% url 'captacao:arte_imagem' v.pk est fk %}?foto={{ foto.pk }}" alt="{{ rot }} {{ f.rotulo }}" loading="lazy"></a>
+        <figcaption>{{ f.rotulo }} · <a href="{% url 'captacao:arte_imagem' v.pk est fk %}?foto={{ foto.pk }}&baixar=1">baixar</a></figcaption></figure>{% endfor %}</div></div>
+  {% endfor %}{% endif %}
+
+  <div class="box" style="margin-top:12px"><h2>Textos prontos</h2>
+    <small style="color:var(--mu)">Texto principal do anúncio. O nome do anúncio segue o padrão que o CRM reconhece para ligar o lead ao anúncio.</small>
+    {% for t in kit.textos %}<div class="txt-anuncio"><b>{{ t.rotulo }}</b> <small style="color:var(--mu)">nome do anúncio: {{ t.nome_anuncio }}</small>
+      <pre>{{ t.texto }}</pre><button type="button" class="btn sec sm" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent);this.textContent='Copiado ✓'">Copiar</button></div>{% endfor %}
+    <h2 style="margin-top:14px">Títulos (até 40 caracteres)</h2>
+    {% for t in kit.titulos %}<span class="chip-carro">{{ t }}</span>{% endfor %}
+    <h2 style="margin-top:14px">Mensagem pré-preenchida do WhatsApp</h2>
+    <small style="color:var(--mu)">Cole no anúncio de mensagem: o cliente já abre a conversa dizendo qual carro quer.</small>
+    <div class="txt-anuncio"><pre>{{ kit.mensagem }}</pre><button type="button" class="btn sec sm" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent);this.textContent='Copiado ✓'">Copiar</button></div></div>
+</div>
+<style>.fotos-arte{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.fotos-arte a{border:2px solid transparent;border-radius:10px;overflow:hidden}.fotos-arte a.on{border-color:var(--brand)}.fotos-arte img{display:block;width:110px;height:82px;object-fit:cover}
+.grade-artes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:8px}.grade-artes figure{margin:0}.grade-artes img{width:100%;border-radius:12px;border:1px solid var(--line)}.grade-artes figcaption{font-size:13px;color:var(--mu);margin-top:4px}
+.txt-anuncio{margin:10px 0;padding:10px 12px;border:1px solid var(--line2);border-radius:12px}.txt-anuncio pre{white-space:pre-wrap;font:inherit;margin:6px 0}
+.chip-carro{display:inline-block;margin:4px 6px 4px 0;padding:6px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--sf2)}</style>
+{% endblock %}

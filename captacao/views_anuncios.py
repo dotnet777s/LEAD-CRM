@@ -2,11 +2,14 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
-from django.shortcuts import redirect
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic import TemplateView
 
-from . import meta_ads, plano_anuncios
+from catalogo.models import Veiculo
+
+from . import artes, copys, meta_ads, plano_anuncios, utils
 from .models import AcaoAnuncio, ConfigAnuncios
 from .utils import parse_valor
 from .views import eh_gestor
@@ -62,3 +65,42 @@ class AnunciosAcaoView(SoGestor, View):
         except meta_ads.ErroAnuncios as e:
             messages.error(request, str(e))
         return redirect("captacao:anuncios")
+
+
+class ArtesView(SoGestor, TemplateView):
+    """Lista os carros para montar artes e textos, na ordem do plano da semana (os mais fortes primeiro)."""
+    template_name = "captacao/artes.html"
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        p = plano_anuncios.plano(quantos=100)
+        ctx.update(prioridade=[x["carro"] for x in p["anunciar"]], no_ar=[x["carro"] for x in p["no_ar"]], modelo_ok=artes.disponivel())
+        return ctx
+
+
+class ArteCarroView(SoGestor, TemplateView):
+    """Kit de um carro: as artes (2 estilos x 3 formatos), a escolha da foto e os textos prontos."""
+    template_name = "captacao/arte_carro.html"
+
+    def get_context_data(self, pk, **kw):
+        ctx = super().get_context_data(**kw)
+        v = get_object_or_404(Veiculo, pk=pk, status__in=Veiculo.EM_LOJA)
+        foto, lista = artes.foto_escolhida(v, self.request.GET.get("foto"))
+        ctx.update(v=v, foto=foto, fotos=lista[:12], kit=copys.kit(v), estilos=artes.ESTILOS, formatos=artes.FORMATOS, modelo_ok=artes.disponivel())
+        return ctx
+
+
+class ArteImagemView(SoGestor, View):
+    def get(self, request, pk, estilo, formato):
+        v = get_object_or_404(Veiculo, pk=pk)
+        try:
+            caminho = artes.gerar(v, estilo, formato, request.GET.get("foto"))
+        except (ValueError, FileNotFoundError):
+            raise Http404("Sem foto ou formato inválido")
+        except RuntimeError as e:
+            return HttpResponse(str(e), status=503, content_type="text/plain; charset=utf-8")
+        r = FileResponse(open(caminho, "rb"), content_type="image/jpeg")
+        r["Cache-Control"] = "private, max-age=3600"
+        if request.GET.get("baixar"):
+            r["Content-Disposition"] = f'attachment; filename="{utils.slug_veiculo(v)}-{estilo}-{formato}.jpg"'
+        return r

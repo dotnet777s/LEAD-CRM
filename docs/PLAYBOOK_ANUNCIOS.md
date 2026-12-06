@@ -13,7 +13,7 @@ Complementa `ESTRATEGIA_ANUNCIOS.md`. Base: R$ 1.300 de mídia por mês (cerca d
 
 - Meta "conversas" e não "cliques": otimizando clique, o algoritmo traz volume de curioso (consenso nas fontes).
 - 3 a 6 anúncios por conjunto, no máximo 2 conjuntos. Com R$ 43/dia, mais que isso dilui e a Meta não aprende.
-- Nome do anúncio sempre no padrão **"AD - MODELO ANO - ÂNGULO"** (ex.: `AD - ARGO 25 - ENTRADA`). É por esse nome que o CRM liga o lead ao anúncio.
+- Nome do anúncio sempre no padrão **"AD - ÂNGULO - MODELO ANO"** (ex.: `AD - OFERTA - ARGO 25`). É por esse nome que o CRM liga o lead ao anúncio.
 - Um conjunto por carro em destaque; carro vendido sai do ar no mesmo dia (o CRM já avisa).
 - Anúncio de catálogo (Advantage+ catalog) puxa o estoque sozinho e tira carro vendido em horas. É o ponto mais citado nas fontes para varejo de carros. **A verificar na conta**: se o catálogo aceita destino WhatsApp para a loja. Se aceitar, vale um teste com R$ 5 a 10/dia.
 - Complementos para depois do primeiro mês: Marketplace do Facebook (gratuito, ótimo para usados) e Google Ads de pesquisa por modelo (pega quem já procura).
