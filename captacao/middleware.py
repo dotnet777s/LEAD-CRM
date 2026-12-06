@@ -36,4 +36,5 @@ def contexto_crm(request):
     from . import followup
     from .views import eh_gestor
     from .views_conversas import total_nao_lidas
-    return {"eh_gestor": eh_gestor(u), "menu_nao_lidas": total_nao_lidas(u), "menu_followup": followup.contagens()["agora"]}
+    from . import whatsapp
+    return {"wa_crm": whatsapp.conectado(), "eh_gestor": eh_gestor(u), "menu_nao_lidas": total_nao_lidas(u), "menu_followup": followup.contagens()["agora"]}

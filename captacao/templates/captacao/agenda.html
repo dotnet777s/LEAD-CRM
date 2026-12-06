@@ -30,7 +30,7 @@
           <form method="post" action="{% url 'captacao:agendamento_status' a.pk 'faltou' %}">{% csrf_token %}<button class="btn sec sm">Faltou</button></form>
           <form method="post" action="{% url 'captacao:agendamento_status' a.pk 'cancelado' %}">{% csrf_token %}<button class="btn red sm">Cancelar</button></form>{% endif %}</div></div>{% endfor %}
       {% for l in d.visitas %}<div class="vis-i"><b>{{ l.visita_em|date:"H:i" }} · {{ l.nome|truncatechars:20 }}</b><small>{{ l.carro_texto|truncatechars:34 }}</small>
-        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><a class="btn sec sm" href="{% url 'captacao:conversas' %}?lead={{ l.pk }}">Conversa</a><a class="btn sec sm" target="_blank" rel="noopener" href="{{ l.whatsapp_url }}">WhatsApp</a></div></div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><a class="btn sec sm" href="{% url 'captacao:conversas' %}?lead={{ l.pk }}">Conversa</a>{% if not wa_crm %}<a class="btn sec sm" target="_blank" rel="noopener" href="{{ l.whatsapp_url }}">WhatsApp</a>{% endif %}</div></div>
       {% endfor %}{% if not d.visitas and not d.agendamentos %}<small style="color:#556">—</small>{% endif %}
     </div>
   {% endfor %}

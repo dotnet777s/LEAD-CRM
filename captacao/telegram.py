@@ -153,7 +153,10 @@ def texto_lead(lead, titulo):
 def botoes_lead(lead):
     from django.conf import settings as st
     linha = []
-    if lead.whatsapp_url:
+    from . import whatsapp
+    if whatsapp.conectado():          # a conversa é feita dentro do CRM
+        linha.append({"text": "Responder pelo CRM", "url": f"{st.SITE_URL}/conversas/?lead={lead.pk}"})
+    elif lead.whatsapp_url:
         linha.append({"text": "Chamar no WhatsApp", "url": lead.whatsapp_url})
     linha.append({"text": "Abrir no CRM", "url": f"{st.SITE_URL}/lead/{lead.pk}/"})
     return [linha]

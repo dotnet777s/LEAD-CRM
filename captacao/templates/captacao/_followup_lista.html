@@ -16,10 +16,11 @@
   {% if f.texto %}<p class="fu-msg"><span class="tag">{{ f.letra }}</span> {{ f.texto }}</p>{% endif %}
   <div class="fu-acoes">
     {% if f.status == 'ativo' %}
-      <a class="btn sm js-wa" target="_blank" rel="noopener" href="{{ f.wa }}" data-marcar="{% url 'captacao:whatsapp' f.lead.pk %}">WhatsApp com a mensagem</a>
-      {% if api %}<button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'enviar_api' %}" hx-swap="none">Enviar pelo CRM</button>{% endif %}
+      {% if wa_crm %}<button class="btn sm" hx-post="{% url 'captacao:followup_acao' f.pk 'enviar_api' %}" hx-swap="none" hx-disabled-elt="this" hx-on::response-error="alert(event.detail.xhr.responseText)">Enviar pelo WhatsApp</button>
+      <a class="btn sec sm" href="{% url 'captacao:conversas' %}?lead={{ f.lead.pk }}">Abrir conversa</a>
+      {% else %}<a class="btn sm js-wa" target="_blank" rel="noopener" href="{{ f.wa }}" data-marcar="{% url 'captacao:whatsapp' f.lead.pk %}">WhatsApp com a mensagem</a>{% endif %}
       {% if f.ultimo_erro %}<small style="color:var(--am);display:block">Último envio automático não saiu: {{ f.ultimo_erro }}</small>{% endif %}
-      <button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'enviei' %}" hx-swap="none">Enviei ✓</button>
+      {% if not wa_crm %}<button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'enviei' %}" hx-swap="none">Enviei ✓</button>{% endif %}
       <button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'respondeu' %}" hx-swap="none">Respondeu</button>
       <button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'pular' %}" hx-swap="none" hx-confirm="Pular esta tentativa sem enviar?">Pular</button>
       <button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'pausar' %}" hx-swap="none">Pausar</button>

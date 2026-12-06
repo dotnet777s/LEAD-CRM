@@ -32,7 +32,7 @@
           {% if l.prox_form %}<button class="btn prim" hx-get="{% url 'captacao:mover' l.pk %}?etapa={{ l.prox.value }}" hx-target="#dlg-box">{{ l.prox.label }}<i>➜</i></button>
           {% else %}<button class="btn prim" hx-post="{% url 'captacao:mover_direto' l.pk %}" hx-vals='{"etapa": "{{ l.prox.value }}"}' hx-swap="none">{{ l.prox.label }}<i>➜</i></button>{% endif %}
         {% endif %}
-        <a class="btn sec mini js-wa" href="{{ l.whatsapp_url }}" target="_blank" rel="noopener" data-marcar="{% url 'captacao:whatsapp' l.pk %}" title="Abrir WhatsApp" aria-label="Abrir WhatsApp"><svg viewBox="0 0 24 24" class="ico"><path d="M20 11.7a8 8 0 0 1-11.8 7L4 20l1.3-4A8 8 0 1 1 20 11.7Z"/><path d="M9.2 8.6c.3 2.4 2.3 4.6 5 5.4l1.1-1.2-1.7-.9-.8.6c-1-.4-1.8-1.2-2.2-2.2l.6-.8-.9-1.7-1.1 1.2Z"/></svg></a>
+        <a class="btn sec mini js-wa" href="{% if wa_crm %}{% url 'captacao:conversas' %}?lead={{ l.pk }}{% else %}{{ l.whatsapp_url }}{% endif %}" {% if not wa_crm %}target="_blank" rel="noopener" {% endif %}data-marcar="{% url 'captacao:whatsapp' l.pk %}" title="Abrir WhatsApp" aria-label="Abrir WhatsApp"><svg viewBox="0 0 24 24" class="ico"><path d="M20 11.7a8 8 0 0 1-11.8 7L4 20l1.3-4A8 8 0 1 1 20 11.7Z"/><path d="M9.2 8.6c.3 2.4 2.3 4.6 5 5.4l1.1-1.2-1.7-.9-.8.6c-1-.4-1.8-1.2-2.2-2.2l.6-.8-.9-1.7-1.1 1.2Z"/></svg></a>
         <button class="btn red mini" title="Marcar como perdido" aria-label="Marcar como perdido" hx-get="{% url 'captacao:mover' l.pk %}?etapa=perdido" hx-target="#dlg-box">✕</button>
       </div>
       {% endif %}

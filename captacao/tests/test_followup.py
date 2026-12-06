@@ -505,3 +505,28 @@ class EtiquetasDeOrigemTests(TestCase):
         l = novo_lead(origem=Lead.Origem.META_LP, portal="")
         classificacao.etiquetar_origem(l)
         self.assertEqual(self.nomes(l), {"Anúncio pago", "Landing page"})
+
+
+@override_settings(**API)
+class TelasComWhatsAppLigadoTests(TestCase):
+    """Conectado, os botões trabalham dentro do CRM e não abrem o WhatsApp do celular."""
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("chefe", password="x12345678"))
+        self.lead = novo_lead(portal="olx")
+        followup.iniciar(self.lead, timezone.now() - timedelta(hours=3), manual=True)
+
+    def paginas(self):
+        return [self.client.get("/followup/lista/").content.decode(), self.client.get(f"/lead/{self.lead.pk}/").content.decode(),
+                self.client.get("/quadro/").content.decode()]
+
+    def test_desconectado_continua_abrindo_o_whatsapp_do_celular(self):
+        self.assertTrue(all("wa.me" in p for p in self.paginas()))
+
+    def test_conectado_envia_e_conversa_pelo_crm(self):
+        conectar_wa()
+        for p in self.paginas():
+            self.assertNotIn("wa.me", p)
+        lista, detalhe, _ = self.paginas()
+        self.assertIn("Enviar pelo WhatsApp", lista)
+        self.assertIn("Enviar pelo WhatsApp", detalhe)
+        self.assertIn(f"/conversas/?lead={self.lead.pk}", detalhe)
