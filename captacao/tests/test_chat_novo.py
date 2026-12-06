@@ -129,3 +129,44 @@ class IAPorConversaTests(TestCase):
         self.assertContains(self.client.get(f"/conversas/{l.pk}/sugestao/"), "") 
         SugestaoIA.objects.create(lead=l, gatilho=m, texto="Oi, tudo bem?", status="pendente")
         self.assertContains(self.client.get(f"/conversas/{l.pk}/sugestao/"), "Oi, tudo bem?")
+
+
+@override_settings(GEMINI_API_KEY="k", **API)
+class IARetomadaTests(TestCase):
+    def setUp(self):
+        conectar_wa()
+
+    def test_nao_passa_de_novo_por_avaliacao_se_a_ultima_mensagem_nao_fala_disso(self):
+        l, m = lead_com_mensagem("Posso ir amanhã", ia_modo="sugerir")
+        r = ia.executar("chamar_atendente", {"motivo": "Avaliação de veículo na troca (Bros 2025)", "resumo": "quer saber a avaliação"}, l)
+        self.assertIn("erro", r)
+        l.refresh_from_db()
+        self.assertIsNone(l.ia_passou_em)
+
+    def test_passa_quando_o_cliente_realmente_pergunta_da_avaliacao(self):
+        l, m = lead_com_mensagem("Você pega por quanto a minha moto?", ia_modo="sugerir")
+        r = ia.executar("chamar_atendente", {"motivo": "Avaliação da moto", "resumo": "quer valor"}, l)
+        self.assertTrue(r.get("ok"))
+
+    def test_resposta_vazia_depois_de_passar_vira_aviso_ao_cliente(self):
+        agora = timezone.now()
+        l, m = lead_com_mensagem("quanto você paga na moto?", quando=agora - timedelta(minutes=1), ia_modo="sugerir")
+        falso = Falso({"text": "", "calls": [{"name": "chamar_atendente", "args": {"motivo": "pediu valor", "resumo": "avaliação da moto"}}]}, fala(""))
+        ia.rodar(agora, falso)
+        self.assertIn("consultor", SugestaoIA.objects.get().texto)
+
+    def test_conversa_devolvida_avisa_o_modelo_e_regra_da_avaliacao_vai_no_prompt(self):
+        u = get_user_model().objects.create_superuser("adm", password="x")
+        self.client.force_login(u)
+        agora = timezone.now()
+        l, m = lead_com_mensagem("Posso ir amanhã", quando=agora - timedelta(minutes=1))
+        ia.passar_para_atendente(l, "avaliação", "quer valor da moto")
+        self.client.post(f"/conversas/{l.pk}/acao/ia_modo/", {"modo": "sugerir"})
+        l.refresh_from_db()
+        self.assertIsNone(l.ia_passou_em)
+        self.assertIsNotNone(l.ia_retomada_em)
+        falso = Falso(fala("Fechado! Que horas fica bom?"))
+        ia.rodar(agora, falso)
+        sistema = falso.vistos[0][0]
+        self.assertIn("devolvida a você", sistema)
+        self.assertIn("nunca informa valor", sistema)

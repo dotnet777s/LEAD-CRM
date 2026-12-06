@@ -376,13 +376,14 @@ class AcaoConversaView(Base, View):
             modo = p.get("modo", "")
             if modo in ("", "desligado", "sugerir", "automatico"):
                 lead.ia_modo, lead.ia_pausada, lead.ia_passou_em = modo, False, None
-                lead.save(update_fields=["ia_modo", "ia_pausada", "ia_passou_em", "atualizado_em"])
+                lead.ia_retomada_em = timezone.now() if modo in ("sugerir", "automatico") else None
+                lead.save(update_fields=["ia_modo", "ia_pausada", "ia_passou_em", "ia_retomada_em", "atualizado_em"])
                 services.adicionar_nota(lead, f"IA nesta conversa: {lead.get_ia_modo_display()}", request.user)
         elif acao == "ia_pausar":
             lead.ia_pausada = not lead.ia_pausada
             if not lead.ia_pausada:
-                lead.ia_passou_em = None        # voltar a ligar também reabre depois de a IA ter passado a conversa
-            lead.save(update_fields=["ia_pausada", "ia_passou_em", "atualizado_em"])
+                lead.ia_passou_em, lead.ia_retomada_em = None, timezone.now()   # voltar a ligar também reabre depois de a IA ter passado a conversa
+            lead.save(update_fields=["ia_pausada", "ia_passou_em", "ia_retomada_em", "atualizado_em"])
             services.adicionar_nota(lead, "IA pausada nesta conversa" if lead.ia_pausada else "IA liberada nesta conversa", request.user)
         elif acao == "pausar_followup":
             fu = lead.followups.filter(status__in=["ativo", "pausado"]).first()

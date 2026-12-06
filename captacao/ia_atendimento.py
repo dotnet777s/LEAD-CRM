@@ -196,11 +196,29 @@ def executar(nome, args, lead, agora=None):
         if nome == "salvar_qualificacao":
             return _qualificar(lead, args)
         if nome == "chamar_atendente":
+            erro = _recusa_de_passar(lead, args)
+            if erro:
+                return {"erro": erro}
             passar_para_atendente(lead, str(args.get("motivo") or "")[:200], str(args.get("resumo") or "")[:500], agora)
             return {"ok": True}
     except (ValueError, TypeError) as e:
         return {"erro": f"Argumento inválido ({type(e).__name__})."}
     return {"erro": "Ferramenta desconhecida."}
+
+
+def _ultima_do_cliente(lead):
+    m = lead.mensagens_wa.filter(direcao="in", apagada=False).exclude(texto="").order_by("-criado_em", "-id").first()
+    return utils.sem_acento(m.texto).lower() if m else ""
+
+
+def _recusa_de_passar(lead, args):
+    """Não deixa a IA passar a conversa por um assunto que a última mensagem do cliente nem menciona."""
+    motivo = utils.sem_acento(f"{args.get('motivo', '')} {args.get('resumo', '')}").lower()
+    ultima = _ultima_do_cliente(lead)
+    if "avali" in motivo and not any(p in ultima for p in ("avali", "quanto", "valor", "pega", "paga", "troca", "fipe", "preco")):
+        return ("A última mensagem do cliente não fala de avaliação. A avaliação é feita na loja, com o veículo: responda ao que ele disse "
+                "agora e siga para marcar a visita.")
+    return ""
 
 
 def _agendar(lead, inicio_txt, carro_id, agora):
@@ -285,6 +303,13 @@ def _sistema(lead, cfg, agora):
             f"- Cliente: {nome}. Carro de interesse: {(lead.carro_texto or 'ainda não definido').split(' · ')[0]}.\n"
             f"- Já respondeu: {q or 'nada ainda'}.\n"
             "- Não mande link de site nem de página: passe as informações do carro aqui na conversa e convide para a visita.\n"
+            "- Responda sempre à ÚLTIMA mensagem do cliente. Assuntos de mensagens antigas que já foram encaminhados não voltam a ser motivo para chamar o atendente.\n"
+            "- Avaliação do carro ou moto da troca: você nunca informa valor. Diga que a avaliação é feita pessoalmente na loja, com o veículo, "
+            "e siga para marcar a visita. Só chame o atendente se o cliente insistir em saber o valor antes de ir, ou pedir uma pessoa.\n"
+            "- Sempre escreva uma resposta ao cliente, mesmo depois de chamar o atendente (diga que um consultor continua a conversa).\n"
+            + (f"- Esta conversa foi devolvida a você às {timezone.localtime(lead.ia_retomada_em):%H:%M}: o que o cliente pediu antes disso já foi "
+               "encaminhado a uma pessoa da loja. Continue de onde a conversa parou e conduza para o agendamento da visita.\n" if lead.ia_retomada_em else "")
+            +
             f"- A loja atende de segunda a sexta das {cfg.visita_de}h às {cfg.visita_ate}h e aos sábados até {cfg.visita_ate_sabado}h"
             f"{', e aos domingos' if cfg.visita_domingo else '; fecha aos domingos'}. Endereço: {settings.LOJA.get('endereco', '')}.")
 
@@ -300,6 +325,8 @@ def gerar(lead, provedor=None, agora=None):
         r = provedor.turno(sistema, msgs, FERRAMENTAS)
         if not r["calls"]:
             if not r["text"]:
+                if any(x["ferramenta"] == "chamar_atendente" and x["resultado"].get("ok") for x in passos):
+                    return "Vou chamar um consultor da loja para continuar com você por aqui, ok?", passos
                 raise ErroIA("O modelo não escreveu resposta.")
             return r["text"], passos
         msgs.append({"role": "model", "text": r["text"], "calls": r["calls"], "raw": r.get("raw")})

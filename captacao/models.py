@@ -71,6 +71,7 @@ class Lead(models.Model):
     ia_modo = models.CharField("IA nesta conversa", max_length=10, blank=True, default="", db_default="",
                                choices=[("", "Padrão da loja"), ("desligado", "Desligada"), ("sugerir", "Só sugere"), ("automatico", "Responde sozinha")])
     ia_passou_em = models.DateTimeField("IA passou para um atendente em", null=True, blank=True)
+    ia_retomada_em = models.DateTimeField("IA voltou a atender em", null=True, blank=True)
     etiquetas = models.ManyToManyField("Etiqueta", blank=True, related_name="leads")
     aniversario = models.DateField("Aniversário", null=True, blank=True)
     comentario_fixo = models.CharField("Comentário fixado na conversa", max_length=300, blank=True, db_default="")
