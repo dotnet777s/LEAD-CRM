@@ -242,7 +242,13 @@
     if (a) {
       var alvo = d.querySelector(a.dataset.abrir); if (!alvo) return;
       if (alvo.tagName === 'DETAILS') { var pai = alvo.closest('.mais-ferr'); if (pai) pai.open = true; alvo.open = !alvo.open; alvo.scrollIntoView({ block: 'nearest' }); }
-      else { alvo.hidden = !alvo.hidden; var inp = alvo.querySelector('input[type=text]'); if (inp && !alvo.hidden) inp.focus(); }
+      else {
+        var abrir = alvo.hidden;
+        d.querySelectorAll('.painel-ferr').forEach(function (p) { p.hidden = true; });
+        alvo.hidden = !abrir;
+        d.querySelectorAll('.ferr-chip').forEach(function (c) { c.setAttribute('aria-expanded', c.dataset.abrir === a.dataset.abrir && abrir ? 'true' : 'false'); });
+        var inp = alvo.querySelector('input:not([type=hidden]),select'); if (inp && abrir) { inp.focus(); alvo.scrollIntoView({ block: 'nearest' }); }
+      }
       return;
     }
     var rp = e.target.closest('[data-rapida]');

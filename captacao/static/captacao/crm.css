@@ -531,3 +531,38 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 .barra-acoes .mais-acoes .pop-box{left:auto;right:0;max-width:calc(100vw - 24px);max-height:70vh;overflow-y:auto}
 .mais-acoes{position:relative}
 .tags-c{position:relative;z-index:6}
+
+/* ---- barra de mensagem do chat: ícones nítidos, alvos de toque de 44px, foco visível ---- */
+.linha-comp{gap:8px;align-items:flex-end}
+.linha-comp svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block}
+.linha-comp summary{width:44px;height:44px;font-size:0;color:var(--tx);background:var(--sf2);border:1px solid var(--line2);transition:background .15s}
+.linha-comp summary:hover{background:var(--sf3)}
+.linha-comp details[open]>summary{background:var(--brand);color:var(--brand-ink);border-color:transparent}
+.linha-comp .campo-msg{flex:1;position:relative;display:flex;align-items:flex-end;min-width:0}
+.linha-comp .campo-msg textarea{width:100%;min-height:44px;padding:11px 52px 11px 18px;font-size:15px;line-height:1.35;border-radius:24px}
+.linha-comp .campo-msg .emoji{position:absolute;right:4px;bottom:0}
+.linha-comp .campo-msg .emoji summary{background:none;border:0;color:var(--mu)}
+.linha-comp .campo-msg .emoji summary:hover{color:var(--tx);background:var(--sf3)}
+.linha-comp .campo-msg .pop-box{left:auto;right:0}
+.linha-comp .enviar,.linha-comp .mic{width:44px;height:44px;display:grid;place-items:center;padding:0;font-size:0}
+.linha-comp .enviar svg{width:21px;height:21px;fill:currentColor;stroke:currentColor;stroke-width:1.4}
+.linha-comp .mic{background:var(--sf2);border:1px solid var(--line2)}
+/* campo vazio mostra o microfone; com texto mostra o enviar */
+#c-form textarea:placeholder-shown~.enviar,#c-form .campo-msg:has(textarea:placeholder-shown)~.enviar{display:none}
+#c-form .campo-msg:has(textarea:not(:placeholder-shown))~.mic{display:none}
+#c-form{display:flex;gap:8px;align-items:flex-end;flex:1;min-width:0}
+.linha-comp button:focus-visible,.linha-comp summary:focus-visible,.linha-comp textarea:focus-visible,.ferr-chip:focus-visible,.painel-ferr :is(input,select,button):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.menu-anexo button,.lista-rap button,.grade-emoji button{min-height:44px}
+.menu-anexo button{display:flex;align-items:center;gap:10px;font-size:15px}
+.ferr-barra{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ferr-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid var(--line2);background:var(--sf2);color:var(--tx);font-size:13.5px;cursor:pointer}
+.ferr-chip:hover{background:var(--sf3)}.ferr-chip[aria-expanded=true]{background:var(--brand);color:var(--brand-ink);border-color:transparent}
+.painel-ferr{margin-top:10px;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--sf2)}
+.painel-ferr[hidden]{display:none}
+.painel-ferr form{display:grid;gap:10px;grid-template-columns:1fr auto;align-items:end}
+.painel-ferr label{display:grid;gap:4px;font-size:12.5px;color:var(--mu)}
+.painel-ferr #prog-box form,#prog-box form{grid-template-columns:1fr 1fr auto}
+.painel-ferr input,.painel-ferr select{min-height:42px;font-size:14.5px}
+.painel-ferr .btn{min-height:42px}
+@media(max-width:640px){#prog-box form,.painel-ferr form{grid-template-columns:1fr}.painel-ferr .btn{width:100%}}
+@media(prefers-reduced-motion:reduce){.linha-comp summary{transition:none}}
