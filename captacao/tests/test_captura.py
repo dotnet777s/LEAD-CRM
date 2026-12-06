@@ -114,8 +114,9 @@ class FormularioTests(Base):
         self.assertIn("WhatsApp inválido", r.content.decode())
         self.assertEqual(self.post(v, lgpd="").status_code, 400)
         self.assertEqual(self.post(v, troca="sim", troca_carro="").status_code, 400)
-        self.assertEqual(self.post(v, prazo="").status_code, 400)
         self.assertEqual(Lead.objects.count(), 0)
+        self.assertEqual(self.post(v, prazo="", pagamento="").status_code, 302)      # as perguntas são opcionais
+        self.assertEqual(Lead.objects.get().classe, "B")
 
     def test_troca_com_carro(self):
         v = novo_veiculo()
@@ -182,7 +183,6 @@ class ConversaoTests(Base):
         self.assertIn("Aceitamos carro ou moto como entrada", html)
         self.assertIn("Carro ou moto na entrada", html)
         self.assertIn("Aceitam carro ou moto como entrada?", html)
-        self.assertIn("Aceitamos carro ou moto como parte do pagamento", html)
         self.assertIn("Tem carro ou moto para dar de entrada?", html)
 
     def test_selo_abaixo_da_fipe_so_com_dado_real(self):

@@ -284,14 +284,15 @@ class PaginaDoFormularioTests(Base):
         v = novo_veiculo(fotos=5)
         return self.client.get(f"/v/{v.pk}-fiat-argo-2022/", **UA).content.decode()
 
-    def test_ordem_pagamento_prazo_contato_e_passo_opcional(self):
+    def test_contato_primeiro_e_perguntas_opcionais_depois(self):
         html = self.abrir()
-        ordem = [html.index(m) for m in ('data-campo="pagamento"', 'data-campo="prazo"', '<fieldset class="passo" data-contato>', '<fieldset class="passo" data-extras>')]
+        ordem = [html.index(m) for m in ('<fieldset class="passo" data-contato>', '<fieldset class="passo" data-perguntas>', 'name="pagamento"', 'name="prazo"', 'name="troca"')]
         self.assertEqual(ordem, sorted(ordem))
-        self.assertGreater(html.index('id="enviar"'), html.index('<fieldset class="passo" data-extras>'))        # enviar só no último passo
+        self.assertEqual(html.count('class="passo"'), 2)
+        self.assertGreater(html.index('id="enviar"'), html.index('<fieldset class="passo" data-perguntas>'))   # enviar só no último passo
         self.assertEqual(html.count('id="enviar"'), 1)
         self.assertIn('id="contato-ok"', html)
-        self.assertIn("Responda 2 perguntas rápidas", html)
+        self.assertIn("Deixe seu nome e WhatsApp", html)
 
     def test_linha_de_confianca_junto_ao_botao_do_contato(self):
         html = self.abrir()
@@ -300,13 +301,25 @@ class PaginaDoFormularioTests(Base):
         self.assertLess(i, html.index('id="contato-ok"'))                               # logo acima do botão
         self.assertGreater(i, html.index('<fieldset class="passo" data-contato>'))
 
-    def test_troca_e_entrada_no_passo_opcional(self):
+    def test_perguntas_no_passo_opcional(self):
         html = self.abrir()
-        extras = html[html.index('<fieldset class="passo" data-extras>'):]
+        extras = html[html.index('<fieldset class="passo" data-perguntas>'):]
         self.assertIn("Opcional. Se preferir, conversamos isso no WhatsApp.", extras)
-        self.assertIn('name="troca"', extras)
-        self.assertIn('name="entrada"', extras)
-        self.assertIn('id="entrada-bloco"', extras)
+        for campo in ("pagamento", "prazo", "troca"):
+            self.assertIn(f'name="{campo}"', extras)
+
+    def test_pagina_enxuta_para_quem_vem_de_anuncio(self):
+        from django.core.cache import cache
+        cache.clear()
+        v = novo_veiculo(fotos=5)
+        url = f"/v/{v.pk}-fiat-argo-2022/"
+        anuncio = self.client.get(url + "?utm_source=facebook&fbclid=x", **UA).content.decode()
+        self.assertIn('id="rest" hidden', anuncio)
+        self.assertIn("Ver ficha completa do carro", anuncio)
+        for pagina in (self.client.get(url, **UA), self.client.get(url + "?utm_source=facebook&completo=1", **UA)):
+            html = pagina.content.decode()
+            self.assertNotIn("hidden>", html[html.index('<section class="rest"'):][:40])
+            self.assertNotIn("Ver ficha completa do carro", html)
 
     def test_selo_online_sempre_ligado_sem_horario_de_retorno(self):
         html = self.abrir()
@@ -477,9 +490,11 @@ class FormularioOpcionalTests(Base):
         self.assertEqual(Lead.objects.count(), 0)
         self.assertEqual(self.post(troca="sim", troca_carro="CG 160 2020").status_code, 302)
 
-    def test_pagamento_e_prazo_continuam_obrigatorios(self):
-        self.assertEqual(self.post(pagamento="").status_code, 400)
-        self.assertEqual(self.post(prazo="").status_code, 400)
+    def test_pagamento_e_prazo_sao_opcionais(self):
+        self.assertEqual(self.post(pagamento="", prazo="").status_code, 302)
+        lead = Lead.objects.get()
+        self.assertNotIn("pagamento", lead.respostas)
+        self.assertEqual(lead.classe, "B")
 
     def test_contato_parcial_ja_leva_pagamento_e_prazo_e_classifica(self):
         r = self.client.post(f"/v/{self.v.pk}/inicio/", {"nome": "Maria Silva", "telefone": "(81) 99999-8888", "lgpd": "1",
@@ -490,11 +505,13 @@ class FormularioOpcionalTests(Base):
         self.assertEqual((lead.respostas["pagamento"], lead.respostas["prazo"], lead.classe), ("a_vista", "semana", "A"))
         self.assertTrue(lead.incompleto)
 
-    def test_contato_parcial_sem_as_duas_respostas_nao_cria_lead(self):
+    def test_contato_sozinho_ja_salva_o_lead_para_a_equipe(self):
         r = self.client.post(f"/v/{self.v.pk}/inicio/", {"nome": "Maria Silva", "telefone": "(81) 99999-8888", "lgpd": "1"},
                              HTTP_USER_AGENT="Mozilla/5.0", HTTP_X_FORWARDED_FOR="200.8.8.10")
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(Lead.objects.count(), 0)
+        self.assertEqual(r.status_code, 200)
+        lead = Lead.objects.get()
+        self.assertTrue(lead.respostas["parcial"])
+        self.assertNotIn("pagamento", lead.respostas)
 
 
 class SemSimuladorTests(Base):

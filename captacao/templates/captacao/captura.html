@@ -78,6 +78,7 @@ input:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{o
 .op span{display:flex;align-items:center;justify-content:space-between;padding:16px;border:1px solid var(--bd2);border-radius:12px;background:var(--bg);font-size:16.5px;font-weight:500;transition:border-color .12s,background .12s}
 .op span:after{content:"";width:20px;height:20px;border-radius:50%;border:1.5px solid #46525d;flex:none}
 .op label:hover span{border-color:#46525d}
+[data-perguntas] .op{gap:7px}[data-perguntas] .op span{padding:11px 14px;font-size:15px}[data-perguntas] .qt{font-size:15px;margin-bottom:8px}
 .op input:checked+span{border-color:var(--gr);background:rgba(37,211,102,.08)}
 .op input:checked+span:after{background:var(--gr);border-color:var(--gr);box-shadow:inset 0 0 0 4px var(--bg)}
 .op input:focus-visible+span{outline:2px solid var(--gr);outline-offset:2px}
@@ -309,16 +310,9 @@ window.TC={consent:{{ consent|yesno:"true,false" }},ev:'{{ event_id }}',vc:'{{ e
 <div class="hp" aria-hidden="true"><label>Não preencha <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 
 <h2 id="ftitulo">{% if disponivel %}Simule ou agende sua visita{% else %}Avisamos quando chegar um parecido{% endif %}</h2>
-<p class="sub">{% if disponivel %}Responda 2 perguntas rápidas e um consultor envia as condições do {{ veiculo.modelo_fmt }}.{% else %}Responda 2 perguntas rápidas e um consultor indica as melhores opções.{% endif %}</p>
+<p class="sub">{% if disponivel %}Deixe seu nome e WhatsApp e um consultor envia as condições do {{ veiculo.modelo_fmt }}.{% else %}Deixe seu nome e WhatsApp e um consultor indica as melhores opções.{% endif %}</p>
 {% if disponivel %}<p class="micro"><svg class="ic"><use href="#i-clock"/></svg>Leva menos de 1 minuto · sem compromisso · sem custo</p>{% endif %}
 <div class="qtop"><span id="qpasso">Etapa 1 de 5</span><div class="bar"><i id="qbar"></i></div></div>
-
-{% for g in grupos %}{% with campo=g.campo %}
-<fieldset class="passo" data-campo="{{ campo }}"><legend>{{ g.titulo }}</legend>
-<div class="op">{% for val, rot, marcado in g.opcoes %}<label><input type="radio" name="{{ campo }}" value="{{ val }}" {% if marcado %}checked{% endif %}><span>{{ rot }}</span></label>{% endfor %}</div>
-{% for e in g.erros %}<div class="err">{{ e }}</div>{% endfor %}
-</fieldset>
-{% endwith %}{% endfor %}
 
 <fieldset class="passo" data-contato>
 <legend>Para onde enviamos as condições?</legend>
@@ -338,27 +332,28 @@ window.TC={consent:{{ consent|yesno:"true,false" }},ev:'{{ event_id }}',vc:'{{ e
 <button class="btn" type="button" id="contato-ok"><span>Continuar</span><svg class="ic"><use href="#i-right"/></svg></button>
 </fieldset>
 
-<fieldset class="passo" data-extras>
-<legend>Quer adiantar a simulação?</legend>
+<fieldset class="passo" data-perguntas>
+<legend>Quer adiantar o atendimento?</legend>
 <p class="dica">Opcional. Se preferir, conversamos isso no WhatsApp.</p>
-<div class="qt">Tem carro ou moto para dar de entrada?</div>
-<p class="dica" style="margin-top:-2px">Aceitamos carro ou moto como parte do pagamento.</p>
+{% for g in grupos %}<div class="qt"{% if not forloop.first %} style="margin-top:18px"{% endif %}>{{ g.titulo }}</div>
+<div class="op">{% for val, rot, marcado in g.opcoes %}<label><input type="radio" name="{{ g.campo }}" value="{{ val }}" {% if marcado %}checked{% endif %}><span>{{ rot }}</span></label>{% endfor %}</div>
+{% for e in g.erros %}<div class="err">{{ e }}</div>{% endfor %}{% endfor %}
+<div class="qt" style="margin-top:18px">Tem carro ou moto para dar de entrada?</div>
 <div class="op dupla">{% for val, rot, marcado in extras.troca %}<label><input type="radio" name="troca" value="{{ val }}" {% if marcado %}checked{% endif %}><span>{{ rot }}</span></label>{% endfor %}</div>
 <div id="troca-box" hidden style="margin-top:12px"><label class="t" for="id_troca_carro">Qual carro ou moto (modelo e ano)?</label>
 <input type="text" id="id_troca_carro" name="troca_carro" value="{{ form.troca_carro.value|default:'' }}" maxlength="100" placeholder="Ex.: Gol 2015 ou CG 160 2020">
 {% for e in form.troca_carro.errors %}<div class="err">{{ e }}</div>{% endfor %}</div>
-<div id="entrada-bloco" style="margin-top:18px"><div class="qt">Quanto tem de entrada?</div>
-<div class="op">{% for val, rot, marcado in extras.entrada %}<label><input type="radio" name="entrada" value="{{ val }}" {% if marcado %}checked{% endif %}><span>{{ rot }}</span></label>{% endfor %}</div></div>
 <div class="err" id="e_final" hidden></div>
 <button class="btn" type="submit" id="enviar" style="margin-top:20px"><svg class="ic"><use href="#i-wa"/></svg><span>{{ ab.e1 }}</span></button>
 </fieldset>
 <button type="button" class="voltar" id="voltar"><svg class="ic" style="width:16px;height:16px"><use href="#i-left"/></svg>Voltar</button>
 <div class="seguro"><svg class="ic"><use href="#i-lock"/></svg>Dados criptografados</div>
 </form>
+{% if enxuta %}<button type="button" class="btn ghost" id="ver-ficha" style="margin-top:14px;width:100%">Ver ficha completa do carro</button>{% endif %}
 <p class="visita">Prefere visitar? Estamos no Shopping do Automóvel, loja 11. <a href="{{ loja.mapa_url }}" target="_blank" rel="noopener">Como chegar</a></p>
 </section>
 
-<section class="rest">
+<section class="rest"{% if enxuta %} id="rest" hidden{% endif %}>
 {% if disponivel and interesse %}<div class="provas"><div><svg class="ic"><use href="#i-users"/></svg><span><b>{{ interesse }} pessoas</b> pediram simulação deste carro {{ interesse_janela }}.</span></div></div>{% endif %}
 <div class="garantias">
 <div><i><svg class="ic"><use href="#i-check"/></svg></i><small>Garantia</small><b>{{ loja.garantia }}</b></div>
@@ -462,24 +457,22 @@ try{var p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Recife',weekday:'sh
 
 /* formulário em etapas (sem JS, aparece inteiro): pagamento, prazo, contato e um passo opcional */
 var passos=[].slice.call(form.querySelectorAll('.passo')),atual=0;
-var box=d.getElementById('troca-box'),volt=d.getElementById('voltar'),eb=d.getElementById('entrada-bloco');
+var box=d.getElementById('troca-box'),volt=d.getElementById('voltar');
 function trocaBox(){var r=form.querySelector('input[name=troca]:checked');box.hidden=!(r&&r.value==='sim');}
-function ajustarExtras(){var pg=form.querySelector('input[name=pagamento]:checked');eb.hidden=!!(pg&&pg.value==='a_vista');
- if(eb.hidden){form.querySelectorAll('input[name=entrada]').forEach(function(i){i.checked=false;});}}
 function mostrar(i){var ant=atual;atual=Math.max(0,Math.min(i,passos.length-1));form.dataset.dir=atual<ant?'b':'f';
  passos.forEach(function(p){p.classList.remove('on')});passos[atual].classList.add('on');
  d.getElementById('qpasso').textContent='Etapa '+(atual+1)+' de '+passos.length;
  d.getElementById('qbar').style.width=((atual+1)/passos.length*100)+'%';
  volt.classList.toggle('ok',atual>0);
- if(passos[atual].hasAttribute('data-extras'))ajustarExtras();}
+}
 function proximo(){if(atual<passos.length-1)mostrar(atual+1);}
 if(!form.hasAttribute('data-erro')){
  form.classList.add('stepper');mostrar(0);
  form.addEventListener('change',function(e){var t=e.target;if(t.type!=='radio')return;track('q_'+t.name);
   if(t.name==='troca'){trocaBox();if(t.value==='sim'){var c=d.getElementById('id_troca_carro');c&&c.focus();}return;}
-  if(t.name==='pagamento'||t.name==='prazo')setTimeout(proximo,160);});
+  });
  volt.addEventListener('click',function(){mostrar(atual-1);});
-}else{trocaBox();ajustarExtras();form.querySelectorAll('input[name=troca]').forEach(function(i){i.addEventListener('change',trocaBox)});form.scrollIntoView();}
+}else{trocaBox();form.querySelectorAll('input[name=troca]').forEach(function(i){i.addEventListener('change',trocaBox)});form.scrollIntoView();}
 function iniciar(){try{fetch(TC.inicio,{method:'POST',body:new FormData(form),credentials:'same-origin',keepalive:true});}catch(e){}}
 var okc=d.getElementById('contato-ok'),primeiro=false;
 form.addEventListener('focusin',function(){if(!primeiro){primeiro=true;track('comecou');}});
@@ -501,12 +494,14 @@ form.addEventListener('submit',function(ev){
  if(n.length<2){erro('e_nome','Informe seu nome.');ok=false}
  if(dig.length<10){erro('e_tel','Informe um WhatsApp válido com DDD.');ok=false}
  if(!form.lgpd.checked){erro('e_lgpd','Aceite para continuar.');ok=false}
- if(!form.querySelector('input[name=pagamento]:checked')||!form.querySelector('input[name=prazo]:checked')){erro('e_final','Responda as duas primeiras perguntas.');ok=false}
  var ts=form.querySelector('input[name=troca]:checked'),tc=d.getElementById('id_troca_carro');
  if(ts&&ts.value==='sim'&&!tc.value.trim()){erro('e_final','Informe o modelo e o ano do carro ou da moto.');tc.focus();ok=false}
  if(!ok){ev.preventDefault();return;}
  var b=d.getElementById('enviar');b.disabled=true;b.querySelector('span').textContent='Enviando…';});
 
+/* página enxuta (vinda de anúncio): a ficha completa abre sob demanda */
+var vf=d.getElementById('ver-ficha');
+if(vf)vf.addEventListener('click',function(){var r=d.getElementById('rest');r.hidden=false;vf.hidden=true;r.scrollIntoView({behavior:reduz?'auto':'smooth'});});
 /* barra fixa some quando o formulário está visível */
 var fx=d.getElementById('fixo');
 if('IntersectionObserver' in window){new IntersectionObserver(function(es){fx.classList.toggle('esc',es[0].isIntersecting)},{threshold:.25}).observe(form);}

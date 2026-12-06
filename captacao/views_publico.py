@@ -226,6 +226,17 @@ def _dados_do_veiculo(pk):
     return dados
 
 
+def _enxuta(request):
+    """Quem chega de anúncio vê a página enxuta (foto, preço e formulário); a ficha completa abre num botão.
+    ?completo=1 mostra tudo e ?enxuta=1 força a enxuta."""
+    if request.GET.get("completo"):
+        return False
+    if request.GET.get("enxuta"):
+        return True
+    origem = request.GET if request.method == "GET" else request.POST
+    return any(origem.get(k) for k in ("fbclid", "utm_source", "utm_medium", "utm_campaign"))
+
+
 def _contexto_pagina(request, pk, form=None):
     dados = _dados_do_veiculo(pk)
     consent = consentiu(request)
@@ -253,7 +264,7 @@ def _contexto_pagina(request, pk, form=None):
             "destaque_h": fotos.altura_para(destaque, 800) if destaque else 600,
             "galeria": [{"pk": t.pk, "h": fotos.altura_para(t, 480)} for t in dados["fotos"]],
             "pixel_id": settings.META_PIXEL_ID, "site_url": settings.SITE_URL, "form": form, "grupos": grupos,
-            "consent": consent, "variante": variante, "ab": settings.AB_VARIANTES[variante], "extras": extras,
+            "consent": consent, "variante": variante, "ab": settings.AB_VARIANTES[variante], "extras": extras, "enxuta": _enxuta(request),
             "clarity_id": settings.CLARITY_ID if consent else "",
             "preco_fmt": utils.preco_brl(v.valor_venda)}
 

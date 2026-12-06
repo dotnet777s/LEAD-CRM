@@ -7,9 +7,9 @@ from .models import Lead
 class CapturaForm(forms.Form):
     nome = forms.CharField(max_length=120, min_length=2, error_messages={"required": "Informe seu nome."})
     telefone = forms.CharField(max_length=20, error_messages={"required": "Informe seu WhatsApp."})
-    pagamento = forms.ChoiceField(choices=utils.PAGAMENTO, error_messages={"required": "Escolha uma opção."})
-    prazo = forms.ChoiceField(choices=utils.PRAZO, error_messages={"required": "Escolha uma opção."})
-    entrada = forms.ChoiceField(choices=utils.ENTRADA, required=False)         # opcional: quem não responde fala no WhatsApp
+    pagamento = forms.ChoiceField(choices=utils.PAGAMENTO, required=False)     # as perguntas são opcionais: quem não responde fala no WhatsApp
+    prazo = forms.ChoiceField(choices=utils.PRAZO, required=False)
+    entrada = forms.ChoiceField(choices=utils.ENTRADA, required=False)
     troca = forms.ChoiceField(choices=utils.TROCA, required=False)             # opcional
     troca_carro = forms.CharField(max_length=100, required=False)
     intencao = forms.ChoiceField(choices=utils.INTENCAO, required=False)     # botão que o cliente escolheu na página
@@ -33,8 +33,8 @@ class CapturaForm(forms.Form):
 
     def respostas(self):
         d = self.cleaned_data
-        r = {k: d[k] for k in ("pagamento", "prazo")}
-        for k in ("entrada", "troca"):
+        r = {}
+        for k in ("pagamento", "prazo", "entrada", "troca"):
             if d.get(k):
                 r[k] = d[k]
         if d.get("troca") == "sim":
@@ -44,11 +44,11 @@ class CapturaForm(forms.Form):
 
 
 class ContatoInicialForm(forms.Form):
-    """Passo do contato: o cliente já respondeu pagamento e prazo. O lead fica salvo para a equipe antes do último passo."""
+    """Passo do contato (o primeiro): o lead fica salvo para a equipe antes do passo opcional das perguntas."""
     nome = forms.CharField(max_length=120, min_length=2)
     telefone = forms.CharField(max_length=20)
-    pagamento = forms.ChoiceField(choices=utils.PAGAMENTO)
-    prazo = forms.ChoiceField(choices=utils.PRAZO)
+    pagamento = forms.ChoiceField(choices=utils.PAGAMENTO, required=False)
+    prazo = forms.ChoiceField(choices=utils.PRAZO, required=False)
     lgpd = forms.BooleanField()
     intencao = forms.ChoiceField(choices=utils.INTENCAO, required=False)
     website = forms.CharField(required=False)   # honeypot
@@ -64,8 +64,8 @@ class ContatoInicialForm(forms.Form):
 
     def respostas_parciais(self, variante):
         d = self.cleaned_data
-        r = {"parcial": True, "pagamento": d["pagamento"], "prazo": d["prazo"], "intencao": d.get("intencao") or "simular",
-             "variante": variante}
+        r = {"parcial": True, "intencao": d.get("intencao") or "simular", "variante": variante}
+        r.update({k: d[k] for k in ("pagamento", "prazo") if d.get(k)})
         return r
 
 
