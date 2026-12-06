@@ -15,6 +15,7 @@
 {% elif grupo == "resultados" %}
   <a href="{% url 'captacao:visao_geral' %}" class="{% if ativa == 'visao' %}on{% endif %}">Visão geral</a>
   <a href="{% url 'captacao:painel' %}" class="{% if ativa == 'painel' %}on{% endif %}">Anúncios (Meta)</a>
+  <a href="{% url 'captacao:anuncios' %}" class="{% if ativa == 'anuncios' %}on{% endif %}">Gestão de anúncios</a>
   <a href="{% url 'captacao:funil_form' %}" class="{% if ativa == 'formulario' %}on{% endif %}">Formulário</a>
   <a href="{% url 'captacao:eventos' %}" class="{% if ativa == 'eventos' %}on{% endif %}">Eventos Meta</a>
 {% elif grupo == "estudio" %}

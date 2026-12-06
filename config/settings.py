@@ -147,6 +147,10 @@ META_CAPI_ACCESS_TOKEN = env("META_CAPI_ACCESS_TOKEN")
 META_GRAPH_API_VERSION = env("META_GRAPH_API_VERSION", "v23.0")
 META_TEST_EVENT_CODE = env("META_TEST_EVENT_CODE")
 META_CAPI_ENABLED = env_bool("META_CAPI_ENABLED", False)
+# Gestão de anúncios (Marketing API): conta e token próprios, separados do token da API de Conversões
+META_AD_ACCOUNT_ID = env("META_AD_ACCOUNT_ID")
+META_ADS_TOKEN = env("META_ADS_TOKEN")
+META_ADS_API_VERSION = env("META_ADS_API_VERSION", "v26.0")
 META_CAPI_ANUNCIO_WHATSAPP = env_bool("META_CAPI_ANUNCIO_WHATSAPP", False)   # informar etapas de quem veio de anúncio no WhatsApp
 
 # --- Medição do formulário, teste A/B e consentimento (LGPD) ---

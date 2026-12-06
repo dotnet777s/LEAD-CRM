@@ -767,3 +767,63 @@ class AgendamentoMensagem(models.Model):
     class Meta:
         ordering = ["enviar_em"]
         unique_together = [("agendamento", "tipo")]
+
+
+class AnuncioMeta(models.Model):
+    """Anúncio lido da conta da Meta, com o conjunto e a campanha dele (cópia local, atualizada de hora em hora)."""
+    ad_id = models.CharField(max_length=40, unique=True)
+    nome = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=30, blank=True)
+    situacao = models.CharField(max_length=30, blank=True)          # effective_status
+    conjunto_id = models.CharField(max_length=40, blank=True)
+    conjunto = models.CharField(max_length=200, blank=True)
+    conjunto_status = models.CharField(max_length=30, blank=True)
+    conjunto_verba = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    campanha_id = models.CharField(max_length=40, blank=True)
+    campanha = models.CharField(max_length=200, blank=True)
+    campanha_status = models.CharField(max_length=30, blank=True)
+    campanha_verba = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        ordering = ["campanha", "conjunto", "nome"]
+
+    def __str__(self):
+        return self.nome
+
+    @property
+    def ligado(self):
+        return self.status == "ACTIVE"
+
+
+class GastoDiario(models.Model):
+    ad_id = models.CharField(max_length=40, db_index=True)
+    dia = models.DateField(db_index=True)
+    gasto = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    impressoes = models.PositiveIntegerField(default=0)
+    cliques = models.PositiveIntegerField(default=0)
+    leads_meta = models.PositiveIntegerField(default=0)
+    conversas = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["ad_id", "dia"], name="gasto_unico_por_dia")]
+
+
+class ConfigAnuncios(models.Model):
+    verba_mensal = models.DecimalField("Verba do mês (sem impostos)", max_digits=10, decimal_places=2, default=1500)
+    ultima_sync = models.DateTimeField(null=True, blank=True)
+    ultima_tentativa = models.DateTimeField(null=True, blank=True)
+    erro = models.CharField(max_length=300, blank=True)
+
+    @classmethod
+    def obter(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+class AcaoAnuncio(models.Model):
+    """Quem mexeu em anúncio ou verba pelo CRM."""
+    criado_em = models.DateTimeField(auto_now_add=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    texto = models.CharField(max_length=300)
+
+    class Meta:
+        ordering = ["-criado_em", "-pk"]

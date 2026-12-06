@@ -2,7 +2,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
-from captacao import meta
+from captacao import meta, meta_ads
 
 
 class Command(BaseCommand):
@@ -21,4 +21,8 @@ class Command(BaseCommand):
                 self.stdout.write(f"enviados={r['enviados']} erros={r['erros']} pendentes={r['pendentes']} descartados={r['descartados']}")
             if not o["loop"]:
                 return
+            try:
+                meta_ads.sincronizar_se_vencido()          # de hora em hora, se a conta de anúncios estiver ligada
+            except Exception as e:  # noqa: BLE001 - a leitura de anúncios nunca derruba o envio de eventos
+                self.stderr.write(f"anúncios: {type(e).__name__}: {e}")
             time.sleep(o["intervalo"])

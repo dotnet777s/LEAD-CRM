@@ -1,0 +1,65 @@
+{% extends "captacao/base.html" %}
+{% block title %}TopCar · Anúncios{% endblock %}
+{% block titulo %}Resultados{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="resultados" ativa="anuncios" %}
+<div class="pg">
+{% for m in messages %}<div class="box" style="margin-bottom:10px;{% if m.tags == 'error' %}color:var(--danger){% endif %}">{{ m }}</div>{% endfor %}
+{% if not configurado %}<div class="box" style="margin-bottom:12px"><h2>Falta conectar a conta de anúncios</h2>
+  Preencha <b>META_AD_ACCOUNT_ID</b> e <b>META_ADS_TOKEN</b> no arquivo .env do servidor e reinicie o CRM. O passo a passo está em docs/ANUNCIOS.md.</div>
+{% elif cfg.erro %}<div class="box" style="margin-bottom:12px;color:var(--danger)">A Meta recusou a última leitura: {{ cfg.erro }}</div>{% endif %}
+
+<div class="grid">
+  <div class="box"><h2>Gasto no mês</h2><div class="num">R$ {{ ritmo.gasto|floatformat:2 }}</div>
+    de R$ {{ ritmo.verba|floatformat:0 }} ({{ ritmo.pct }}%) · no ritmo atual fecha em R$ {{ ritmo.previsto|floatformat:0 }}</div>
+  <div class="box"><h2>Verba ligada por dia</h2><div class="num">R$ {{ ritmo.ligado_por_dia|floatformat:2 }}</div>teto R$ {{ ritmo.teto_diario|floatformat:2 }} (verba do mês ÷ 30,4)</div>
+  <div class="box"><h2>Verba do mês</h2>
+    <form method="post" action="{% url 'captacao:anuncios_acao' %}" style="display:flex;gap:8px">{% csrf_token %}<input type="hidden" name="acao" value="teto">
+      <input type="text" name="valor" inputmode="decimal" value="{{ cfg.verba_mensal|floatformat:0 }}" style="width:120px"><button class="btn sec sm">Salvar</button></form>
+    <small style="color:var(--mu)">sem impostos. Nenhum comando passa deste teto.</small></div>
+</div>
+
+<div class="grid" style="margin-top:12px">
+  <div class="box"><h2>O que olhar</h2>
+    {% for tipo, texto in alertas %}<p style="margin:0 0 8px;color:var({% if tipo == 'erro' %}--danger{% else %}--warn{% endif %})">{{ texto }}</p>{% empty %}<small style="color:var(--mu)">Nada fora do normal.</small>{% endfor %}</div>
+  <div class="box"><h2>Projeção do mês</h2>
+    {% if projecao %}<div class="num">{{ projecao.leads }} <small>leads com a verba cheia</small></div>
+      Custo atual por lead: R$ {{ projecao.custo_lead }}.{% if projecao.qualificados %} Qualificados: {{ projecao.qualificados }}.{% endif %}{% if projecao.visitas %} Visitas: {{ projecao.visitas }}.{% endif %}
+      {% if projecao.vendas %} Vendas: {{ projecao.vendas }}.{% else %} Ainda não há venda registrada para projetar vendas.{% endif %}
+      {% if projecao.poucos_dados %}<div style="color:var(--warn);margin-top:6px">Base pequena ({{ projecao.base_leads }} lead{{ projecao.base_leads|pluralize }}): trate como indício.</div>{% endif %}
+    {% else %}<small style="color:var(--mu)">Precisa de gasto lido da Meta e de pelo menos um lead de anúncio nos últimos 30 dias.</small>{% endif %}</div>
+</div>
+
+<div class="barra" style="padding:14px 0 10px;gap:8px;display:flex;flex-wrap:wrap;align-items:center">
+  <form method="get" style="display:flex;gap:8px;flex-wrap:wrap">
+    <select name="periodo" onchange="this.form.submit()">{% for v, r in periodos %}<option value="{{ v }}" {% if v == periodo %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+    {% if periodo == 'custom' %}<input type="date" name="de" value="{{ de|date:'Y-m-d' }}" style="width:auto"><input type="date" name="ate" value="{{ ate|date:'Y-m-d' }}" style="width:auto"><button class="btn sec sm">Aplicar</button>{% endif %}
+  </form>
+  <form method="post" action="{% url 'captacao:anuncios_acao' %}">{% csrf_token %}<input type="hidden" name="acao" value="atualizar"><button class="btn sec sm" {% if not configurado %}disabled{% endif %}>Atualizar agora</button></form>
+  <span style="color:var(--mu);font-size:13px">{% if cfg.ultima_sync %}lido em {{ cfg.ultima_sync|date:"d/m H:i" }}{% else %}ainda não lido{% endif %}</span>
+</div>
+
+<div class="box" style="overflow-x:auto"><table class="t">
+  <tr><th>Anúncio</th><th class="n">Gasto</th><th class="n">CTR</th><th class="n">Leads</th><th class="n">Custo/lead</th><th class="n">Qualif.</th><th class="n">Visitas</th><th class="n">Vendas</th><th class="n">Custo/venda</th><th>Controle</th></tr>
+  {% for l in linhas %}{% with a=l.anuncio %}<tr>
+    <td><b>{{ a.nome }}</b><div style="color:var(--mu);font-size:12px">{{ a.campanha }} · {{ a.conjunto }} · {% if a.situacao == 'ACTIVE' %}no ar{% elif a.situacao == 'REMOVIDO' %}apagado{% else %}parado{% endif %}</div></td>
+    <td class="n">R$ {{ l.gasto|floatformat:2 }}</td><td class="n">{% if l.ctr is not None %}{{ l.ctr }}%{% else %}—{% endif %}</td>
+    <td class="n">{{ l.leads }}</td><td class="n">{{ l.custo_lead|default_if_none:"—" }}</td><td class="n">{{ l.qualificados }}</td><td class="n">{{ l.visitas }}</td><td class="n">{{ l.vendas }}</td><td class="n">{{ l.custo_venda|default_if_none:"—" }}</td>
+    <td>{% if a.situacao != 'REMOVIDO' %}
+      <form method="post" action="{% url 'captacao:anuncios_acao' %}" onsubmit="return confirm('{% if a.ligado %}Pausar{% else %}Ligar{% endif %} este anúncio na Meta?')">{% csrf_token %}
+        <input type="hidden" name="nivel" value="anuncio"><input type="hidden" name="alvo" value="{{ a.ad_id }}"><input type="hidden" name="acao" value="{% if a.ligado %}pausar{% else %}ligar{% endif %}">
+        <button class="btn sm {% if a.ligado %}red{% else %}sec{% endif %}">{% if a.ligado %}Pausar{% else %}Ligar{% endif %}</button></form>
+      {% if a.campanha_verba or a.conjunto_verba %}<form method="post" action="{% url 'captacao:anuncios_acao' %}" style="display:flex;gap:6px;margin-top:6px" onsubmit="return confirm('Mudar a verba diária na Meta?')">{% csrf_token %}
+        <input type="hidden" name="acao" value="verba"><input type="hidden" name="nivel" value="{% if a.campanha_verba %}campanha{% else %}conjunto{% endif %}"><input type="hidden" name="alvo" value="{% if a.campanha_verba %}{{ a.campanha_id }}{% else %}{{ a.conjunto_id }}{% endif %}">
+        <input type="text" name="valor" inputmode="decimal" value="{% if a.campanha_verba %}{{ a.campanha_verba|floatformat:2 }}{% else %}{{ a.conjunto_verba|floatformat:2 }}{% endif %}" style="width:80px" title="Verba por dia ({% if a.campanha_verba %}da campanha{% else %}do conjunto{% endif %})">
+        <button class="btn sec sm">Verba/dia</button></form>{% endif %}
+    {% endif %}</td>
+  </tr>{% endwith %}{% empty %}<tr><td colspan="10" style="color:var(--mu)">Nenhum anúncio no período.</td></tr>{% endfor %}
+  {% if sem_anuncio.leads %}<tr><td style="color:var(--mu)">Leads de anúncio sem anúncio identificado</td><td></td><td></td><td class="n">{{ sem_anuncio.leads }}</td><td></td><td class="n">{{ sem_anuncio.qualificados }}</td><td class="n">{{ sem_anuncio.visitas }}</td><td class="n">{{ sem_anuncio.vendas }}</td><td></td><td></td></tr>{% endif %}
+  <tr><th>Total</th><th class="n">R$ {{ total.gasto|floatformat:2 }}</th><th class="n">{% if total.ctr is not None %}{{ total.ctr }}%{% endif %}</th><th class="n">{{ total.leads }}</th><th class="n">{{ total.custo_lead|default_if_none:"—" }}</th><th class="n">{{ total.qualificados }}</th><th class="n">{{ total.visitas }}</th><th class="n">{{ total.vendas }}</th><th class="n">{{ total.custo_venda|default_if_none:"—" }}</th><th></th></tr>
+</table></div>
+
+{% if acoes %}<div class="box" style="margin-top:12px"><h2>Mudanças feitas pelo CRM</h2>
+  {% for a in acoes %}<div style="font-size:13px">{{ a.criado_em|date:"d/m H:i" }} · {{ a.usuario|default:"—" }} · {{ a.texto }}</div>{% endfor %}</div>{% endif %}
+</div>
+{% endblock %}

@@ -3,7 +3,7 @@ from django.urls import reverse_lazy
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import views, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub, views_studio, views_video
+from . import views, views_anuncios, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_painel, views_publico as pub, views_studio, views_video
 
 app_name = "captacao"
 
@@ -103,6 +103,8 @@ urlpatterns = [
     path("campanhas/<int:pk>/<slug:acao>/", views_central.CampanhaAcaoView.as_view(), name="campanha_acao"),
     path("whatsapp/webhook/", views_followup.webhook_whatsapp, name="wa_webhook"),
     path("painel/", views_painel.PainelView.as_view(), name="painel"),
+    path("anuncios/", views_anuncios.AnunciosView.as_view(), name="anuncios"),
+    path("anuncios/acao/", views_anuncios.AnunciosAcaoView.as_view(), name="anuncios_acao"),
     path("painel/formulario/", views_painel.FunilFormView.as_view(), name="funil_form"),
     path("painel/investimento/", views_painel.InvestimentoView.as_view(), name="investimento"),
     path("studio/<path:caminho>", views_studio.StudioMidiaView.as_view(), name="studio_midia"),
