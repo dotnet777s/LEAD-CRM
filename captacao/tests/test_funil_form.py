@@ -19,6 +19,7 @@ def iniciar(client, v, ip="200.1.1.1", **extra):
 
 
 @BOT
+@override_settings(TELEGRAM_NIVEL="tudo")
 class LeadIncompletoTests(Base):
     def setUp(self):
         super().setUp()

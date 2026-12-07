@@ -191,6 +191,7 @@ EVOLUTION_URL = env("EVOLUTION_URL").rstrip("/")                     # ex.: http
 EVOLUTION_API_KEY = env("EVOLUTION_API_KEY")                         # a mesma AUTHENTICATION_API_KEY da Evolution
 EVOLUTION_INSTANCIA = env("EVOLUTION_INSTANCIA", "topcar") or "topcar"
 EVOLUTION_WEBHOOK_TOKEN = env("EVOLUTION_WEBHOOK_TOKEN")             # a Evolution manda este valor ao entregar mensagens
+TELEGRAM_NIVEL = env("TELEGRAM_NIVEL", "essencial")   # essencial | tudo
 EVOLUTION_WEBHOOK_URL = env("EVOLUTION_WEBHOOK_URL") or f"{SITE_URL}/whatsapp/webhook/"
 WHATSAPP_MIDIA_DIR = Path(env("WHATSAPP_MIDIA_DIR") or BASE_DIR / "media_cache" / "whatsapp")
 # Caixa de e-mail que recebe os leads dos portais (Napista, Mobiauto, OLX). Vazio = leitura desligada.

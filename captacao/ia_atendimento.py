@@ -307,6 +307,10 @@ def _agendar(lead, inicio_txt, carro_id, agora):
     from . import agendamentos
     agendamentos.programar(ag, agora)
     services.adicionar_nota(lead, f"IA agendou a visita para {timezone.localtime(ini):%d/%m %H:%M}")
+    try:
+        telegram.avisar_visita(lead, ini)
+    except Exception:  # noqa: BLE001 - o aviso nunca desfaz o agendamento
+        log.exception("ia: falha no aviso da visita")
     return {"ok": True, "quando": f"{DIAS[ini.weekday()]} {timezone.localtime(ini):%d/%m} às {timezone.localtime(ini):%H:%M}",
             "endereco": settings.LOJA.get("endereco", "")}
 
@@ -379,6 +383,8 @@ def _sistema(lead, cfg, agora):
             "(\"Boa escolha!\", \"Entendi\"), varie as frases, use o primeiro nome de vez em quando, no máximo um emoji. Não repita \"Prontinho\" nem \"Quer que eu envie as fotos\" "
             "a cada resposta: se ele pediu foto, envie sem pedir permissão. Não convide para a visita em toda mensagem; convide quando houver interesse. Uma pergunta por vez, até 3 linhas."
             "\n"
+            "- ANTES DE OFERECER: se o cliente ainda não disse o que procura, pergunte para que vai usar o carro ou o que não pode faltar. "
+            "Se houver mais de um carro do modelo pedido e ele não disse qual, mostre os dois (nome e preço) e pergunte qual quer ver, antes de mandar foto.\n"
             "- NOMES DOS CARROS: escreva exatamente como no campo nome das ferramentas. Ao listar mais de um, um por linha: \"• nome: preço\"."
             "\n"
             "- FICHA TÉCNICA: nunca afirme motor, cilindros, potência, consumo, porta-malas, câmbio, combustível, equipamentos ou histórico que não esteja nos dados da ferramenta, "

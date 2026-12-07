@@ -71,8 +71,17 @@ def usuario_do_chat(chat_id):
 
 
 # ---------------------------------------------------------------- fila
+# no nível "essencial" só chega o que pede ação de alguém: passagem da IA (inclui simulação), visita marcada,
+# cliente esperando resposta, lembrete que a própria equipe marcou e WhatsApp desconectado
+ESSENCIAIS = {"ia", "visita", "espera", "lembrete", "whatsapp", "studio"}      # studio: resposta a um pedido da própria equipe
+ESPERA_APOS_IA = timedelta(minutes=15)
+ESPERA_SEM_RESPOSTA = timedelta(minutes=30)
+
+
 def enfileirar(chat_id, texto, botoes=None, lead=None, tipo="", chave=None):
-    """Idempotente por `chave`. Devolve (notificacao, criada)."""
+    """Idempotente por `chave`. Devolve (notificacao, criada). Aviso fora do nível configurado não entra na fila."""
+    if settings.TELEGRAM_NIVEL == "essencial" and tipo and tipo not in ESSENCIAIS:
+        return None, False
     if chave:
         existente = NotificacaoTelegram.objects.filter(chave=chave).first()
         if existente:
@@ -321,7 +330,7 @@ def lembretes_de_retorno(agora=None):
     for lead in qs:
         for v in _chats():
             _, criada = enfileirar(v.chat_id, texto_lead(lead, "Hora de retornar este lead"), botoes_lead(lead),
-                                   lead, "retorno", f"retorno:{lead.pk}:{int(lead.proximo_contato.timestamp())}:{v.chat_id}")
+                                   lead, "lembrete", f"retorno:{lead.pk}:{int(lead.proximo_contato.timestamp())}:{v.chat_id}")
             n += criada
     return n
 
@@ -338,6 +347,68 @@ def alertas_lead_parado(agora=None):
             _, criada = enfileirar(v.chat_id, texto_lead(lead, f"Sem atendimento há {settings.TELEGRAM_SLA_MINUTOS} min"),
                                    botoes_lead(lead), lead, "sla", f"sla:{lead.pk}:{v.chat_id}")
             n += criada
+    return n
+
+
+def avisar_visita(lead, quando):
+    """Visita marcada pela IA: a loja precisa separar o carro e esperar o cliente."""
+    dia = timezone.localtime(quando).strftime("%d/%m às %H:%M")
+    push.avisar("Visita marcada", f"{lead.nome}: {dia}", f"/conversas/?lead={lead.pk}", f"visita-{lead.pk}")
+    if not configurado():
+        return 0
+    texto = (f"📅 <b>VISITA MARCADA PELA IA</b>\n\n👤 <b>{esc(lead.nome)}</b>\n📱 {esc(lead.telefone_formatado)}\n"
+             f"🚗 {esc((lead.carro_texto or 'Sem carro definido').split(' · ')[0])}\n🕒 {dia}")
+    n = 0
+    for v in _chats():
+        _, criada = enfileirar(v.chat_id, texto, botoes_lead(lead), lead, "visita", f"visita:{lead.pk}:{int(quando.timestamp())}:{v.chat_id}")
+        n += criada
+    return n
+
+
+def _loja_aberta(agora):
+    from .models import ConfigIA
+    cfg, local = ConfigIA.obter(), timezone.localtime(agora)
+    if local.weekday() == 6 and not cfg.visita_domingo:
+        return False
+    return cfg.visita_de <= local.hour < (cfg.visita_ate_sabado if local.weekday() == 5 else cfg.visita_ate)
+
+
+def esperando_resposta(agora):
+    """[(lead, desde, motivo, chave)] de clientes que precisam de uma pessoa agora."""
+    saida = []
+    for lead in Lead.objects.filter(ia_passou_em__lte=agora - ESPERA_APOS_IA, ia_passou_em__gte=agora - timedelta(hours=24)):
+        if not lead.mensagens_wa.filter(direcao="out", automatica=False, criado_em__gt=lead.ia_passou_em).exists():
+            saida.append((lead, lead.ia_passou_em, "a IA passou e ninguém assumiu", f"ia:{lead.pk}:{int(lead.ia_passou_em.timestamp())}"))
+    ja = {x[0].pk for x in saida}
+    recentes = Lead.objects.filter(mensagens_wa__direcao="in", mensagens_wa__criado_em__gte=agora - timedelta(hours=6)).distinct()
+    for lead in recentes.exclude(pk__in=ja).exclude(nao_contatar=True).exclude(arquivada=True).exclude(etapa__in=[Lead.Etapa.VENDIDO, Lead.Etapa.PERDIDO]):
+        ultima = lead.mensagens_wa.filter(apagada=False).order_by("-criado_em", "-pk").first()
+        if ultima and ultima.direcao == "in" and ultima.criado_em <= agora - ESPERA_SEM_RESPOSTA:
+            saida.append((lead, ultima.criado_em, "mensagem sem resposta", f"msg:{ultima.pk}"))
+    return saida
+
+
+def alertas_cliente_esperando(agora=None):
+    """Um aviso só, com todos que passaram do prazo (cada caso avisa uma vez). Fora do horário da loja fica para a abertura."""
+    agora = agora or timezone.now()
+    if not configurado() or not _loja_aberta(agora):
+        return 0
+    casos = esperando_resposta(agora)
+    n = 0
+    for v in _chats():
+        novos = [c for c in casos if not NotificacaoTelegram.objects.filter(chave=f"espera:{c[3]}:{v.chat_id}").exists()]
+        if not novos:
+            continue
+        linhas = [f"• {esc(l.nome)} ({esc(l.telefone_formatado)}): {motivo}, há {int((agora - desde).total_seconds() // 60)} min"
+                  for l, desde, motivo, _ in novos[:10]]
+        texto = f"⏰ <b>CLIENTE ESPERANDO ({len(novos)})</b>\n\n" + "\n".join(linhas)
+        for i, c in enumerate(novos):          # o primeiro registro leva o texto; os demais só marcam que já avisou
+            _, criada = enfileirar(v.chat_id, texto, [[{"text": "Abrir conversas", "url": f"{settings.SITE_URL}/conversas/"}]],
+                                   c[0], "espera", f"espera:{c[3]}:{v.chat_id}") if i == 0 else (None, False)
+            n += criada
+            if i:
+                NotificacaoTelegram.objects.create(chave=f"espera:{c[3]}:{v.chat_id}", tipo="espera", chat_id=v.chat_id, texto="", lead=c[0],
+                                                   status=NotificacaoTelegram.Status.ENVIADO)
     return n
 
 

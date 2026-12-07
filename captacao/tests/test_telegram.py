@@ -20,6 +20,7 @@ def ligar(user, chat_id):
 
 
 @BOT
+@override_settings(TELEGRAM_NIVEL="tudo")
 class TelegramTests(Base):
     def setUp(self):
         super().setUp()
