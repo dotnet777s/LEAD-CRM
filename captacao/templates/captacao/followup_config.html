@@ -10,22 +10,16 @@
   {% if salvo %}<p class="ok-msg">Configuração salva.</p>{% endif %}{% if erro %}<p class="err">{{ erro }}</p>{% endif %}
   <form method="post" class="box cfg">{% csrf_token %}
     <h2>Regras gerais</h2>
-    <label class="chk"><input type="checkbox" name="ativo" {% if cfg.ativo %}checked{% endif %}> Follow-up ligado</label>
+    <label class="chk"><input type="checkbox" name="ativo" {% if cfg.ativo and cfg.envio_automatico %}checked{% endif %}> <b>Follow-up ativo</b>{% if not conectado %}<small style="color:var(--am)"> (só envia com o WhatsApp conectado)</small>{% endif %}</label>
+    <small style="color:var(--mu)">Ativo: o CRM envia as mensagens sozinho, em qualquer dia e hora. Inativo: nada é enviado. Se alguém da loja falou com o cliente nas últimas 24 h, o envio espera. Horário de atendimento se ajusta na IA.</small>
     <label class="chk"><input type="checkbox" name="primeiro_nome" {% if cfg.primeiro_nome %}checked{% endif %}> Chamar só pelo primeiro nome</label>
-    <label class="chk"><input type="checkbox" name="enviar_domingo" {% if cfg.enviar_domingo %}checked{% endif %}> Também aos domingos</label>
     <div class="sec-t">Etapas do funil que acionam o follow-up</div>
     <div class="checks">{% for v, r in etapas %}{% if v != 'vendido' and v != 'perdido' %}<label><input type="checkbox" name="etapas" value="{{ v }}" {% if v in cfg.etapas_gatilho %}checked{% endif %}> {{ r }}</label>{% endif %}{% endfor %}</div>
     <small style="color:var(--mu)">Todo lead que entrar numa etapa marcada e não responder recebe a sequência (a 1ª tentativa conta a partir da entrada na etapa). Vale para quem entrar daqui para a frente{% if cfg.vale_desde %}: desde {{ cfg.vale_desde|date:"d/m/Y H:i" }}{% endif %}. Etiquetas marcadas como “impede follow-up” e quem pediu para não receber mensagens ficam de fora.</small>
-    <div class="linha" style="margin-top:10px"><label class="l">Das <input type="number" name="hora_inicio" min="0" max="23" value="{{ cfg.hora_inicio }}"></label>
-      <label class="l">Até as <input type="number" name="hora_fim" min="1" max="24" value="{{ cfg.hora_fim }}"></label></div>
-    <small style="color:var(--mu)">Fora desse horário, a tentativa fica para a próxima manhã.</small>
-    <label class="chk" style="margin-top:12px"><input type="checkbox" name="envio_automatico" {% if cfg.envio_automatico %}checked{% endif %} > Enviar sozinho pelo WhatsApp
-      {% if not conectado %}<small style="color:var(--am)"> (só envia com o número conectado)</small>{% endif %}</label>
-    <small style="color:var(--mu)">Ao ligar, só saem sozinhas as tentativas que vencerem daqui para a frente; as atrasadas continuam como tarefa. Se alguém da loja falou com o cliente nas últimas 24 h, o envio espera.</small>
 
     <h2 style="margin-top:20px">Quem chega por e-mail dos portais</h2>
     <label class="l">Primeira mensagem (sai assim que o e-mail é lido)<textarea name="texto_portal" rows="3" maxlength="900">{{ cfg.texto_portal }}</textarea></label>
-    <small style="color:var(--mu)">Use {nome} e {carro}. Com o envio automático ligado, sai sozinha respeitando o ritmo abaixo; desligado, aparece na hora como tarefa. Depois seguem as tentativas normais. E-mail com mais de 2 horas não dispara.</small>
+    <small style="color:var(--mu)">Use {nome} e {carro}. Com o follow-up ativo, sai sozinha respeitando o ritmo abaixo. Depois seguem as tentativas normais. E-mail com mais de 2 horas não dispara.</small>
 
     <h2 style="margin-top:20px">Ritmo dos envios automáticos</h2>
     <div class="linha">

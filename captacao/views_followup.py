@@ -152,17 +152,13 @@ class FollowUpConfigView(Base, View):
         p = request.POST
         cfg = FollowUpConfig.obter()
         try:
-            ini, fim = int(p.get("hora_inicio", 8)), int(p.get("hora_fim", 20))
-            if not (0 <= ini < fim <= 24):
-                raise ValueError("A hora inicial precisa ser menor que a final.")
-            cfg.hora_inicio, cfg.hora_fim = ini, fim
-            cfg.ativo, cfg.enviar_domingo = "ativo" in p, "enviar_domingo" in p
+            ligar = "ativo" in p                  # um botão só: ativo envia sozinho, a qualquer hora; inativo não envia
+            cfg.hora_inicio, cfg.hora_fim, cfg.enviar_domingo = 0, 24, True
             cfg.primeiro_nome = "primeiro_nome" in p
             cfg.texto_portal = (p.get("texto_portal") or "").strip()[:900] or cfg.texto_portal
-            auto = "envio_automatico" in p
-            if auto and not cfg.envio_automatico:
-                cfg.auto_desde = timezone.now()    # o que já estava atrasado continua como tarefa da equipe
-            cfg.envio_automatico = auto
+            if ligar and not (cfg.ativo and cfg.envio_automatico):
+                cfg.auto_desde = timezone.now()    # o que já estava atrasado não é disparado de uma vez
+            cfg.ativo = cfg.envio_automatico = ligar
             menor = int(p.get("intervalo_min_seg") or cfg.intervalo_min_seg)
             maior = int(p.get("intervalo_max_seg") or cfg.intervalo_max_seg)
             teto = int(p.get("limite_diario") or cfg.limite_diario)

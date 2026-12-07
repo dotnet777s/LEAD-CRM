@@ -175,7 +175,7 @@ class TelasTests(TestCase):
         r = self.client.post("/followup/configurar/", dados)
         self.assertContains(r, "Configuração salva")
         p1.refresh_from_db()
-        self.assertEqual((p1.espera_horas, p1.variantes, FollowUpConfig.obter().hora_inicio), (2, ["Oi {nome}"], 9))
+        self.assertEqual((p1.espera_horas, p1.variantes, FollowUpConfig.obter().hora_inicio, FollowUpConfig.obter().envio_automatico), (2, ["Oi {nome}"], 0, True))
         comum = get_user_model().objects.create_user("vend", password="x")
         self.client.force_login(comum)
         self.assertEqual(self.client.get("/followup/configurar/").status_code, 403)
