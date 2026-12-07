@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="TopCar CRM"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>(function(){try{var t=localStorage.getItem('tema');if(!t)t='dark';document.documentElement.setAttribute('data-theme',t);
 if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('recolher');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
-<link rel="stylesheet" href="{% static 'captacao/crm.css' %}">
+<link rel="stylesheet" href="{% static 'captacao/crm.css' %}?v={{ v_estatico }}">
 <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
 {% block head %}{% endblock %}
 </head>
@@ -107,7 +107,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
 </div>
 <dialog id="dlg"><div id="dlg-box"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="{% static 'captacao/crm.js' %}"></script>
+<script src="{% static 'captacao/crm.js' %}?v={{ v_estatico }}"></script>
 <script src="{% static 'captacao/app.js' %}" defer></script>
 {% block scripts %}{% endblock %}
 </body>

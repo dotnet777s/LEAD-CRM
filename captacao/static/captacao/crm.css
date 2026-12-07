@@ -608,8 +608,6 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
   /* ações: uma linha que rola para o lado, sem quebrar */
   .barra-acoes{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:6px 10px;gap:6px;scrollbar-width:none}.barra-acoes::-webkit-scrollbar{display:none}
   .barra-acoes>button,.barra-acoes>a,.barra-acoes summary{min-height:36px;display:inline-flex;align-items:center;font-size:13px}
-  .barra-acoes .mais-acoes{position:static}
-  .barra-acoes .mais-acoes .pop-box{position:fixed;left:10px;right:10px;top:auto;bottom:10px;max-width:none;max-height:70dvh;z-index:60;border-radius:16px}
   .lista-mais button,.lista-mais summary{min-height:46px;font-size:15px}
   /* etapa do funil: uma linha fina, sem quebra */
   .barra-funil{gap:6px;padding:6px 10px}
@@ -629,9 +627,20 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
   .barra-funil .seg{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 2px;font-size:11.5px;flex:none}
   .barra-funil .seg.agen,.barra-funil .seg.atual{flex:none}
 }
-.mais-topo{display:none}
+
+/* topo da conversa: nome + um único menu ⋯ (sem barra de ações) */
+.c-topo2{position:relative;z-index:20}
+.c-topo2 .mais-acoes{flex:none;margin-left:auto;order:2;position:relative}
+.c-topo2 .tags-c{order:1}
+.c-topo2 .mais-acoes>summary{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line2);background:var(--sf2);color:var(--tx);font-size:24px;line-height:1;cursor:pointer;list-style:none}
+.c-topo2 .mais-acoes>summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.c-topo2 .mais-acoes[open]>summary{background:var(--brand);color:var(--brand-ink);border-color:transparent}
+.c-topo2 .mais-acoes>.pop-box{left:auto;right:0;width:280px;max-height:70vh;overflow-y:auto;z-index:60}
+.lista-mais>button,.lista-mais>details>summary{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--tx);font-size:14.5px;text-align:left;cursor:pointer}
+.lista-mais>button:hover,.lista-mais>details>summary:hover{background:var(--sf2)}
 @media(max-width:900px){
-  .mais-topo{display:grid;flex:none;width:44px;height:44px;place-items:center;border:0;background:none;color:var(--tx);font-size:26px;line-height:1;border-radius:50%;cursor:pointer}
-  .mais-topo:active{background:var(--sf2)}
-  .barra-acoes .mais-acoes>summary{display:none}      /* o ⋯ do cabeçalho abre o mesmo menu */
+  .c-topo2 .mais-acoes{order:0}
+  .c-topo2 .tags-c{order:5}
+  .c-topo2 .mais-acoes>.pop-box{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:75dvh;border-radius:16px}
+  .lista-mais>button,.lista-mais>details>summary{min-height:48px;font-size:15.5px}
 }

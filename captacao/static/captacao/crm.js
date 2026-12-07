@@ -238,7 +238,7 @@
       });
       return;
     }
-    if (e.target.closest('[data-mais]')) { var mm = d.querySelector('.mais-acoes'); if (mm) mm.open = !mm.open; return; }
+    var item = e.target.closest('.lista-mais > button'); if (item) item.closest('.mais-acoes').open = false;   // escolheu no menu: fecha
     if (e.target.closest('[data-fechar]')) { var pf = e.target.closest('.painel-ferr'); if (pf) pf.hidden = true; return; }
     var a = e.target.closest('[data-abrir]');
     if (a) {

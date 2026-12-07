@@ -10,18 +10,11 @@
     <details class="pop"><summary class="add-tag">🏷 Adicionar tag</summary>
       <form class="pop-box" hx-post="{% url 'captacao:lead_etiqueta' lead.pk 'add' %}" hx-target="#c-conv" hx-swap="innerHTML"><select name="etiqueta">{% for e in etiquetas_todas %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select><button class="btn sm">Adicionar</button></form></details>
   </div>
-  <button type="button" class="mais-topo so-mobile" data-mais aria-label="Mais opções da conversa" title="Mais">⋯</button>
-  <button type="button" class="btn-final {% if lead.arquivada %}reabrir{% endif %}" hx-post="{% url 'captacao:conversa_acao' lead.pk 'finalizar' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if lead.arquivada %}↺ Reabrir{% else %}▣ Finalizar{% endif %}</button>
-</div>
-
-<div class="barra-acoes">
-  <button type="button" hx-get="{% url 'captacao:lead' lead.pk %}" hx-target="#dlg-box">🗒 Ficha</button>
-  <button type="button" data-preencher="{% url 'captacao:conversa_simular' lead.pk %}">🧮 Simular</button>
-  <button type="button" data-preencher="{% url 'captacao:conversa_localizacao' lead.pk %}">📍 Localização</button>
-  <button type="button" data-abrir="#prog-box">⏱ Programar</button>
-  <details class="pop mais-acoes"><summary>⋯ Mais</summary>
+  <details class="pop mais-acoes"><summary role="button" aria-label="Opções da conversa" title="Opções">⋯</summary>
     <div class="pop-box lista-mais">
-      <button type="button" class="so-mobile" hx-post="{% url 'captacao:conversa_acao' lead.pk 'finalizar' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if lead.arquivada %}↺ Reabrir conversa{% else %}▣ Finalizar conversa{% endif %}</button>
+      <button type="button" hx-get="{% url 'captacao:lead' lead.pk %}" hx-target="#dlg-box">🗒 Ficha do cliente</button>
+      <button type="button" data-preencher="{% url 'captacao:conversa_localizacao' lead.pk %}">📍 Enviar localização</button>
+      <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'finalizar' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if lead.arquivada %}↺ Reabrir conversa{% else %}▣ Finalizar conversa{% endif %}</button>
       <button type="button" data-abrir="#coment-box">📌 Fixar comentário</button>
       {% if fu %}<button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'pausar_followup' %}" hx-target="#c-conv" hx-swap="innerHTML">{% if fu.status == 'pausado' %}▶ Retomar follow-up{% else %}⏸ Pausar follow-up{% endif %}</button>{% endif %}
       <button type="button" hx-post="{% url 'captacao:conversa_acao' lead.pk 'fixar' %}" hx-target="#c-conv" hx-swap="innerHTML">📌 {% if lead.fixada %}Desafixar conversa{% else %}Fixar conversa{% endif %}</button>
@@ -78,7 +71,6 @@
         <button type="button" data-anexo="audio/*"><span aria-hidden="true">🎵</span> Áudio (arquivo)</button>
         <button type="button" hx-get="{% url 'captacao:conversa_carro_form' lead.pk %}" hx-target="#dlg-box" {% if lead.nao_contatar %}disabled{% endif %}><span aria-hidden="true">🚗</span> Enviar carro</button>
         <hr><button type="button" data-abrir="#modelo-box"><span aria-hidden="true">📋</span> Enviar modelo</button>
-        <button type="button" data-abrir="#prog-box"><span aria-hidden="true">⏱</span> Programar mensagem{% if programadas %} ({{ programadas|length }}){% endif %}</button>
         <button type="button" data-abrir="#nota-box"><span aria-hidden="true">📝</span> Nota interna</button>
       </div></details>
     {% if rapidas %}<details class="pop rapidas"><summary role="button" aria-label="Respostas rápidas" title="Respostas rápidas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></summary><div class="pop-box lista-rap">{% for r in rapidas %}<button type="button" data-rapida="{{ r.texto }}"><b>{{ r.titulo }}</b><small>{{ r.texto|truncatechars:70 }}</small></button>{% endfor %}</div></details>{% endif %}
