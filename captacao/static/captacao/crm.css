@@ -233,8 +233,8 @@ details[open]>.bt-ico{background:var(--sf3);color:var(--tx)}
 .abas-c button{flex:1 0 auto;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;color:var(--mu);padding:9px 8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 .abas-c button:hover{color:var(--tx)}.abas-c button.on{color:var(--tx);border-bottom-color:var(--brand)}
 #c-lista-box{flex:1;min-height:0;display:flex;flex-direction:column}
-.c-filtros{flex:none;display:flex;gap:6px;overflow-x:auto;padding:10px 12px 8px;scrollbar-width:none}.c-filtros::-webkit-scrollbar{display:none}
-.c-filtros button{flex:none;border:1px solid var(--line);background:none;color:var(--mu);border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600;cursor:pointer}
+.c-filtros{flex:none;display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px 6px}
+.c-filtros button{flex:none;border:1px solid var(--line);background:none;color:var(--mu);border-radius:999px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer}
 .c-filtros button:hover{color:var(--tx);border-color:var(--line2)}.c-filtros button.on{background:var(--brand-soft);border-color:transparent;color:var(--brand)}
 
 /* ---- lista: itens ---- */
@@ -261,11 +261,14 @@ details[open]>.bt-ico{background:var(--sf3);color:var(--tx)}
 .id-c h2 .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .id-c h2 .etq{font-family:Inter,system-ui,sans-serif;flex:none}
 .id-c small{display:block;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mais-acoes{flex:none;position:relative}
-.mais-acoes>summary{width:38px;height:38px;display:grid;place-items:center;border-radius:var(--r-sm);color:var(--tx2)}
-.mais-acoes>summary:hover,.mais-acoes[open]>summary{background:var(--sf3);color:var(--tx)}
+.mais-acoes,.etq-acoes{flex:none;position:relative}
+.mais-acoes>summary,.etq-acoes>summary{width:38px;height:38px;display:grid;place-items:center;border-radius:var(--r-sm);color:var(--tx2);position:relative}
+.mais-acoes>summary:hover,.mais-acoes[open]>summary,.etq-acoes>summary:hover,.etq-acoes[open]>summary{background:var(--sf3);color:var(--tx)}
 .mais-acoes>.pop-box{left:auto;right:0;width:288px;max-height:70vh;overflow-y:auto;z-index:60}
-.etqs-menu{display:flex;flex-wrap:wrap;gap:5px}.etqs-menu:empty{display:none}
+.etq-acoes>summary b{position:absolute;top:2px;right:1px;min-width:15px;border-radius:999px;background:var(--brand);color:var(--brand-ink);font-size:10px;line-height:15px;text-align:center}
+.etq-acoes>.pop-box{left:auto;right:0;width:240px;max-height:60vh;overflow-y:auto;z-index:60}.etq-acoes form{margin:0}
+.etq-acoes form button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--tx);font-size:14px;text-align:left;cursor:pointer}
+.etq-acoes form button:hover{background:var(--sf2)}.etq-acoes form button span{flex:1}.etq-acoes form button .i{color:var(--brand)}.etq-acoes .bola{width:10px;height:10px}
 
 .barra-funil{position:relative;z-index:10;display:flex;gap:8px;align-items:center;padding:0 14px 10px;border-bottom:1px solid var(--line);background:var(--sf)}
 .seg{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--line2);background:none;color:var(--tx2);font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
@@ -344,7 +347,7 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
 /* campo vazio mostra o microfone; com texto mostra o enviar */
 #c-form .campo-msg:has(textarea:placeholder-shown)~.enviar{display:none}
 #c-form .campo-msg:has(textarea:not(:placeholder-shown))~.mic{display:none}
-.linha-comp button:focus-visible,.linha-comp summary:focus-visible,.linha-comp textarea:focus-visible,.ferr-chip:focus-visible,.transc-bt:focus-visible,.mais-acoes>summary:focus-visible,.painel-ferr :is(input,select,button):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.linha-comp button:focus-visible,.linha-comp summary:focus-visible,.linha-comp textarea:focus-visible,.ferr-chip:focus-visible,.transc-bt:focus-visible,.mais-acoes>summary:focus-visible,.etq-acoes>summary:focus-visible,.painel-ferr :is(input,select,button):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
 /* ---- conversa: painéis (modelo, programadas, nota) ---- */
 .ferr-barra{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -384,7 +387,7 @@ details.dprog{border:1px dashed var(--line2);border-radius:10px;padding:6px 10px
   .barra-funil button.seg,.barra-funil a.seg{width:44px;height:36px;flex:none}.barra-funil .seg span.rot{display:none}.seg.agen{margin-left:0}
   details.seg{height:36px}
   .barra-funil .pop-box{left:0}
-  .mais-acoes>.pop-box{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:75dvh;border-radius:16px}
+  .mais-acoes>.pop-box,.etq-acoes>.pop-box{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:75dvh;border-radius:16px}
   .lista-mais>button,.lista-mais>details>summary{min-height:48px;font-size:15px}
   .c-msgs{padding:10px}.bolha{max-width:86%;font-size:15px}
   .c-comp{padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
