@@ -333,11 +333,31 @@ def _qualificar(lead, args):
     return {"ok": True, "guardado": novos}
 
 
+# o cliente nunca fica sem resposta no repasse: estas saem quando o modelo não escreve a dele
+AVISO_REPASSE = "Vou chamar um consultor da loja para continuar com você por aqui, ok?"
+AVISO_AGUARDANDO = "Recebi sua mensagem! O consultor já foi avisado e responde por aqui."
+
+
+def humano_assumiu(lead):
+    """Alguém da loja (CRM ou celular) respondeu depois que a IA passou a conversa."""
+    return bool(lead.ia_passou_em) and lead.mensagens_wa.filter(direcao="out", automatica=False, criado_em__gt=lead.ia_passou_em).exists()
+
+
 def passar_para_atendente(lead, motivo, resumo, agora=None):
     agora = agora or timezone.now()
+    if lead.ia_passou_em:       # já está esperando o consultor: só anota o assunto novo, sem zerar a espera
+        avisar = "simulação" in motivo and not lead.historico.filter(criado_em__gte=lead.ia_passou_em, texto__contains="simulação de financiamento").exists()
+        services.adicionar_nota(lead, f"Enquanto aguarda o consultor. Motivo: {motivo}. Resumo: {resumo}"[:490])
+        if avisar:
+            _avisar_equipe(lead, motivo, resumo)
+        return
     Lead.objects.filter(pk=lead.pk).update(ia_passou_em=agora)
     lead.ia_passou_em = agora
     services.adicionar_nota(lead, f"IA passou para um atendente. Motivo: {motivo}. Resumo: {resumo}"[:490])
+    _avisar_equipe(lead, motivo, resumo)
+
+
+def _avisar_equipe(lead, motivo, resumo):
     try:
         telegram.avisar_ia_passou(lead, motivo, resumo)
     except Exception:  # noqa: BLE001 - o aviso nunca impede de passar a conversa
@@ -403,6 +423,10 @@ def _sistema(lead, cfg, agora):
             "financiamento, você consegue vir até a loja?\" e guarde em vem_a_loja. Depois diga que o consultor é quem passa a parcela e use solicitar_simulacao; "
             "avise que ele retorna por aqui com a simulação.\n"
             "- Sempre escreva uma resposta ao cliente, mesmo depois de chamar o atendente (diga que um consultor continua a conversa).\n"
+            + ("- VOCÊ JÁ PASSOU esta conversa a um consultor, que ainda não respondeu. Continue respondendo para o cliente não ficar esperando no vácuo: "
+               "tire dúvidas que os dados das ferramentas respondem e ajude a marcar a visita. Não chame o atendente de novo nem repita o aviso a cada mensagem; "
+               "se ele cobrar, diga que o consultor já foi avisado e responde por aqui, sem prometer prazo. O assunto encaminhado (parcela, desconto, avaliação) é só com o consultor.\n"
+               if lead.ia_passou_em else "")
             + (f"- Esta conversa foi devolvida a você às {timezone.localtime(lead.ia_retomada_em):%H:%M}: o que o cliente pediu antes disso já foi "
                "encaminhado a uma pessoa da loja. Continue de onde a conversa parou e conduza para o agendamento da visita.\n" if lead.ia_retomada_em else "")
             +
@@ -422,8 +446,8 @@ def gerar(lead, provedor=None, agora=None):
         r = provedor.turno(sistema, msgs, FERRAMENTAS)
         if not r["calls"]:
             if not r["text"]:
-                if any(x["ferramenta"] == "chamar_atendente" and x["resultado"].get("ok") for x in passos):
-                    return "Vou chamar um consultor da loja para continuar com você por aqui, ok?", passos
+                if any(x["ferramenta"] in ("chamar_atendente", "solicitar_simulacao") and x["resultado"].get("ok") for x in passos):
+                    return AVISO_REPASSE, passos
                 raise ErroIA("O modelo não escreveu resposta.")
             inventado = ia_guardas.especificacoes_inventadas(r["text"], [passos, ia_guardas.dados_ja_vistos(lead)])
             if inventado:
@@ -453,8 +477,11 @@ def modo_do_lead(lead, cfg=None):
 
 
 def _elegivel(lead, agora):
-    if lead.nao_contatar or not lead.telefone or lead.ia_pausada or lead.ia_passou_em or modo_do_lead(lead) == ConfigIA.Modo.DESLIGADO:
+    if lead.nao_contatar or not lead.telefone or lead.ia_pausada or modo_do_lead(lead) == ConfigIA.Modo.DESLIGADO:
         return False
+    if lead.ia_passou_em:       # passada ao consultor: a IA segue respondendo até alguém assumir (com um teto, para não conversar sem fim)
+        if humano_assumiu(lead) or lead.mensagens_wa.filter(origem="ia", criado_em__gt=lead.ia_passou_em).count() >= ConfigIA.obter().max_trocas:
+            return False
     if lead.etapa in (Lead.Etapa.VENDIDO, Lead.Etapa.PERDIDO):
         return False
     if lead.ia_modo:            # ligada de propósito nesta conversa (teste ou atendimento guiado): não espera a loja ficar quieta
@@ -507,15 +534,20 @@ def rodar(agora=None, provedor=None):
     modo = modo_do_lead(m.lead, cfg)
     automatico = modo == ConfigIA.Modo.AUTOMATICO and (bool(m.lead.ia_modo) or cfg.na_janela_automatica(agora))
     try:
-        if automatico and _muitas_voltas(m.lead, cfg, agora):
+        if automatico and not m.lead.ia_passou_em and _muitas_voltas(m.lead, cfg, agora):
             passar_para_atendente(m.lead, "muitas trocas sem agendar", "A IA conversou várias vezes e o cliente não agendou.", agora)
-            texto, passos = "Vou chamar um consultor da loja para continuar com você por aqui, ok?", []
+            texto, passos = AVISO_REPASSE, []
         else:
             texto, passos = gerar(m.lead, provedor, agora)
     except Exception as e:  # noqa: BLE001 - uma falha não pode derrubar o worker nem repetir cobrança
         log.warning("ia: lead %s: %s", m.lead_id, e)
-        SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.FALHOU, erro=str(e)[:300], resolvido_em=agora)
-        return "falhou"
+        if not automatico:
+            SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.FALHOU, erro=str(e)[:300], resolvido_em=agora)
+            return "falhou"
+        # respondendo sozinha e o modelo falhou: passa para uma pessoa e avisa o cliente, em vez de ficar muda
+        texto, passos = (AVISO_AGUARDANDO if m.lead.ia_passou_em else AVISO_REPASSE), []
+        passar_para_atendente(m.lead, "a IA não conseguiu responder", "Falha ao gerar a resposta; veja a última mensagem do cliente.", agora)
+        SugestaoIA.objects.filter(pk=s.pk).update(erro=str(e)[:300])
     SugestaoIA.objects.filter(lead=m.lead, status=SugestaoIA.Status.PENDENTE).exclude(pk=s.pk).update(
         status=SugestaoIA.Status.EXPIRADA, resolvido_em=agora)
     SugestaoIA.objects.filter(pk=s.pk).update(

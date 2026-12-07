@@ -246,6 +246,49 @@ class FilaTests(TestCase):
         s.refresh_from_db()
         self.assertEqual(s.status, "descartada")
 
+    def enviar(self, falso=None):
+        s = SugestaoIA.objects.latest("pk")
+        with mock.patch(ROTA, return_value=resposta_ok()):
+            return ia.rodar(s.enviar_em + timedelta(seconds=1), falso or Falso())
+
+    def test_aviso_de_repasse_chega_ao_cliente(self):
+        self.modo("automatico")
+        l, _ = lead_com_mensagem("Tem desconto?", quando=SEG_20H - timedelta(minutes=1))
+        ia.rodar(SEG_20H, Falso(chama("chamar_atendente", motivo="pediu desconto", resumo="Argo"), fala("Vou chamar o consultor!")))
+        self.assertEqual(self.enviar(), "enviada")
+        self.assertEqual(l.mensagens_wa.get(direcao="out").texto, "Vou chamar o consultor!")
+
+    def test_depois_do_repasse_responde_ate_alguem_assumir(self):
+        self.modo("automatico")
+        l, _ = lead_com_mensagem("E aí?", quando=SEG_20H - timedelta(minutes=1))
+        Lead.objects.filter(pk=l.pk).update(ia_passou_em=SEG_20H - timedelta(minutes=10))
+        falso = Falso(chama("chamar_atendente", motivo="cobrou", resumo="espera"), fala("O consultor já foi avisado."))
+        self.assertEqual(ia.rodar(SEG_20H, falso), "automatica")
+        self.assertIn("VOCÊ JÁ PASSOU", falso.vistos[0][0])
+        l.refresh_from_db()
+        self.assertEqual(l.ia_passou_em, SEG_20H - timedelta(minutes=10))     # a espera não recomeça
+        self.assertEqual(self.enviar(), "enviada")
+
+    def test_depois_que_alguem_assume_a_ia_se_cala(self):
+        self.modo("automatico")
+        l, _ = lead_com_mensagem("Obrigado", quando=SEG_20H - timedelta(minutes=1))
+        Lead.objects.filter(pk=l.pk).update(ia_passou_em=SEG_20H - timedelta(hours=10), ia_modo="automatico")
+        WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="out", texto="Sou o João", criado_em=SEG_20H - timedelta(hours=9))
+        self.assertIsNone(ia.rodar(SEG_20H, Falso()))
+
+    def test_modelo_fora_do_ar_no_automatico_avisa_o_cliente_e_passa(self):
+        self.modo("automatico")
+        l, _ = lead_com_mensagem(quando=SEG_20H - timedelta(minutes=1))
+
+        class Quebrado:
+            def turno(self, *a):
+                raise ia.ErroIA("fora do ar")
+        self.assertEqual(ia.rodar(SEG_20H, Quebrado()), "automatica")
+        l.refresh_from_db()
+        self.assertIsNotNone(l.ia_passou_em)
+        self.assertEqual(self.enviar(), "enviada")
+        self.assertEqual(l.mensagens_wa.get(direcao="out").texto, ia.AVISO_REPASSE)
+
     def test_nao_responde_lead_pausado_nem_que_pediu_para_parar(self):
         self.modo("sugerir")
         lead_com_mensagem(quando=SEG_10H - timedelta(minutes=1), ia_pausada=True)
