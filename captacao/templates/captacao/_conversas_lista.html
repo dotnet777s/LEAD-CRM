@@ -1,14 +1,13 @@
-<div class="c-filtros">{% for k, nome in filtros %}<button type="button" class="{% if k == filtro %}on{% endif %}" hx-get="{% url 'captacao:conversas_lista' %}?f={{ k }}&aba={{ aba }}&lead={{ ativo }}&q={{ q|urlencode }}&tag={{ tag }}" hx-target="#c-lista-box">{{ nome }}</button>{% endfor %}</div>
+<div class="c-filtros">{% for k, nome in filtros %}<button type="button" class="{% if k == filtro %}on{% endif %}" data-f="{{ k }}" hx-get="{% url 'captacao:conversas_lista' %}" hx-include="#c-estado, #c-busca" hx-target="#c-lista-box">{{ nome }}</button>{% endfor %}</div>
 <div class="c-itens">
 {% for l in itens %}
-<button type="button" class="c-item{% if l.nao_lidas or l.marcada_nao_lida %} nl{% endif %}{% if l.pk|stringformat:'s' == ativo %} ativo{% endif %}" style="--etp:{{ l.cor_etapa }}"
+<button type="button" class="c-item{% if l.nao_lidas or l.marcada_nao_lida %} nl{% endif %}{% if l.pk|stringformat:'s' == ativo %} ativo{% endif %}"
         hx-get="{% url 'captacao:conversa' l.pk %}" hx-target="#c-conv" hx-swap="innerHTML" data-lead="{{ l.pk }}">
-  <span class="av-col"><span class="av" style="background:{{ l.cor_av }}22;color:{{ l.cor_av }};border:1px solid {{ l.cor_av }}66">{{ l.nome|slice:":1"|upper }}</span>
-    </span>
+  <span class="av" style="background:{{ l.cor_av }}22;color:{{ l.cor_av }}">{{ l.nome|slice:":1"|upper }}</span>
   <span class="c-meio">
-    <span class="c-linha"><span class="c-nome">{% if l.fixada %}📌 {% endif %}{{ l.nome|truncatechars:24 }}</span><span class="c-hora {% if l.hoje %}hoje{% endif %}">{% if l.hoje %}{{ l.ultima|date:"H:i" }}{% else %}{{ l.ultima|date:"d/m" }}{% endif %}</span></span>
-    <span class="c-linha"><span class="c-prev"><i class="quem {{ l.ultima_dir }}">{% if l.ultima_dir == 'out' %}✓✓{% else %}👤{% endif %}</i> {{ l.ultimo_texto|truncatechars:40 }}</span>{% if l.nao_lidas %}<span class="un">{{ l.nao_lidas }}</span>{% elif l.marcada_nao_lida %}<span class="un">•</span>{% endif %}</span>
-    <span class="chips-c"><span class="chip-et" style="--c:{{ l.cor_etapa }}">▽ {{ l.nome_etapa }}</span><span class="chip-at">{% if l.vendedor %}👤 {{ l.vendedor.first_name|default:l.vendedor.username }}{% else %}👤 Atendimento{% endif %}</span>
+    <span class="c-linha"><span class="c-nome">{% if l.fixada %}<svg class="i" aria-hidden="true"><use href="#s-pin"/></svg>{% endif %}{{ l.nome|truncatechars:24 }}</span><span class="c-hora {% if l.hoje %}hoje{% endif %}">{% if l.hoje %}{{ l.ultima|date:"H:i" }}{% else %}{{ l.ultima|date:"d/m" }}{% endif %}</span></span>
+    <span class="c-linha"><span class="c-prev">{% if l.ultima_dir == 'out' %}<i class="quem">✓✓</i> {% endif %}{{ l.ultimo_texto|truncatechars:40 }}</span>{% if l.nao_lidas %}<span class="un">{{ l.nao_lidas }}</span>{% elif l.marcada_nao_lida %}<span class="un">•</span>{% endif %}</span>
+    <span class="c-meta"><span><i class="bola" style="background:{{ l.cor_etapa }}"></i>{{ l.nome_etapa }}</span>{% if l.vendedor %}<span>{{ l.vendedor.first_name|default:l.vendedor.username }}</span>{% endif %}
       {% for e in l.etiquetas.all|slice:":2" %}<span class="etq mini" style="--c:{{ e.cor }}">{{ e.nome }}</span>{% endfor %}{% if l.portal %}<span class="etq mini" style="--c:#7c3aed">{{ l.get_portal_display }}</span>{% endif %}</span>
   </span>
 </button>

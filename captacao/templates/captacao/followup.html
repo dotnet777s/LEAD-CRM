@@ -6,7 +6,7 @@
 <div class="pg">
   <div class="fu-topo">
     <div><h1 style="margin:0;font-size:20px">Follow-up</h1>
-      <small style="color:var(--mu)">Quem já recebeu o 1º contato e não respondeu. A mensagem já vem pronta: abra o WhatsApp, envie e toque em “Enviei”.</small></div>
+      <small style="color:var(--mu)">Quem não respondeu. Com o follow-up ativo, as mensagens saem sozinhas; quem não responder vai para “Ligar”.</small></div>
     {% if gestor %}<a class="btn sec sm" href="{% url 'captacao:followup_config' %}">Configurar</a>{% endif %}
   </div>
   <div id="fu-lista" hx-get="{% url 'captacao:followup_lista' %}?aba={{ aba }}" hx-trigger="load, followupAtualizar from:body, every 60s" hx-swap="innerHTML"></div>

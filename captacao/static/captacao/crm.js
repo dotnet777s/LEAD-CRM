@@ -199,9 +199,18 @@
     var it = e.target.closest('.c-item'); if (!it) return;
     d.querySelectorAll('.c-item').forEach(function (b) { b.classList.toggle('ativo', b === it); });
     it.classList.remove('nl'); var un = it.querySelector('.un'); if (un) un.remove();
+    var aberto = d.querySelector('#c-estado input[name=lead]'); if (aberto) aberto.value = it.dataset.lead;   // mantém o destaque na atualização
     try { history.replaceState(null, '', '/conversas/?lead=' + it.dataset.lead); } catch (x) {}
   });
   d.addEventListener('DOMContentLoaded', function () { rolarFim(d.getElementById('c-msgs'), true); });
+
+  // abas e filtros da lista: marca o escolhido e guarda nos campos que a atualização automática envia (captura: antes do htmx)
+  d.addEventListener('click', function (e) {
+    var b = e.target.closest('.abas-c button, .c-filtros button'); if (!b) return;
+    var nome = b.dataset.aba ? 'aba' : 'f', campo = d.querySelector('#c-estado input[name=' + nome + ']');
+    if (campo) campo.value = b.dataset.aba || b.dataset.f;
+    b.parentNode.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+  }, true);
 
   // ---- responder e reagir a uma mensagem ----
   function responderA(id, trecho) {

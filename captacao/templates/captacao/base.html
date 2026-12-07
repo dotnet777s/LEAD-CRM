@@ -50,6 +50,22 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
 <symbol id="s-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.500 7.500 2.500 7.500h-17S6 15 6 9Z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
 <symbol id="s-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="19" cy="12" r="1.600"/></symbol>
 <symbol id="s-collapse" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/><path d="M4 4v16"/></symbol>
+<symbol id="s-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="s-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+<symbol id="s-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="s-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="s-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+<symbol id="s-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="s-pin" viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1.200 6 3.200 4H6l3.200-4L8 3Z"/></symbol>
+<symbol id="s-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13.500 6.500l4 4"/></symbol>
+<symbol id="s-map" viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.500"/></symbol>
+<symbol id="s-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.500"/><path d="M5 9v11h14V9M10 13h4"/></symbol>
+<symbol id="s-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+<symbol id="s-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+<symbol id="s-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7-12-7Z"/></symbol>
+<symbol id="s-robot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.500 16h5"/></symbol>
+<symbol id="s-image" viewBox="0 0 24 24"><rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="m20 16-5-5-8 8.500"/></symbol>
+<symbol id="s-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></symbol>
 <symbol id="s-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.500"/><path d="M5 20c.6-4 3.300-6 7-6s6.400 2 7 6"/></symbol>
 </defs></svg>
 
@@ -57,16 +73,18 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
   <aside class="side" id="side">
     <a href="{% url 'captacao:conversas' %}" class="brand"><img src="{% static 'captacao/logo-menu.png' %}" alt="TopCar"><span>CRM</span></a>
     <nav aria-label="Principal">
+      <p class="grupo-m">Atendimento</p>
       <a href="{% url 'captacao:conversas' %}" class="{% if rota == 'conversas' %}on{% endif %}"><svg class="i"><use href="#s-chat"/></svg><span>Conversas</span><i class="bdg" hx-get="{% url 'captacao:conversas_badge' %}" hx-trigger="every 20s" hx-swap="innerHTML">{% if menu_nao_lidas %}<b class="pt">{{ menu_nao_lidas }}</b>{% endif %}</i></a>
       <a href="{% url 'captacao:kanban' %}" class="{% if rota == 'kanban' or rota == 'followup' or rota == 'portais' %}on{% endif %}"><svg class="i"><use href="#s-funil"/></svg><span>Funil</span>{% if menu_followup %}<i class="bdg"><b class="pt">{{ menu_followup }}</b></i>{% endif %}</a>
       <a href="{% url 'captacao:agenda' %}" class="{% if rota == 'agenda' or rota == 'agenda_cadastros' or rota == 'agenda_mensagens' %}on{% endif %}"><svg class="i"><use href="#s-agenda"/></svg><span>Agenda</span></a>
       <a href="{% url 'captacao:contatos' %}" class="{% if rota == 'contatos' %}on{% endif %}"><svg class="i"><use href="#s-users"/></svg><span>Contatos</span></a>
+      <p class="grupo-m">Marketing</p>
       <a href="{% url 'captacao:campanhas' %}" class="{% if rota == 'campanhas' or rota == 'campanha_tipos' or rota == 'campanha_nova' or rota == 'enviar' or rota == 'historico' %}on{% endif %}"><svg class="i"><use href="#s-mega"/></svg><span>Campanhas</span></a>
       <a href="{% url 'captacao:carros' %}" class="{% if rota == 'carros' %}on{% endif %}"><svg class="i"><use href="#s-car"/></svg><span>Carros</span></a>
       <a href="{% url 'captacao:estudio_carros' %}" class="{% if rota == 'estudio_hoje' or rota == 'estudio_esteira' or rota == 'estudio_carros' or rota == 'estudio_carro' or rota == 'estudio_roteiros' or rota == 'estudio_editor' %}on{% endif %}"><svg class="i"><use href="#s-film"/></svg><span>Studio</span></a>
       <a href="{% url 'captacao:conteudo_semana' %}" class="{% if rota == 'conteudo_semana' or rota == 'conteudo_postagens' %}on{% endif %}"><svg class="i"><use href="#s-cal2"/></svg><span>Conteúdo</span></a>
-      {% if eh_gestor %}<a href="{% url 'captacao:anuncios' %}" class="{% if rota == 'anuncios' %}on{% endif %}"><svg class="i"><use href="#s-mega"/></svg><span>Anúncios</span></a>{% endif %}
-      <div class="sep"></div>
+      {% if eh_gestor %}<a href="{% url 'captacao:anuncios' %}" class="{% if rota == 'anuncios' %}on{% endif %}"><svg class="i"><use href="#s-bolt"/></svg><span>Anúncios</span></a>{% endif %}
+      <p class="grupo-m">Gestão</p>
       <a href="{% url 'captacao:visao_geral' %}" class="{% if rota == 'visao_geral' or rota == 'painel' or rota == 'funil_form' or rota == 'eventos' %}on{% endif %}"><svg class="i"><use href="#s-chart"/></svg><span>Resultados</span></a>
       <a href="{% url 'captacao:configuracoes' %}" class="{% if rota == 'configuracoes' or rota == 'modelos' or rota == 'etapas' or rota == 'etapa_editar' or rota == 'funil_config' or rota == 'wa_conexao' or rota == 'equipe' or rota == 'conta' or rota == 'senha' or rota == 'followup_config' %}on{% endif %}"><svg class="i"><use href="#s-cog"/></svg><span>Configurações</span></a>
     </nav>
