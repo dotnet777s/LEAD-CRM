@@ -3,11 +3,12 @@ conversa com barra de ações, funil na própria conversa, anexos, simulação d
 import io
 import mimetypes
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as fuso
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,13 +18,14 @@ from django.views.generic import TemplateView
 
 from catalogo.models import Veiculo
 
-from . import audio, fotos, followup, funil, ia_atendimento, mensagens_carro, services, transcricao, utils, whatsapp
+from . import audio, fotos, followup, funil, ia_atendimento, mensagens_carro, resumo_cliente, services, transcricao, utils, whatsapp
 from .models import ConfigIA, Etiqueta, FollowUp, Historico, Lead, MensagemProgramada, ModeloWhatsApp, RespostaRapida, SugestaoIA, WhatsAppMensagem
 from .views import Base, eh_gestor, leads_visiveis, trigger
 
 ABAS = [("todas", "Todas"), ("meus", "Meus"), ("portais", "Portais"), ("arquivadas", "Arquivadas")]
 FILTROS = [("todas", "Todas"), ("nao_lidas", "Não lidas"), ("minhas", "Minhas"), ("agendados", "Agendados"), ("programadas", "Programadas"),
            ("loja", "Esperando cliente"), ("cliente", "Cliente esperando"), ("sem_humano", "Sem humano"), ("sem_conversa", "Sem conversa")]
+FILTROS_A_VISTA = ("todas", "nao_lidas", "cliente")     # os demais ficam no botão "Mais"
 LIMITE_ARQUIVO = 16 * 1024 * 1024
 REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
 INLINE = {"image/jpeg", "image/png", "image/webp", "image/gif", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "audio/amr",
@@ -33,10 +35,16 @@ INLINE = {"image/jpeg", "image/png", "image/webp", "image/gif", "audio/ogg", "au
 def _conversas(user, filtro="todas", q="", tag="", aba="todas"):
     msgs = WhatsAppMensagem.objects.filter(lead=OuterRef("pk")).order_by("-criado_em", "-id")
     humano = WhatsAppMensagem.objects.filter(lead=OuterRef("pk"), direcao="out", usuario__isnull=False)
+    # desde quando o cliente espera: a primeira mensagem dele depois da última resposta que saiu
+    ultima_saida = (WhatsAppMensagem.objects.filter(lead=OuterRef(OuterRef("pk")), direcao="out").exclude(status="failed")
+                    .order_by("-criado_em").values("criado_em")[:1])
+    espera = (WhatsAppMensagem.objects.filter(lead=OuterRef("pk"), direcao="in",
+                                              criado_em__gt=Coalesce(Subquery(ultima_saida), Value(datetime(2000, 1, 1, tzinfo=fuso.utc))))
+              .order_by("criado_em").values("criado_em")[:1])
     qs = (leads_visiveis(user).filter(mensagens_wa__isnull=(filtro == "sem_conversa")).distinct()
           .annotate(ultima=Subquery(msgs.values("criado_em")[:1]), ultima_dir=Subquery(msgs.values("direcao")[:1]),
                     ultimo_texto=Subquery(msgs.values("texto")[:1]),
-                    ultima_entrada=Subquery(msgs.filter(direcao="in").values("criado_em")[:1]),
+                    espera_desde=Subquery(espera),
                     nao_lidas=Count("mensagens_wa", filter=Q(mensagens_wa__direcao="in", mensagens_wa__lida=False)),
                     tem_humano=Exists(humano)))
     qs = qs.filter(arquivada=True) if aba == "arquivadas" else qs.filter(arquivada=False)
@@ -49,7 +57,7 @@ def _conversas(user, filtro="todas", q="", tag="", aba="todas"):
     elif filtro == "minhas":
         qs = qs.filter(vendedor=user)
     elif filtro == "cliente":
-        qs = qs.filter(ultima_dir="in")
+        qs = qs.filter(espera_desde__isnull=False)
     elif filtro == "loja":
         qs = qs.filter(ultima_dir="out")
     elif filtro == "programadas":
@@ -69,7 +77,8 @@ def _conversas(user, filtro="todas", q="", tag="", aba="todas"):
         if dig:
             cond |= Q(telefone__contains=dig)
         qs = qs.filter(cond)
-    return qs.prefetch_related("etiquetas").select_related("vendedor").order_by("-fixada", "-ultima")[:200]
+    ordem = ("-fixada", "espera_desde") if filtro == "cliente" else ("-fixada", "-ultima")     # quem espera há mais tempo primeiro
+    return qs.prefetch_related("etiquetas").select_related("vendedor").order_by(*ordem)
 
 
 def total_nao_lidas(user):
@@ -87,19 +96,40 @@ class ConversasView(Base, TemplateView):
         return ctx
 
 
+# mensagens sem texto (mídia) aparecem na lista com ícone, em vez de "[áudio]"
+MIDIAS = {"[áudio]": ("Áudio", "s-mic"), "[imagem]": ("Foto", "s-image"), "[vídeo]": ("Vídeo", "s-image"),
+          "[figurinha]": ("Figurinha", "s-image"), "[documento]": ("Documento", "s-doc")}
+
+
+def _espera(desde, agora):
+    """("12 min", "warn"): há quanto tempo o cliente espera. Verde até 5 min, amarelo até 30, depois vermelho."""
+    minutos = max(1, int((agora - desde).total_seconds() // 60))
+    texto = f"{minutos} min" if minutos < 60 else f"{minutos // 60} h" if minutos < 1440 else f"{minutos // 1440} d"
+    return texto, "ok" if minutos < 5 else "warn" if minutos < 30 else "late"
+
+
 class ListaView(Base, View):
     def get(self, request):
         g = request.GET
         filtro, aba = g.get("f", "todas"), g.get("aba", "todas")
-        itens = list(_conversas(request.user, filtro, g.get("q", ""), g.get("tag", ""), aba))
+        q, tag = g.get("q", ""), g.get("tag", "")
+        itens = list(_conversas(request.user, filtro, q, tag, aba)[:200])
+        agora = timezone.now()
         for l in itens:
             l.hoje = timezone.localtime(l.ultima).date() == timezone.localdate() if l.ultima else True
             l.cor_etapa = funil.cor(l.etapa)
             l.nome_etapa = funil.nome(l.etapa)
             l.cor_av = AVATARES[l.pk % len(AVATARES)]
+            l.previa, l.previa_icone = MIDIAS.get(l.ultimo_texto, (l.ultimo_texto or "", ""))
+            l.espera, l.espera_cor = _espera(l.espera_desde, agora) if l.espera_desde else ("", "")
+        contagem = {k: _conversas(request.user, k, q, tag, aba).count() for k in ("nao_lidas", "cliente")}
+        nomes = dict(FILTROS)
         return render(request, "captacao/_conversas_lista.html", {
-            "itens": itens, "filtro": filtro, "filtros": FILTROS, "abas": ABAS, "aba": aba, "tag": g.get("tag", ""),
-            "ativo": g.get("lead", ""), "q": g.get("q", "")})
+            "itens": itens, "filtro": filtro, "abas": ABAS, "aba": aba, "tag": tag,
+            "a_vista": [(k, nomes[k], contagem.get(k)) for k in FILTROS_A_VISTA],
+            "outros": [(k, n) for k, n in FILTROS if k not in FILTROS_A_VISTA],
+            "escolhido": nomes.get(filtro, "") if filtro not in FILTROS_A_VISTA else "",
+            "ativo": g.get("lead", ""), "q": q})
 
 
 AVATARES = ["#ec4899", "#a855f7", "#22c55e", "#3b82f6", "#f59e0b", "#14b8a6", "#ef4444", "#6366f1"]
@@ -128,14 +158,20 @@ def _contexto_conversa(request, lead, erro=""):
     if fu:
         fu.pos, fu.total = followup.posicao(fu)
     etapa = funil.mapa().get(lead.etapa)
-    return {**_estado_ia(lead), "ia_modo": ConfigIA.obter().modo, "ia_modos": Lead._meta.get_field("ia_modo").choices,
+    carros = list(Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0).order_by("marca", "modelo"))
+    return {**_resumo(lead, carros), **_estado_ia(lead), "ia_modo": ConfigIA.obter().modo, "ia_modos": Lead._meta.get_field("ia_modo").choices,
             "lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "conectado": whatsapp.conectado(),
             "rapidas": RespostaRapida.objects.all(), "modelos": ModeloWhatsApp.objects.filter(status="APPROVED"), "reacoes": REACOES,
-            "carros": Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0).order_by("marca", "modelo"),
+            "carros": carros,
             "erro": erro, "etiquetas_todas": Etiqueta.objects.all(), "programadas": lead.programadas.filter(status="pendente"), "fu": fu,
             "etapas_lista": funil.todas(), "etapa_atual": etapa, "cor_av": AVATARES[lead.pk % len(AVATARES)],
             "atendentes": get_user_model().objects.filter(is_active=True).order_by("first_name", "username"),
             "gestor": eh_gestor(request.user)}
+
+
+def _resumo(lead, carros):
+    return {"resumo": resumo_cliente.itens(lead), "resumo_campos": resumo_cliente.campos(lead),
+            "carro_do_lead": next((c for c in carros if c.pk == lead.veiculo_id), None)}
 
 
 def _sugestao_pendente(lead):
@@ -341,7 +377,7 @@ class EtapaView(Base, View):
 
 # ---- barra de ações da conversa -----------------------------------------------------------------
 class AcaoConversaView(Base, View):
-    """acao = atendente | fixar | nao_lida | finalizar | comentario | pausar_followup | renomear"""
+    """acao = atendente | fixar | nao_lida | finalizar | comentario | pausar_followup | renomear | resumo"""
     def post(self, request, pk, acao):
         lead = self.lead(request, pk)
         p = request.POST
@@ -369,6 +405,8 @@ class AcaoConversaView(Base, View):
             if nome:
                 lead.nome = nome
                 lead.save(update_fields=["nome", "atualizado_em"])
+        elif acao == "resumo":
+            resumo_cliente.salvar(lead, p, list(Veiculo.objects.filter(status__in=Veiculo.EM_LOJA, total_fotos__gt=0)))
         elif acao == "ia_descartar":
             s = _sugestao_pendente(lead)
             if s:

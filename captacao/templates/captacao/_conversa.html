@@ -2,8 +2,17 @@
   <button type="button" class="voltar" onclick="document.getElementById('chat').classList.remove('em-conversa')" aria-label="Voltar"><svg class="i" aria-hidden="true"><use href="#s-back"/></svg></button>
   <span class="av" style="background:{{ cor_av }}22;color:{{ cor_av }}">{{ lead.nome|slice:":1"|upper }}</span>
   <div class="id-c">
-    <h2><span class="nm">{{ lead.nome|truncatechars:30 }}</span>{% for e in lead.etiquetas.all %}<span class="etq" style="--c:{{ e.cor }}">{{ e.nome }}</span>{% endfor %}</h2>
-    <small>{{ lead.telefone_formatado }}{% if lead.portal %} · {{ lead.get_portal_display }}{% endif %}{% if lead.carro_texto %} · {{ lead.carro_texto|truncatechars:34 }}{% endif %}</small></div>
+    <h2><span class="nm">{{ lead.nome|truncatechars:30 }}</span></h2>
+    <small>{{ lead.telefone_formatado }}{% if lead.portal %} · {{ lead.get_portal_display }}{% endif %}</small></div>
+  <div class="barra-funil">
+    <details class="seg atual pop" style="--c:{{ etapa_atual.cor }}"><summary title="Etapa do funil"><i class="bola" style="background:{{ etapa_atual.cor }}"></i>{{ etapa_atual.nome }}<svg class="i" aria-hidden="true"><use href="#s-down"/></svg></summary>
+      <div class="pop-box lista-et">{% for e in etapas_lista %}
+        {% if e.tipo != 'normal' or e.chave == 'visita' %}<button type="button" class="{% if e.chave == lead.etapa %}atual{% endif %}" hx-get="{% url 'captacao:mover' lead.pk %}?etapa={{ e.chave }}" hx-target="#dlg-box"><i class="bola" style="background:{{ e.cor }}"></i>{{ e.nome }}</button>
+        {% else %}<button type="button" class="{% if e.chave == lead.etapa %}atual{% endif %}" hx-post="{% url 'captacao:conversa_etapa' lead.pk %}" hx-vals='{"etapa":"{{ e.chave }}"}' hx-target="#c-conv" hx-swap="innerHTML"><i class="bola" style="background:{{ e.cor }}"></i>{{ e.nome }}</button>{% endif %}{% endfor %}</div></details>
+    <a class="seg agen" href="{% url 'captacao:agenda' %}?lead={{ lead.pk }}" title="Agendar visita" aria-label="Agendar visita"><svg class="i" aria-hidden="true"><use href="#s-agenda"/></svg><span class="rot">Agendar</span></a>
+    <button type="button" class="seg perd" title="Marcar como perdido" aria-label="Marcar como perdido" hx-get="{% url 'captacao:mover' lead.pk %}?etapa=perdido" hx-target="#dlg-box"><svg class="i" aria-hidden="true"><use href="#s-x"/></svg><span class="rot">Perdido</span></button>
+    <button type="button" class="seg conv" title="Marcar como convertido (vendido)" aria-label="Marcar como convertido (vendido)" hx-get="{% url 'captacao:mover' lead.pk %}?etapa=vendido" hx-target="#dlg-box"><svg class="i" aria-hidden="true"><use href="#s-check"/></svg><span class="rot">Convertido</span></button>
+  </div>
   <details class="pop etq-acoes"><summary role="button" aria-label="Etiquetas" title="Etiquetas"><svg class="i" aria-hidden="true"><use href="#s-tag"/></svg>{% if lead.etiquetas.all %}<b>{{ lead.etiquetas.all|length }}</b>{% endif %}</summary>
     <div class="pop-box">{% for e in etiquetas_todas %}
       <form hx-post="{% if e in lead.etiquetas.all %}{% url 'captacao:lead_etiqueta' lead.pk 'remove' %}{% else %}{% url 'captacao:lead_etiqueta' lead.pk 'add' %}{% endif %}" hx-target="#c-conv" hx-swap="innerHTML"><input type="hidden" name="etiqueta" value="{{ e.pk }}"><button aria-pressed="{% if e in lead.etiquetas.all %}true{% else %}false{% endif %}"><i class="bola" style="background:{{ e.cor }}"></i><span>{{ e.nome }}</span>{% if e in lead.etiquetas.all %}<svg class="i" aria-hidden="true"><use href="#s-check"/></svg>{% endif %}</button></form>
@@ -27,14 +36,17 @@
     </div></details>
 </div>
 
-<div class="barra-funil">
-  <details class="seg atual pop" style="--c:{{ etapa_atual.cor }}"><summary title="Etapa do funil"><i class="bola" style="background:{{ etapa_atual.cor }}"></i>{{ etapa_atual.nome }}<svg class="i" aria-hidden="true"><use href="#s-down"/></svg></summary>
-    <div class="pop-box lista-et">{% for e in etapas_lista %}
-      {% if e.tipo != 'normal' or e.chave == 'visita' %}<button type="button" class="{% if e.chave == lead.etapa %}atual{% endif %}" hx-get="{% url 'captacao:mover' lead.pk %}?etapa={{ e.chave }}" hx-target="#dlg-box"><i class="bola" style="background:{{ e.cor }}"></i>{{ e.nome }}</button>
-      {% else %}<button type="button" class="{% if e.chave == lead.etapa %}atual{% endif %}" hx-post="{% url 'captacao:conversa_etapa' lead.pk %}" hx-vals='{"etapa":"{{ e.chave }}"}' hx-target="#c-conv" hx-swap="innerHTML"><i class="bola" style="background:{{ e.cor }}"></i>{{ e.nome }}</button>{% endif %}{% endfor %}</div></details>
-  <a class="seg agen" href="{% url 'captacao:agenda' %}?lead={{ lead.pk }}" title="Agendar visita" aria-label="Agendar visita"><svg class="i" aria-hidden="true"><use href="#s-agenda"/></svg><span class="rot">Agendar</span></a>
-  <button type="button" class="seg perd" title="Marcar como perdido" aria-label="Marcar como perdido" hx-get="{% url 'captacao:mover' lead.pk %}?etapa=perdido" hx-target="#dlg-box"><svg class="i" aria-hidden="true"><use href="#s-x"/></svg><span class="rot">Perdido</span></button>
-  <button type="button" class="seg conv" title="Marcar como convertido (vendido)" aria-label="Marcar como convertido (vendido)" hx-get="{% url 'captacao:mover' lead.pk %}?etapa=vendido" hx-target="#dlg-box"><svg class="i" aria-hidden="true"><use href="#s-check"/></svg><span class="rot">Convertido</span></button>
+<div class="resumo">
+  <details class="pop res-dados"><summary role="button" title="Dados do cliente">
+      <svg class="i" aria-hidden="true"><use href="#s-user"/></svg>
+      <span class="res-txt">{% for e in lead.etiquetas.all %}<span class="etq" style="--c:{{ e.cor }}">{{ e.nome }}</span>{% endfor %}{% for t in resumo %}<span class="res-i">{{ t }}</span>{% empty %}<span class="res-vazio">Anotar carro, entrada e troca</span>{% endfor %}</span>
+      <svg class="i seta" aria-hidden="true"><use href="#s-down"/></svg></summary>
+    <form class="pop-box" hx-post="{% url 'captacao:conversa_acao' lead.pk 'resumo' %}" hx-target="#c-conv" hx-swap="innerHTML">
+      <label class="larga">Carro de interesse<select name="carro"><option value="">{{ lead.carro_texto|default:"Escolher do estoque…" }}</option>{% for c in carros %}<option value="{{ c.pk }}">{{ c.marca_fmt }} {{ c.modelo_fmt }} {{ c.versao_fmt }} {{ c.ano }}</option>{% endfor %}</select></label>
+      {% for c in resumo_campos %}<label>{{ c.rotulo }}<select name="{{ c.nome }}"><option value="">—</option>{% for v, r in c.opcoes %}<option value="{{ v }}" {% if v == c.valor %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>{% endfor %}
+      <label class="larga">Carro ou moto da troca<input type="text" name="troca_carro" value="{{ lead.respostas.troca_carro|default:'' }}" placeholder="Ex.: Honda CG 160 2022" maxlength="100"></label>
+      <button class="btn sm larga">Salvar</button></form></details>
+  {% if carro_do_lead and api and not lead.nao_contatar %}<button type="button" class="btn sec sm res-carro" hx-get="{% url 'captacao:conversa_carro_form' lead.pk %}" hx-target="#dlg-box" title="Enviar foto e dados do {{ carro_do_lead.modelo_fmt }}"><svg class="i" aria-hidden="true"><use href="#s-car"/></svg><span>Enviar carro</span></button>{% endif %}
 </div>
 <div id="coment-box" class="fixado-box" {% if not lead.comentario_fixo %}hidden{% endif %}>
   {% if lead.comentario_fixo %}<span>{{ lead.comentario_fixo }}</span>{% endif %}
@@ -74,8 +86,8 @@
         <hr><button type="button" data-abrir="#modelo-box"><svg class="i" aria-hidden="true"><use href="#s-form"/></svg>Enviar modelo</button>
         <button type="button" data-abrir="#nota-box"><svg class="i" aria-hidden="true"><use href="#s-edit"/></svg>Nota interna</button>
       </div></details>
-    {% if rapidas %}<details class="pop rapidas"><summary role="button" aria-label="Respostas rápidas" title="Respostas rápidas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></summary><div class="pop-box lista-rap">{% for r in rapidas %}<button type="button" data-rapida="{{ r.texto }}"><b>{{ r.titulo }}</b><small>{{ r.texto|truncatechars:70 }}</small></button>{% endfor %}</div></details>{% endif %}
-    <form hx-post="{% url 'captacao:conversa_enviar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" id="c-form">
+    {% if rapidas %}<details class="pop rapidas"><summary role="button" aria-label="Respostas rápidas" title="Respostas rápidas (ou digite / na mensagem)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></summary><div class="pop-box lista-rap">{% for r in rapidas %}<button type="button" data-rapida="{{ r.texto }}"><b>{{ r.titulo }}</b><small>{{ r.texto|truncatechars:70 }}</small></button>{% endfor %}</div></details>{% endif %}
+    <form hx-post="{% url 'captacao:conversa_enviar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" id="c-form" data-lead="{{ lead.pk }}">
       <input type="hidden" name="responder" class="in-responder"><input type="hidden" name="sugestao" value="">
       <div class="campo-msg">
         <textarea name="texto" rows="1" placeholder="Mensagem" aria-label="Mensagem para o cliente" maxlength="1500" {% if lead.nao_contatar %}disabled{% endif %}></textarea>
