@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from catalogo.models import Veiculo
 
-from . import mensagens_carro, services, telegram, transcricao, utils
+from . import ia_guardas, mensagens_carro, services, telegram, transcricao, utils
 from .models import Agendamento, Atividade, ConfigIA, Lead, PromptIA, SugestaoIA, WhatsAppMensagem
 
 log = logging.getLogger(__name__)
@@ -59,8 +59,9 @@ FERRAMENTAS = [
          "preco_max": {"type": "number", "description": "preço máximo em reais"}}}},
     {"name": "ver_carro", "description": "Detalhes de um carro do estoque pelo id.",
      "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
-    {"name": "enviar_fotos", "description": "Manda as fotos de um carro ao cliente, logo depois da sua mensagem. Use quando ele pedir fotos, imagens ou 'ver o carro'.",
-     "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
+    {"name": "enviar_fotos", "description": "Manda as fotos de um carro ao cliente, logo depois da sua mensagem. Use quando ele pedir fotos, imagens ou 'ver o carro'. Informe o id, o modelo e o ano do MESMO carro, como vieram de buscar_estoque.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "integer"}, "modelo": {"type": "string", "description": "ex.: Onix"},
+                                                     "ano": {"type": "integer"}}, "required": ["id", "modelo", "ano"]}},
     {"name": "enviar_catalogo", "description": "Devolve o link do catálogo completo da loja, onde o cliente vê todo o estoque com fotos. Use quando ele quiser ver mais opções ou fotos e o carro não tiver fotos para enviar.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "horarios_livres", "description": "Horários livres para visita nos próximos dias, já dentro do horário da loja.",
@@ -119,7 +120,7 @@ class Gemini:
             else:
                 conteudo.append(types.Content(role="user", parts=[types.Part.from_function_response(name=m["name"], response=m["result"])]))
         cfg = types.GenerateContentConfig(
-            system_instruction=sistema, temperature=0.4, max_output_tokens=700,
+            system_instruction=sistema, temperature=0.6, max_output_tokens=700,
             tools=[types.Tool(function_declarations=[types.FunctionDeclaration(
                 name=f["name"], description=f["description"], parameters_json_schema=f["parameters"]) for f in ferramentas])],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
@@ -146,7 +147,7 @@ class Gemini:
 # ---------------------------------------------------------------- ferramentas
 def _carro(v):
     from . import mensagens_carro
-    return {"id": v.pk, "nome": f"{v.marca_fmt} {v.modelo_fmt} {v.versao_fmt or ''}".strip(), "ano": v.ano,
+    return {"id": v.pk, "nome": ia_guardas.nome_para_cliente(v), "ano": v.ano,
             "preco": utils.preco_brl(v.valor_venda), "cambio": v.cambio_fmt or "", "combustivel": (v.combustivel or "").title(),
             "destaques": mensagens_carro.destaques(v)}
 
@@ -190,7 +191,7 @@ def executar(nome, args, lead, agora=None):
             if args.get("preco_max"):
                 qs = qs.filter(valor_venda__lte=float(args["preco_max"]))
             carros = [v for v in qs.order_by("-total_fotos", "valor_venda")[:200]
-                      if not termo or termo in utils.sem_acento(f"{v.marca} {v.modelo} {v.versao}").lower()]
+                      if all(t in utils.sem_acento(f"{v.marca} {v.modelo} {v.versao} {v.ano}").lower() for t in termo.split())]
             return {"carros": [_carro(v) for v in carros[:5]], "total": len(carros)}
         if nome == "ver_carro":
             v = Veiculo.objects.filter(pk=int(args.get("id")), status__in=Veiculo.EM_LOJA).first()
@@ -199,11 +200,14 @@ def executar(nome, args, lead, agora=None):
             v = Veiculo.objects.filter(pk=int(args.get("id")), status__in=Veiculo.EM_LOJA).first()
             if not v:
                 return {"erro": "Carro não está mais disponível."}
+            erro = ia_guardas.carro_errado(lead, v, args.get("modelo"), args.get("ano"))
+            if erro:
+                return {"erro": erro}
             n = len(mensagens_carro.fotos_do_carro(v))
             if not n:
                 return {"erro": "Este carro ainda não tem fotos para enviar. Ofereça o catálogo completo (ferramenta enviar_catalogo) e convide para ver o carro pessoalmente."}
-            return {"ok": True, "id": v.pk, "fotos": n,
-                    "aviso": "As fotos seguem logo depois da sua mensagem. Escreva uma frase curta dizendo que está enviando e siga a conversa."}
+            return {"ok": True, "id": v.pk, "nome": ia_guardas.nome_para_cliente(v), "fotos": n,
+                    "aviso": f"{'A foto segue' if n == 1 else 'As fotos seguem'} logo depois da sua mensagem. Escreva uma frase curta e natural citando o carro."}
         if nome == "solicitar_simulacao":
             return _solicitar_simulacao(lead, agora)
         if nome == "enviar_catalogo":
@@ -369,6 +373,15 @@ def _sistema(lead, cfg, agora):
     return (prompt_ativo().texto + f"\n\nContexto desta conversa:\n- Agora: {DIAS[local.weekday()]}, {local:%d/%m/%Y} às {local:%H:%M} (horário de Recife).\n"
             f"- Cliente: {nome}. Carro de interesse: {(lead.carro_texto or 'ainda não definido').split(' · ')[0]}.\n"
             f"- Já respondeu: {q or 'nada ainda'}.\n"
+            f"- Carros que você já consultou nesta conversa (use estes ids): {'; '.join(f'id {i} = {n} {pr}' for i, n, pr in ia_guardas.carros_ja_vistos(lead)) or 'nenhum ainda'}.\n"
+            "- JEITO DE CONVERSAR (vale mais que o estilo acima): fale como um atendente de loja gente boa, caloroso e claro. Reaja ao que o cliente disse antes de perguntar "
+            "(\"Boa escolha!\", \"Entendi\"), varie as frases, use o primeiro nome de vez em quando, no máximo um emoji. Não repita \"Prontinho\" nem \"Quer que eu envie as fotos\" "
+            "a cada resposta: se ele pediu foto, envie sem pedir permissão. Não convide para a visita em toda mensagem; convide quando houver interesse. Uma pergunta por vez, até 3 linhas."
+            "\n"
+            "- NOMES DOS CARROS: escreva exatamente como no campo nome das ferramentas. Ao listar mais de um, um por linha: \"• nome: preço\"."
+            "\n"
+            "- FICHA TÉCNICA: nunca afirme motor, cilindros, potência, consumo, porta-malas, câmbio, combustível, equipamentos ou histórico que não esteja nos dados da ferramenta, "
+            "mesmo que você ache que sabe ou que o cliente afirme. Diga que vai confirmar com o consultor.\n"
             "- Não mande link de site nem de página, exceto o do catálogo completo (ferramenta enviar_catalogo): passe as informações do carro aqui na conversa e convide para a visita.\n"
             "- Responda sempre à ÚLTIMA mensagem do cliente. Assuntos de mensagens antigas que já foram encaminhados não voltam a ser motivo para chamar o atendente.\n"
             "- Avaliação do carro ou moto da troca: você nunca informa valor. Diga que a avaliação é feita pessoalmente na loja, com o veículo, "
@@ -397,6 +410,7 @@ def gerar(lead, provedor=None, agora=None):
     if not msgs:
         raise ErroIA("Sem mensagem do cliente para responder.")
     sistema = _sistema(lead, cfg, agora)
+    corrigido = False
     for _ in range(MAX_VOLTAS_FERRAMENTA):
         r = provedor.turno(sistema, msgs, FERRAMENTAS)
         if not r["calls"]:
@@ -404,6 +418,14 @@ def gerar(lead, provedor=None, agora=None):
                 if any(x["ferramenta"] == "chamar_atendente" and x["resultado"].get("ok") for x in passos):
                     return "Vou chamar um consultor da loja para continuar com você por aqui, ok?", passos
                 raise ErroIA("O modelo não escreveu resposta.")
+            inventado = ia_guardas.especificacoes_inventadas(r["text"], [passos, ia_guardas.dados_ja_vistos(lead)])
+            if inventado:
+                if corrigido:
+                    return ia_guardas.RESPOSTA_SEGURA, passos
+                corrigido = True
+                msgs.append({"role": "model", "text": r["text"]})
+                msgs.append({"role": "user", "text": ia_guardas.CORRECAO.format(termos=", ".join(inventado))})
+                continue
             return r["text"], passos
         msgs.append({"role": "model", "text": r["text"], "calls": r["calls"], "raw": r.get("raw")})
         for c in r["calls"]:
@@ -525,9 +547,10 @@ def mandar_fotos(sugestao, lead, usuario=None, origem="ia"):
     if not carro:
         return 0
     n = 0
+    legenda = f"{ia_guardas.nome_para_cliente(carro)} · {utils.preco_brl(carro.valor_venda)}"
     try:
         for f in mensagens_carro.fotos_do_carro(carro, 6):
-            whatsapp.enviar_imagem(lead, mensagens_carro.url_foto(f), "", usuario, origem)
+            whatsapp.enviar_imagem(lead, mensagens_carro.url_foto(f), "" if n else legenda, usuario, origem)
             n += 1
     except whatsapp.WhatsAppErro as e:
         log.warning("ia: fotos do lead %s: %s", lead.pk, e)

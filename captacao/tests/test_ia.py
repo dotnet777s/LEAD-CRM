@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from captacao import ia_atendimento as ia
+from captacao import ia_atendimento as ia, ia_guardas
 from captacao.models import Agendamento, Atividade, ConfigIA, Lead, SugestaoIA, WhatsAppMensagem
 
 from .falso_wa import API, ROTA, conectar_wa, resposta_ok
@@ -85,9 +85,9 @@ class FerramentasTests(TestCase):
 
     def test_enviar_fotos_sem_foto_avisa_e_nao_promete(self):
         v = novo_veiculo(modelo="Ka")
-        l, _ = lead_com_mensagem()
+        l, _ = lead_com_mensagem("Tem foto do Ka?")
         with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=[]):
-            r = ia.executar("enviar_fotos", {"id": v.pk}, l)
+            r = ia.executar("enviar_fotos", {"id": v.pk, "modelo": "Ka", "ano": v.ano}, l)
         self.assertIn("erro", r)
 
     def test_simulacao_exige_filtro_antes_de_chamar_o_consultor(self):
@@ -119,9 +119,9 @@ class FerramentasTests(TestCase):
 
     def test_enviar_fotos_com_foto_confirma(self):
         v = novo_veiculo(modelo="Ka")
-        l, _ = lead_com_mensagem()
+        l, _ = lead_com_mensagem("Tem foto do Ka?")
         with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=[mock.Mock(pk=1), mock.Mock(pk=2)]):
-            r = ia.executar("enviar_fotos", {"id": v.pk}, l)
+            r = ia.executar("enviar_fotos", {"id": v.pk, "modelo": "Ka", "ano": v.ano}, l)
         self.assertTrue(r["ok"])
         self.assertEqual(r["fotos"], 2)
 
@@ -203,7 +203,7 @@ class FilaTests(TestCase):
         self.modo("automatico")
         v = novo_veiculo(modelo="Ka")
         l, _ = lead_com_mensagem("Manda foto do Ka", quando=SEG_20H - timedelta(minutes=1))
-        falso = Falso(chama("enviar_fotos", id=v.pk), fala("Mandando as fotos do Ka aqui!"))
+        falso = Falso(chama("enviar_fotos", id=v.pk, modelo="Ka", ano=v.ano), fala("Mandando as fotos do Ka aqui!"))
         fotos = [mock.Mock(pk=7), mock.Mock(pk=8)]
         with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=fotos):
             self.assertEqual(ia.rodar(SEG_20H, falso), "automatica")
@@ -366,3 +366,32 @@ class MelhoriasTests(TestCase):
         self.client.post("/ia/sugestoes/", {"acao": "recusar", "id": m.pk})
         m.refresh_from_db()
         self.assertEqual((m.status, ia.prompt_ativo().versao), ("recusada", antes))
+
+
+@override_settings(GEMINI_API_KEY="k")
+class TravasTests(TestCase):
+    def test_nao_manda_foto_de_outro_carro(self):
+        onix = novo_veiculo(modelo="Onix", marca="Chevrolet")
+        tracker = novo_veiculo(modelo="Tracker", marca="Chevrolet")
+        l, _ = lead_com_mensagem("quero foto do Onix", carro_texto="")
+        with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=[mock.Mock(pk=1)]):
+            self.assertIn("outro carro", ia.executar("enviar_fotos", {"id": tracker.pk, "modelo": "Onix", "ano": onix.ano}, l)["erro"])
+            self.assertIn("não foi citado", ia.executar("enviar_fotos", {"id": tracker.pk, "modelo": "Tracker", "ano": tracker.ano}, l)["erro"])
+            self.assertTrue(ia.executar("enviar_fotos", {"id": onix.pk, "modelo": "Onix", "ano": onix.ano}, l)["ok"])
+
+    def test_busca_aceita_modelo_e_ano_juntos(self):
+        v = novo_veiculo(modelo="Onix", marca="Chevrolet")
+        l, _ = lead_com_mensagem()
+        self.assertEqual(ia.executar("buscar_estoque", {"termo": f"Onix {v.ano}"}, l)["total"], 1)
+
+    def test_ficha_tecnica_inventada_e_reescrita(self):
+        l, _ = lead_com_mensagem("ele é quantos cilindros?")
+        falso = Falso(fala("Ele tem motor 3 cilindros."), fala("Boa pergunta! Vou confirmar o motor com o consultor para você."))
+        texto, _ = ia.gerar(l, falso)
+        self.assertNotIn("3 cilindros", texto)
+        self.assertIn("confirmar", texto)
+
+    def test_ficha_inventada_duas_vezes_vira_resposta_segura(self):
+        l, _ = lead_com_mensagem("ele faz quanto por litro?")
+        texto, _ = ia.gerar(l, Falso(fala("Faz 14 km/l na cidade."), fala("O consumo é de 14 km/l.")))
+        self.assertEqual(texto, ia_guardas.RESPOSTA_SEGURA)
