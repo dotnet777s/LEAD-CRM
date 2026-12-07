@@ -322,7 +322,7 @@ details.seg.atual>summary .i{width:14px;height:14px;color:var(--mu)}
 .pl-vel{flex:none;min-width:36px;height:24px;border:0;border-radius:999px;background:color-mix(in srgb,var(--tx) 10%,transparent);color:var(--tx2);font-size:11.5px;font-weight:700;cursor:pointer}
 .pl-bt:focus-visible,.pl-barra:focus-visible,.pl-vel:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .bolha.falhou{outline:1px solid var(--danger)}.bolha .errom{color:var(--danger);font-size:12px}
-.bolha.apagada{opacity:.65}
+.bolha.apagada{opacity:.65}.bolha.indo{opacity:.7}
 .bolha .citada{font-size:12.5px;color:var(--mu);border-left:3px solid var(--brand);padding:2px 0 2px 8px;margin:0 0 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .bolha .reacoes{display:inline-block;background:var(--sf);border:1px solid var(--line2);border-radius:999px;padding:0 7px;font-size:13px;margin-top:4px}
 .bolha .acoes-msg{display:flex;gap:2px;justify-content:flex-end;flex-wrap:wrap}

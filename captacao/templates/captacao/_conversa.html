@@ -87,7 +87,7 @@
         <button type="button" data-abrir="#nota-box"><svg class="i" aria-hidden="true"><use href="#s-edit"/></svg>Nota interna</button>
       </div></details>
     {% if rapidas %}<details class="pop rapidas"><summary role="button" aria-label="Respostas rápidas" title="Respostas rápidas (ou digite / na mensagem)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></summary><div class="pop-box lista-rap">{% for r in rapidas %}<button type="button" data-rapida="{{ r.texto }}"><b>{{ r.titulo }}</b><small>{{ r.texto|truncatechars:70 }}</small></button>{% endfor %}</div></details>{% endif %}
-    <form hx-post="{% url 'captacao:conversa_enviar' lead.pk %}" hx-target="#c-conv" hx-swap="innerHTML" id="c-form" data-lead="{{ lead.pk }}">
+    <form id="c-form" data-url="{% url 'captacao:conversa_enviar' lead.pk %}" data-lead="{{ lead.pk }}">
       <input type="hidden" name="responder" class="in-responder"><input type="hidden" name="sugestao" value="">
       <div class="campo-msg">
         <textarea name="texto" rows="1" placeholder="Mensagem" aria-label="Mensagem para o cliente" maxlength="1500" {% if lead.nao_contatar %}disabled{% endif %}></textarea>

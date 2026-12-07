@@ -176,9 +176,8 @@
     var t = e.detail.target; if (!t) return;
     if (t.id === 'c-lista-box') abrirFiltros();
     if (t.id === 'c-conv') {
-      var quem = e.detail.requestConfig && e.detail.requestConfig.elt;
-      if (quem && quem.id === 'c-form' && !t.querySelector('.c-comp > .err')) guardarRascunho(quem.dataset.lead, '');   // enviado
       restaurarRascunho();
+      naFila(leadAberto()).forEach(bolhaIndo);
       if (chat) chat.classList.add('em-conversa');
       rolarFim(d.getElementById('c-msgs'), true);
       var ta = d.querySelector('#c-form textarea'); if (ta && !ta.disabled && matchMedia('(hover:hover)').matches) ta.focus();
@@ -197,6 +196,92 @@
     ta.value = texto; ajustarAltura(ta);
   }
   function ajustarAltura(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
+
+  // ---- enviar: o campo esvazia na hora; a mensagem aparece como "Enviando…" e sai em fila, na ordem ----
+  var fila = [], enviando = false;
+  function leadAberto() { var f = d.getElementById('c-form'); return f ? f.dataset.lead : ''; }
+  function naFila(lead) { return fila.filter(function (i) { return i.lead === lead; }); }
+  function bolhaIndo(item) {
+    var box = d.getElementById('c-msgs'); if (!box) return;
+    var vazio = box.querySelector('.c-vazio'); if (vazio) vazio.remove();
+    var b = d.createElement('div'), t = d.createElement('span'), m = d.createElement('div');
+    b.className = 'bolha out indo'; t.className = 'tx'; t.textContent = item.texto; m.className = 'meta-b'; m.textContent = 'Enviando…';
+    b.appendChild(t); b.appendChild(m); box.appendChild(b); rolarFim(box, true);
+  }
+  function mostrarErroEnvio(texto) {
+    var comp = d.querySelector('#c-conv .c-comp'); if (!comp) return;
+    var el = comp.querySelector(':scope > .err');
+    if (!texto) { if (el) el.remove(); return; }
+    if (!el) { el = d.createElement('div'); el.className = 'err'; el.style.margin = '0'; comp.insertBefore(el, comp.firstChild); }
+    el.textContent = texto;
+  }
+  function antes(el) { var l = []; for (var n = el.previousElementSibling; n; n = n.previousElementSibling) l.unshift(n); return l; }
+  // atualiza só as mensagens e o topo: o campo de escrita não é trocado (não perde o que está sendo digitado nem fecha o teclado)
+  function atualizarConversa(lead, doc) {
+    if (leadAberto() !== lead) return;
+    var conv = d.getElementById('c-conv'), box = d.getElementById('c-msgs'), novo = doc.getElementById('c-msgs');
+    var novos = antes(novo);
+    box.innerHTML = novo.innerHTML; htmx.process(box);
+    naFila(lead).forEach(bolhaIndo); rolarFim(box, true);
+    var velhos = antes(box);
+    var usando = velhos.some(function (n) { return n.matches('details[open]') || n.querySelector('details[open]') || n.contains(d.activeElement); });
+    if (!usando) {
+      velhos.forEach(function (n) { n.remove(); });
+      novos.forEach(function (n) { conv.insertBefore(n, box); htmx.process(n); });
+    }
+    var sug = d.getElementById('c-sug'), sugNova = doc.getElementById('c-sug');
+    if (sug && sugNova) { sug.innerHTML = sugNova.innerHTML; htmx.process(sug); }
+    mostrarErroEnvio('');
+  }
+  function falhou(item, motivo) {
+    // o texto volta para o campo (junto com o que ainda estava na fila dessa conversa, para não sair fora de ordem)
+    var texto = [item.texto].concat(naFila(item.lead).map(function (i) { return i.texto; })).join('\n');
+    fila = fila.filter(function (i) { return i.lead !== item.lead; });
+    var ta = leadAberto() === item.lead ? d.querySelector('#c-form textarea') : null;
+    var depois = ta ? ta.value : rascunhos[item.lead];
+    if (depois) texto += '\n' + depois;
+    guardarRascunho(item.lead, texto);
+    if (ta) {
+      ta.value = texto; ajustarAltura(ta); ta.form.sugestao.value = item.sugestao;
+      d.querySelectorAll('#c-msgs .indo').forEach(function (b) { b.remove(); });
+      mostrarErroEnvio(motivo);
+    } else { mostrar('Uma mensagem não foi enviada: ' + motivo); }
+  }
+  function proximoEnvio() {
+    if (enviando || !fila.length) return;
+    enviando = true;
+    var item = fila[0], fd = new FormData();
+    fd.append('texto', item.texto); fd.append('responder', item.responder); fd.append('sugestao', item.sugestao);
+    function fim() { fila.shift(); enviando = false; }
+    fetch(item.url, { method: 'POST', body: fd, headers: { 'X-CSRFToken': csrf() }, credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    }).then(function (html) {
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      if (!doc.getElementById('c-msgs')) throw new Error('resposta');   // ex.: sessão expirada
+      return doc;
+    }).then(function (doc) {
+      var erro = doc.querySelector('.c-comp > .err');
+      fim();
+      if (erro) falhou(item, erro.textContent); else atualizarConversa(item.lead, doc);
+      htmx.trigger(d.body, 'conversasAtualizar'); proximoEnvio();
+    }, function () {
+      fim(); falhou(item, 'Não foi possível enviar. Confira a internet e a conversa antes de tentar de novo.'); proximoEnvio();
+    });
+  }
+  d.addEventListener('submit', function (e) {
+    var f = e.target; if (f.id !== 'c-form') return;
+    e.preventDefault();
+    var ta = f.querySelector('textarea'), texto = ta.value.trim(); if (!texto || ta.disabled) return;
+    var item = { lead: f.dataset.lead, url: f.dataset.url, texto: texto, responder: f.responder.value, sugestao: f.sugestao.value };
+    fila.push(item);
+    ta.value = ''; ajustarAltura(ta); guardarRascunho(item.lead, ''); f.sugestao.value = ''; responderA('', ''); mostrarErroEnvio('');
+    ta.focus(); bolhaIndo(item); proximoEnvio();
+  });
+  window.addEventListener('beforeunload', function (e) { if (fila.length) { e.preventDefault(); e.returnValue = ''; } });
+  d.body.addEventListener('htmx:beforeSwap', function (e) {   // a atualização automática não apaga o "Enviando…"
+    var t = e.detail.target; if (t && t.id === 'c-msgs' && naFila(leadAberto()).length) e.detail.shouldSwap = false;
+  });
 
   // ---- respostas rápidas digitando "/" ----
   function semAcento(t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
@@ -223,7 +308,7 @@
       if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); (lista[i] || lista[0]).click(); return; }
       if (e.key === 'Escape') { e.preventDefault(); fecharBarra(det); return; }
     }
-    if (ta && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (ta.value.trim()) htmx.trigger(ta.form, 'submit'); }
+    if (ta && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ta.form.requestSubmit(); }
   });
   d.addEventListener('change', function (e) {
     var s = e.target.closest('#c-rapidas'); if (!s || !s.value) return;
