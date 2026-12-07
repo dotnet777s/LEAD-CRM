@@ -73,7 +73,7 @@ def usuario_do_chat(chat_id):
 # ---------------------------------------------------------------- fila
 # no nível "essencial" só chega o que pede ação de alguém: passagem da IA (inclui simulação), visita marcada,
 # cliente esperando resposta, lembrete que a própria equipe marcou e WhatsApp desconectado
-ESSENCIAIS = {"ia", "visita", "espera", "lembrete", "whatsapp", "studio"}      # studio: resposta a um pedido da própria equipe
+ESSENCIAIS = {"ia", "visita", "espera", "lembrete", "whatsapp", "studio", "followup"}      # followup: só lista o que não sai sozinho; studio: resposta a um pedido da própria equipe
 ESPERA_APOS_IA = timedelta(minutes=15)
 ESPERA_SEM_RESPOSTA = timedelta(minutes=30)
 

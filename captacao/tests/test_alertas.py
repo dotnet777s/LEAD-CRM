@@ -31,6 +31,10 @@ class AlertasTests(TestCase):
         telegram.avisar_visita(l, SEG_10H)
         self.assertEqual(sorted(NotificacaoTelegram.objects.values_list("tipo", flat=True)), ["ia", "visita"])
 
+    def test_followup_manual_continua_avisando(self):
+        _, criada = telegram.enfileirar(1, "x", tipo="followup", chave="f1")
+        self.assertTrue(criada)
+
     def test_cliente_esperando_junta_em_um_aviso_e_nao_repete(self):
         a, b = self.lead("Ana", ia_passou_em=SEG_10H - timedelta(minutes=20)), self.lead("Bia")
         self.mensagem(b, SEG_10H - timedelta(minutes=40))
