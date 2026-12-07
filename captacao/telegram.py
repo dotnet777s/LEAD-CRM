@@ -249,6 +249,26 @@ def alertas_followup(agora=None):
     return n
 
 
+def alertas_ligacoes(agora=None):
+    """Uma vez por dia, a partir das 9h: quantos clientes esperam ligação (não responderam ao follow-up)."""
+    from . import followup
+    agora = agora or timezone.now()
+    if not configurado() or not 9 <= timezone.localtime(agora).hour < 18:
+        return 0
+    lista = followup.lista_de_ligacao(agora)
+    if not lista:
+        return 0
+    linhas = [f"• {esc(f.lead.nome)} · {esc(f.lead.telefone_formatado)}" for f in lista[:10]]
+    texto = f"📞 <b>PARA LIGAR HOJE ({len(lista)})</b>\n\n" + "\n".join(linhas)
+    url = f"{settings.SITE_URL}/followup/?aba=esgotados"
+    n = 0
+    for v in _chats():
+        _, criada = enfileirar(v.chat_id, texto, [[{"text": "Abrir lista", "url": url}]], None, "followup",
+                               f"ligar:{timezone.localtime(agora):%Y%m%d}:{v.chat_id}")
+        n += criada
+    return n
+
+
 def avisar_lead_completo(lead):
     """Quem tinha deixado só o contato terminou o formulário. Se o SDR já foi avisado do formulário incompleto,
     manda 'terminou o formulário'; se não (terminou rápido), é um lead novo comum."""

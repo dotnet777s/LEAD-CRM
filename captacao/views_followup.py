@@ -11,10 +11,10 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import TemplateView
 
 from . import envios, followup, funil, services, whatsapp
-from .models import FollowUp, FollowUpConfig, FollowUpPasso, Lead, PortalMensagem
+from .models import FollowUp, FollowUpConfig, FollowUpPasso, Lead, PortalMensagem, Historico
 from .views import Base, eh_gestor, leads_visiveis, render_detalhe, trigger
 
-ABAS = [("agora", "Fazer agora"), ("agendados", "Agendados"), ("pausados", "Pausados"), ("esgotados", "Sem resposta"),
+ABAS = [("agora", "Fazer agora"), ("agendados", "Agendados"), ("pausados", "Pausados"), ("esgotados", "📞 Ligar"),
         ("responderam", "Responderam")]
 
 
@@ -28,7 +28,8 @@ def _itens(aba, user, agora):
     elif aba == "pausados":
         lista = list(qs.filter(status="pausado")[:150])
     elif aba == "esgotados":
-        lista = list(qs.filter(status="esgotado").order_by("-finalizado_em")[:100])
+        vis = set(visiveis)
+        lista = [f for f in followup.lista_de_ligacao(agora) if f.lead_id in vis][:100]
     else:
         lista = list(qs.filter(status="respondeu").order_by("-finalizado_em")[:100])
     for f in lista:
@@ -81,6 +82,14 @@ class FollowUpAcaoView(Base, View):
             followup.retomar(fu, u)
         elif acao == "pular":
             followup.pular(fu, u)
+        elif acao == "nao_atendeu":
+            Historico.objects.create(lead=fu.lead, tipo=Historico.Tipo.NOTA, usuario=u, texto=followup.NAO_ATENDEU)
+        elif acao == "qualificar":
+            try:
+                services.mudar_etapa(fu.lead, Lead.Etapa.QUALIFICADO, u)
+                services.adicionar_nota(fu.lead, "Qualificado na ligação.", u)
+            except services.RegraErro as e:
+                return HttpResponse(str(e), status=400)
         elif acao == "perdido":
             try:
                 services.mudar_etapa(fu.lead, Lead.Etapa.PERDIDO, u, motivo_perda=Lead.MotivoPerda.SEM_RESPOSTA)

@@ -40,6 +40,7 @@ class Command(BaseCommand):
                     telegram.alertas_requalificar()
                     telegram.alertas_followup()
                     telegram.alertas_cliente_esperando()
+                    telegram.alertas_ligacoes()
                     ultima_verificacao = time.time()
                     if fonte.configurada() and time.time() - ultimo_estoque >= fonte.intervalo_seg():
                         ultimo_estoque = time.time()

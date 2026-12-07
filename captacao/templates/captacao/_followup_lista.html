@@ -27,7 +27,11 @@
     {% elif f.status == 'pausado' %}
       <button class="btn sm" hx-post="{% url 'captacao:followup_acao' f.pk 'retomar' %}" hx-swap="none">Retomar</button>
     {% elif f.status == 'esgotado' %}
-      {% if f.lead.etapa != 'perdido' and f.lead.etapa != 'vendido' %}<button class="btn red sm" hx-post="{% url 'captacao:followup_acao' f.pk 'perdido' %}" hx-swap="none" hx-confirm="Marcar este lead como perdido (sem resposta)?">Marcar como perdido</button>{% endif %}
+      <a class="btn sm" href="tel:+{{ f.lead.telefone }}">📞 Ligar</a>
+      <button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'qualificar' %}" hx-swap="none">✅ Qualificar</button>
+      <button class="btn sec sm" hx-post="{% url 'captacao:followup_acao' f.pk 'nao_atendeu' %}" hx-swap="none">Não atendeu{% if f.nao_atendeu %} ({{ f.nao_atendeu }}){% endif %}</button>
+      <a class="btn sec sm" href="{% url 'captacao:conversas' %}?lead={{ f.lead.pk }}">Abrir conversa</a>
+      <button class="btn red sm" hx-post="{% url 'captacao:followup_acao' f.pk 'perdido' %}" hx-swap="none" hx-confirm="Descartar este lead (sem resposta)?">Descartar</button>
     {% endif %}
   </div>
 </article>

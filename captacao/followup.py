@@ -33,6 +33,13 @@ def passos_ativos():
     return list(FollowUpPasso.objects.filter(ativo=True).order_by("ordem"))
 
 
+# quem entra sozinho no follow-up: chegou pelo WhatsApp (com ou sem anúncio), pela página do anúncio ou pela OLX
+ENTRA_SOZINHO = Q(origem__in=[Lead.Origem.WHATSAPP, Lead.Origem.META_LP]) | Q(portal=Lead.Portal.OLX)
+CONVERSA_RECENTE = timedelta(hours=24)         # conversa parada há mais que isso não é puxada sozinha (nada de disparo em massa)
+ORIGENS_DE_CONVERSA = ("", "celular", "ia", "programada")      # o que conta como "a loja respondeu"
+NAO_ATENDEU = "Ligação: não atendeu"
+
+
 # ---------------------------------------------------------------- horário
 def ajustar_horario(dt, cfg):
     """Empurra `dt` para dentro da janela de envio (hora_inicio..hora_fim, sem domingo se desligado)."""
@@ -113,10 +120,54 @@ def sincronizar(agora=None, limite=200):
         return 0
     respondeu = WhatsAppMensagem.objects.filter(lead=OuterRef("pk"), direcao="in", criado_em__gte=OuterRef("etapa_desde"))
     ja_tem = FollowUp.objects.filter(lead=OuterRef("pk"), iniciado_em__gte=OuterRef("etapa_desde"))
-    qs = (Lead.objects.filter(etapa__in=cfg.etapas_gatilho, nao_contatar=False, etapa_desde__gte=cfg.vale_desde)
+    qs = (Lead.objects.filter(ENTRA_SOZINHO, etapa__in=cfg.etapas_gatilho, nao_contatar=False, etapa_desde__gte=cfg.vale_desde)
           .exclude(etiquetas__bloqueia_followup=True).exclude(Exists(respondeu)).exclude(Exists(ja_tem))
           .distinct().order_by("etapa_desde")[:limite])
-    return sum(1 for l in qs if iniciar(l, l.etapa_desde))
+    return sum(1 for l in qs if iniciar(l, l.etapa_desde)) + sincronizar_conversas_paradas(agora)
+
+
+def sincronizar_conversas_paradas(agora=None, limite=200):
+    """O cliente conversou, a loja respondeu e ele sumiu: começa o follow-up a partir da última resposta da loja.
+    Não entra quem está esperando o consultor (a IA passou e ninguém respondeu), quem tem a conversa finalizada ou etiqueta que impede."""
+    agora = agora or timezone.now()
+    cfg = FollowUpConfig.obter()
+    if not cfg.ativo:
+        return 0
+    desde = agora - CONVERSA_RECENTE
+    qs = (Lead.objects.filter(ENTRA_SOZINHO, etapa__in=cfg.etapas_gatilho, nao_contatar=False, arquivada=False,
+                              mensagens_wa__direcao="out", mensagens_wa__criado_em__gte=desde)
+          .exclude(etiquetas__bloqueia_followup=True).distinct()[:limite])
+    n = 0
+    for lead in qs:
+        ultima = lead.mensagens_wa.filter(apagada=False).order_by("-criado_em", "-pk").first()
+        if not ultima or ultima.direcao != "out" or ultima.origem not in ORIGENS_DE_CONVERSA or ultima.criado_em < desde:
+            continue
+        do_cliente = lead.mensagens_wa.filter(direcao="in").order_by("-criado_em", "-pk").first()
+        if not do_cliente or lead.followups.filter(iniciado_em__gte=do_cliente.criado_em).exists():
+            continue
+        if lead.ia_passou_em and not lead.mensagens_wa.filter(direcao="out", automatica=False, criado_em__gt=lead.ia_passou_em).exists():
+            continue
+        n += bool(iniciar(lead, ultima.criado_em, manual=True))
+    return n
+
+
+def lista_de_ligacao(agora=None):
+    """Quem recebeu todas as mensagens e não respondeu: o atendente liga e qualifica ou descarta."""
+    agora = agora or timezone.now()
+    etapas = FollowUpConfig.obter().etapas_gatilho
+    qs = (FollowUp.objects.select_related("lead", "lead__veiculo", "lead__vendedor")
+          .filter(status=FollowUp.Status.ESGOTADO, finalizado_em__gte=agora - timedelta(days=30), lead__etapa__in=etapas,
+                  lead__nao_contatar=False).order_by("-finalizado_em"))
+    lista, vistos = [], set()
+    for fu in qs:
+        if fu.lead_id in vistos:
+            continue
+        vistos.add(fu.lead_id)
+        if fu.lead.mensagens_wa.filter(direcao="in", criado_em__gt=fu.finalizado_em).exists() or ativo_do_lead(fu.lead):
+            continue
+        fu.nao_atendeu = fu.lead.historico.filter(texto=NAO_ATENDEU, criado_em__gte=fu.finalizado_em).count()
+        lista.append(fu)
+    return lista
 
 
 def cliente_respondeu(lead, usuario=None, agora=None):
@@ -231,7 +282,7 @@ def contagens(agora=None):
         "agora": q.filter(status="ativo", proximo_em__lte=agora).count(),
         "agendados": q.filter(status="ativo", proximo_em__gt=agora).count(),
         "pausados": q.filter(status="pausado").count(),
-        "esgotados": q.filter(status="esgotado").count(),
+        "esgotados": len(lista_de_ligacao(agora)),
         "responderam": q.filter(status="respondeu").count(),
     }
 
