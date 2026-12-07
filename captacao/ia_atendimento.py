@@ -59,7 +59,7 @@ FERRAMENTAS = [
          "preco_max": {"type": "number", "description": "preço máximo em reais"}}}},
     {"name": "ver_carro", "description": "Detalhes de um carro do estoque pelo id.",
      "parameters": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
-    {"name": "enviar_fotos", "description": "Manda as fotos de um carro ao cliente, logo depois da sua mensagem. Use quando ele pedir fotos, imagens ou 'ver o carro'. Informe o id, o modelo e o ano do MESMO carro, como vieram de buscar_estoque.",
+    {"name": "enviar_fotos", "description": "Manda a foto de um carro ao cliente, com a ficha e o seu texto embaixo dela. Use quando ele pedir fotos, imagens ou 'ver o carro'. Informe o id, o modelo e o ano do MESMO carro, como vieram de buscar_estoque.",
      "parameters": {"type": "object", "properties": {"id": {"type": "integer"}, "modelo": {"type": "string", "description": "ex.: Onix"},
                                                      "ano": {"type": "integer"}}, "required": ["id", "modelo", "ano"]}},
     {"name": "enviar_catalogo", "description": "Devolve o link do catálogo completo da loja, onde o cliente vê todo o estoque com fotos. Use quando ele quiser ver mais opções ou fotos e o carro não tiver fotos para enviar.",
@@ -149,7 +149,7 @@ def _carro(v):
     from . import mensagens_carro
     return {"id": v.pk, "nome": ia_guardas.nome_para_cliente(v), "ano": v.ano,
             "preco": utils.preco_brl(v.valor_venda), "cambio": v.cambio_fmt or "", "combustivel": (v.combustivel or "").title(),
-            "destaques": mensagens_carro.destaques(v)}
+            "motor": ia_guardas.motor(v), "destaques": mensagens_carro.destaques(v)}
 
 
 def horarios_livres(agora=None, cfg=None, dias=4, por_dia=3):
@@ -207,7 +207,8 @@ def executar(nome, args, lead, agora=None):
             if not n:
                 return {"erro": "Este carro ainda não tem fotos para enviar. Ofereça o catálogo completo (ferramenta enviar_catalogo) e convide para ver o carro pessoalmente."}
             return {"ok": True, "id": v.pk, "nome": ia_guardas.nome_para_cliente(v), "fotos": n,
-                    "aviso": f"{'A foto segue' if n == 1 else 'As fotos seguem'} logo depois da sua mensagem. Escreva uma frase curta e natural citando o carro."}
+                    "aviso": "Vai UMA foto, e embaixo dela a ficha (versão, ano, motor, câmbio e preço) e depois o seu texto. Escreva só uma ou duas frases "
+                             "calorosas e uma pergunta; não repita a ficha e não diga que enviou."}
         if nome == "solicitar_simulacao":
             return _solicitar_simulacao(lead, agora)
         if nome == "enviar_catalogo":
@@ -530,8 +531,7 @@ def _enviar_vencidas(agora):
                                                       erro="Alguém respondeu antes ou a IA foi pausada.")
             return "descartada"
         try:
-            whatsapp.enviar_texto(lead, s.texto, origem="ia")
-            mandar_fotos(s, lead)
+            enviar_resposta(s, lead, s.texto)
         except whatsapp.WhatsAppErro as e:
             SugestaoIA.objects.filter(pk=s.pk).update(status=SugestaoIA.Status.FALHOU, erro=str(e)[:300], resolvido_em=agora)
             return "falhou"
@@ -540,21 +540,19 @@ def _enviar_vencidas(agora):
     return None
 
 
-def mandar_fotos(sugestao, lead, usuario=None, origem="ia"):
-    """Envia as fotos que a IA pediu (ferramenta enviar_fotos). Falha nas fotos não desfaz a mensagem de texto."""
+def enviar_resposta(sugestao, lead, texto, usuario=None, origem="ia", resposta_a=None):
+    """Envia a resposta. Se a IA pediu foto, sai UMA foto com a ficha do carro e o texto embaixo; se a foto falhar, vai só o texto."""
     from . import whatsapp
-    carro = sugestao.carro_das_fotos()
-    if not carro:
-        return 0
-    n = 0
-    legenda = f"{ia_guardas.nome_para_cliente(carro)} · {utils.preco_brl(carro.valor_venda)}"
-    try:
-        for f in mensagens_carro.fotos_do_carro(carro, 6):
-            whatsapp.enviar_imagem(lead, mensagens_carro.url_foto(f), "" if n else legenda, usuario, origem)
-            n += 1
-    except whatsapp.WhatsAppErro as e:
-        log.warning("ia: fotos do lead %s: %s", lead.pk, e)
-    return n
+    carro = sugestao.carro_das_fotos() if sugestao else None
+    if carro:
+        fotos = mensagens_carro.fotos_do_carro(carro, 1)
+        if fotos:
+            legenda = ia_guardas.ficha_curta(carro) + "\n\n" + texto
+            try:
+                return whatsapp.enviar_imagem(lead, mensagens_carro.url_foto(fotos[0]), legenda, usuario, origem)
+            except whatsapp.WhatsAppErro as e:
+                log.warning("ia: foto do lead %s: %s", lead.pk, e)
+    return whatsapp.enviar_texto(lead, texto, usuario, origem=origem, resposta_a=resposta_a)
 
 
 # ---------------------------------------------------------------- aprendizado: o que o atendente fez com a sugestão

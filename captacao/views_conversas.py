@@ -201,13 +201,12 @@ class EnviarView(Base, View):
         if lead.nao_contatar:
             return _resposta(request, lead, "Este cliente pediu para não receber mensagens.")
         try:
-            whatsapp.enviar_texto(lead, texto, request.user, resposta_a=_citada(request, lead))
-            services.marcar_atendimento(lead, request.user)
             sid = request.POST.get("sugestao", "")
-            if sid.isdigit() and lead.sugestoes_ia.filter(pk=sid).exists():
-                sug = ia_atendimento.registrar_envio(int(sid), texto)
-                if sug:
-                    ia_atendimento.mandar_fotos(sug, lead, request.user, "")
+            sug = lead.sugestoes_ia.filter(pk=sid).first() if sid.isdigit() else None
+            ia_atendimento.enviar_resposta(sug, lead, texto, request.user, "", _citada(request, lead))
+            services.marcar_atendimento(lead, request.user)
+            if sug:
+                ia_atendimento.registrar_envio(sug.pk, texto)
         except whatsapp.WhatsAppErro as e:
             return _resposta(request, lead, str(e))
         return _resposta(request, lead)

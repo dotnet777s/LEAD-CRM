@@ -199,20 +199,26 @@ class FilaTests(TestCase):
         ia.rodar(SEG_10H, Falso(fala("oi")))
         self.assertEqual(SugestaoIA.objects.get().status, "pendente")
 
-    def test_automatico_manda_as_fotos_depois_do_texto(self):
+    def test_automatico_manda_uma_foto_com_ficha_e_texto_embaixo(self):
         self.modo("automatico")
-        v = novo_veiculo(modelo="Ka")
+        v = novo_veiculo(modelo="Ka", marca="Ford", versao="SE 1.0")
         l, _ = lead_com_mensagem("Manda foto do Ka", quando=SEG_20H - timedelta(minutes=1))
-        falso = Falso(chama("enviar_fotos", id=v.pk, modelo="Ka", ano=v.ano), fala("Mandando as fotos do Ka aqui!"))
-        fotos = [mock.Mock(pk=7), mock.Mock(pk=8)]
-        with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=fotos):
+        falso = Falso(chama("enviar_fotos", id=v.pk, modelo="Ka", ano=v.ano), fala("Olha ele aí! Gostou?"))
+        with mock.patch("captacao.mensagens_carro.fotos_do_carro", return_value=[mock.Mock(pk=7), mock.Mock(pk=8)]):
             self.assertEqual(ia.rodar(SEG_20H, falso), "automatica")
             s = SugestaoIA.objects.get()
-            self.assertEqual(s.carro_das_fotos().pk, v.pk)
             with mock.patch("captacao.whatsapp.enviar_texto") as txt, mock.patch("captacao.whatsapp.enviar_imagem") as img:
                 self.assertEqual(ia.rodar(s.enviar_em + timedelta(seconds=1), Falso()), "enviada")
-        txt.assert_called_once()
-        self.assertEqual(img.call_count, 2)
+        txt.assert_not_called()
+        img.assert_called_once()
+        legenda = img.call_args.args[2]
+        for parte in ("*Ford Ka*", "Versão: SE 1.0", f"Ano: {v.ano}", "Motor: 1.0", "Olha ele aí! Gostou?"):
+            self.assertIn(parte, legenda)
+        self.assertTrue(legenda.endswith("Gostou?"))
+
+    def test_motor_so_aparece_se_estiver_no_cadastro(self):
+        self.assertEqual(ia_guardas.motor(novo_veiculo(versao="LT2")), "")
+        self.assertEqual(ia_guardas.motor(novo_veiculo(versao="TURBO LT 1.0 AUT")), "1.0 Turbo")
 
     def test_automatico_na_janela_envia_depois_do_atraso(self):
         self.modo("automatico")

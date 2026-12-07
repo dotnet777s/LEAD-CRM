@@ -84,3 +84,21 @@ def carros_ja_vistos(lead, limite=8):
 
 def dados_ja_vistos(lead):
     return list(lead.sugestoes_ia.order_by("-criado_em", "-pk").values_list("passos", flat=True)[:6])
+
+
+def motor(v):
+    """Motor como está no cadastro (campo motor ou o número na versão, ex.: "LT 1.0" -> "1.0"). Sem dado, devolve ""."""
+    if v.motor:
+        return str(v.motor).strip()
+    versao = str(v.versao or "").upper()
+    m = re.search(r"(?<![\d.])\d\.\d(?![\d.])", versao)
+    return (m.group(0) + (" Turbo" if "TURBO" in versao or "TSI" in versao else "")) if m else ""
+
+
+def ficha_curta(v):
+    """Linhas que vão embaixo da foto: nome, versão, ano, motor e câmbio (só o que existe no cadastro) e preço."""
+    nome = " ".join(x for x in (v.marca_fmt, v.modelo_fmt) if x)
+    versao = nome_para_cliente(v)[len(nome):].rsplit(" ", 1)[0].strip()
+    linhas = [f"*{nome}*", f"Versão: {versao}" if versao else "", f"Ano: {v.ano}", f"Motor: {motor(v)}" if motor(v) else "",
+              f"Câmbio: {v.cambio_fmt}" if v.cambio else "", f"{utils.preco_brl(v.valor_venda)}"]
+    return "\n".join(x for x in linhas if x)
