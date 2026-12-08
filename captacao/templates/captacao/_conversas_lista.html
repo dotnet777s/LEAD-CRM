@@ -13,7 +13,7 @@
     <span class="c-linha"><span class="c-nome">{% if l.fixada %}<svg class="i" aria-hidden="true"><use href="#s-pin"/></svg>{% endif %}{{ l.nome|truncatechars:24 }}</span><span class="c-hora {% if l.hoje %}hoje{% endif %}">{% if l.hoje %}{{ l.ultima|date:"H:i" }}{% else %}{{ l.ultima|date:"d/m" }}{% endif %}</span></span>
     <span class="c-linha"><span class="c-prev">{% if l.ultima_dir == 'out' %}<i class="quem">✓✓</i> {% endif %}{% if l.previa_icone %}<svg class="i" aria-hidden="true"><use href="#{{ l.previa_icone }}"/></svg>{% endif %}{{ l.previa|truncatechars:40 }}</span>{% if l.nao_lidas %}<span class="un">{{ l.nao_lidas }}</span>{% elif l.marcada_nao_lida %}<span class="un">•</span>{% endif %}</span>
     <span class="c-meta">{% if l.espera %}<span class="espera {{ l.espera_cor }}" title="Cliente esperando resposta">esperando {{ l.espera }}</span>{% endif %}<span><i class="bola" style="background:{{ l.cor_etapa }}"></i>{{ l.nome_etapa }}</span>{% if l.vendedor %}<span>{{ l.vendedor.first_name|default:l.vendedor.username }}</span>{% endif %}
-      {% for e in l.etiquetas.all|slice:":2" %}<span class="etq mini" style="--c:{{ e.cor }}">{{ e.nome }}</span>{% endfor %}{% if l.portal %}<span class="etq mini" style="--c:#7c3aed">{{ l.get_portal_display }}</span>{% endif %}</span>
+      {% for e in l.etiquetas_visiveis|slice:":2" %}<span class="etq mini" style="--c:{{ e.cor }}">{{ e.nome }}</span>{% endfor %}{% if l.portal and not l.etiquetas_visiveis %}<span class="etq mini" style="--c:#7c3aed">{{ l.get_portal_display }}</span>{% endif %}</span>
   </span>
 </button>
 {% empty %}<div class="vazio-g" style="margin:14px">Nenhuma conversa {% if filtro != 'todas' or q or aba != 'todas' %}com esse filtro{% else %}ainda{% endif %}.</div>{% endfor %}

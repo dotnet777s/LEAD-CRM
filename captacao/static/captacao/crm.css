@@ -91,7 +91,7 @@ label.l{display:block;font-size:12.5px;font-weight:600;color:var(--mu);margin:12
 .side-rodape{border-top:1px solid var(--line);padding:10px}
 .side-rodape button{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:var(--mu);padding:8px 10px;border-radius:var(--r-sm);cursor:pointer;font-size:13px;font-weight:600}.side-rodape button:hover{background:var(--sf2);color:var(--tx)}
 .recolher .side{width:72px}.recolher .side nav a span:not(.bdg),.recolher .brand span,.recolher .side-rodape span{display:none}.recolher .side nav a{justify-content:center;padding:11px}.recolher .bdg{position:absolute;top:2px;right:4px}
-.recolher .brand{justify-content:center;padding:0}.recolher .brand img{display:none}.recolher .brand:after{content:"TC";font:800 14px var(--tt);color:var(--brand)}
+.recolher .brand{justify-content:center;padding:0}.recolher .brand img{width:58px;height:auto}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .topbar{height:var(--top-h);display:flex;align-items:center;gap:14px;padding:0 24px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);position:sticky;top:0;z-index:20}
 .topbar .tt{font-weight:700;font-size:17px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -269,7 +269,7 @@ details[open]>.bt-ico{background:var(--sf3);color:var(--tx)}
 .mais-acoes>summary:hover,.mais-acoes[open]>summary,.etq-acoes>summary:hover,.etq-acoes[open]>summary{background:var(--sf3);color:var(--tx)}
 .mais-acoes>.pop-box{left:auto;right:0;width:288px;max-height:70vh;overflow-y:auto;z-index:60}
 .etq-acoes>summary b{position:absolute;top:2px;right:1px;min-width:15px;border-radius:999px;background:var(--brand);color:var(--brand-ink);font-size:10px;line-height:15px;text-align:center}
-.etq-acoes>.pop-box{left:auto;right:0;width:240px;max-height:60vh;overflow-y:auto;z-index:60}.etq-acoes form{margin:0}
+.etq-acoes>.pop-box{left:auto;right:0;width:240px;max-height:60vh;overflow-y:auto;z-index:60}.etq-acoes form{margin:0}.etq-grupo{display:block;padding:8px 10px 2px;font-size:11px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.04em}
 .etq-acoes form button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--tx);font-size:14px;text-align:left;cursor:pointer}
 .etq-acoes form button:hover{background:var(--sf2)}.etq-acoes form button span{flex:1}.etq-acoes form button .i{color:var(--brand)}.etq-acoes .bola{width:10px;height:10px}
 

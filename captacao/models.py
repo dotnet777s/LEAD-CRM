@@ -126,6 +126,14 @@ class Lead(models.Model):
     class Meta:
         ordering = ["-criado_em"]
 
+    @property
+    def etiquetas_visiveis(self):
+        """Só o que aparece como etiqueta nas telas. "Anúncio pago" some quando já há a marca do anúncio específico."""
+        lista = [e for e in self.etiquetas.all() if not e.interna]
+        if any(e.nome in ("Anúncio WhatsApp", "Landing page") for e in lista):
+            lista = [e for e in lista if e.nome != "Anúncio pago"]
+        return lista
+
     def __str__(self):
         return f"{self.nome} ({self.telefone})"
 
@@ -566,6 +574,8 @@ class Etiqueta(models.Model):
     cor = models.CharField(max_length=7, default="#2ee66b")
     bloqueia_followup = models.BooleanField("Impede o follow-up automático", default=False)
     ordem = models.PositiveSmallIntegerField(default=0)
+    # marca de uso do sistema (estágio da negociação, perfil): não aparece como etiqueta nas telas de atendimento
+    interna = models.BooleanField("Não aparece no chat", default=False, db_default=False)
 
     class Meta:
         ordering = ["ordem", "nome"]

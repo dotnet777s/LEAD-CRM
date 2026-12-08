@@ -36,6 +36,7 @@
         <input type="text" name="nome" value="{{ e.nome }}" maxlength="40">
         <small style="color:var(--mu);white-space:nowrap">{{ e.n }} contato(s)</small>
         <label class="chk" style="display:flex;gap:5px;align-items:center;white-space:nowrap;font-size:12.5px"><input type="checkbox" name="bloqueia" style="width:auto" {% if e.bloqueia_followup %}checked{% endif %}> sem follow-up</label>
+        <label class="chk" style="display:flex;gap:5px;align-items:center;white-space:nowrap;font-size:12.5px"><input type="checkbox" name="interna" style="width:auto" {% if e.interna %}checked{% endif %}> não aparece no chat</label>
         {% if gestor %}<button class="btn sec sm">Salvar</button>
         <button class="btn red sm" formaction="{% url 'captacao:funil_acao_id' 'etiqueta_excluir' e.pk %}" onclick="return confirm('Excluir a etiqueta {{ e.nome|escapejs }}?')">Excluir</button>{% endif %}
       </form>{% endfor %}</div>
@@ -43,7 +44,7 @@
       <div class="paleta">{% for c in paleta %}<label><input type="radio" name="cor" value="{{ c }}" {% if forloop.first %}checked{% endif %}><i style="background:{{ c }}"></i></label>{% endfor %}</div>
       <input type="text" name="nome" placeholder="Nova etiqueta" maxlength="40" required style="max-width:240px">
       <label class="chk" style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" name="bloqueia" style="width:auto"> Impede o follow-up</label><button class="btn sm">Criar etiqueta</button></form>{% endif %}
-    <small style="color:var(--mu);display:block;margin-top:6px">Etiquetas de origem (OLX, Anúncio pago...) entram sozinhas. “Sem follow-up” serve para quem não deve receber a sequência.</small>
+    <small style="color:var(--mu);display:block;margin-top:6px">Etiquetas de origem (OLX, Anúncio pago...) entram sozinhas. As que não aparecem no chat são marcas do sistema sobre a negociação. “Sem follow-up” serve para quem não deve receber a sequência.</small>
   </div>
 </div>
 {% endblock %}

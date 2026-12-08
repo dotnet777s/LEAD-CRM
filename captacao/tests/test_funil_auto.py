@@ -160,14 +160,34 @@ class ClassificacaoTests(TestCase):
 class TelasFunilTests(Logado):
     def test_etiqueta_na_conversa_e_na_ficha(self):
         l = lead()
-        classificacao.garantir_padroes()
-        e = Etiqueta.objects.get(nome="Quente")
+        e = Etiqueta.objects.create(nome="VIP")
         self.client.post(f"/lead/{l.pk}/etiqueta/add/", {"etiqueta": e.pk})
         self.assertIn(e, l.etiquetas.all())
-        self.assertContains(self.client.get(f"/lead/{l.pk}/"), "Quente")
-        self.assertContains(self.client.get(f"/conversas/{l.pk}/"), "Quente")
+        self.assertContains(self.client.get(f"/lead/{l.pk}/"), "VIP")
+        self.assertContains(self.client.get(f"/conversas/{l.pk}/"), "VIP")
         self.client.post(f"/lead/{l.pk}/etiqueta/remove/", {"etiqueta": e.pk, "volta": "detalhe"})
         self.assertEqual(l.etiquetas.count(), 0)
+
+    def test_marcas_da_negociacao_viram_texto_no_resumo_e_nao_etiqueta(self):
+        l = lead(portal="olx", origem="portal")
+        classificacao.etiquetar_origem(l)
+        classificacao.aplicar_regras(l, "qual o valor? quero financiar")
+        self.assertEqual({e.nome for e in l.etiquetas.all()}, {"OLX", "Interessado", "Financiamento"})
+        self.assertEqual([e.nome for e in l.etiquetas_visiveis], ["OLX"])
+        html = self.client.get(f"/conversas/{l.pk}/").content.decode()
+        self.assertIn("Pediu preço", html)
+        self.assertIn("Falou em financiamento", html)
+        self.assertNotIn(">Interessado<", html)
+        self.assertNotIn(">Interessado<", self.client.get("/conversas/").content.decode())
+
+    def test_filtro_das_conversas_por_etapa(self):
+        a, b = lead(nome="Na etapa"), lead(nome="Outra etapa", telefone="5581911110000")
+        Lead.objects.filter(pk=a.pk).update(etapa="qualificado")
+        for x in (a, b):
+            msg(x)
+        html = self.client.get("/conversas/lista/?etapa=qualificado").content.decode()
+        self.assertIn("Na etapa", html)
+        self.assertNotIn("Outra etapa", html)
 
     def test_quadro_mostra_e_filtra_por_etiqueta(self):
         a, b = lead(nome="Com etiqueta"), lead(nome="Sem etiqueta", telefone="5581911110000")

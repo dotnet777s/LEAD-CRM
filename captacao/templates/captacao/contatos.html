@@ -24,7 +24,7 @@
     {% for c in contatos %}
     <tr><td><div style="display:flex;align-items:center;gap:10px"><span class="av" style="width:34px;height:34px;font-size:14px">{{ c.nome|slice:":1"|upper }}</span>
         <div><button class="nome" style="background:none;border:0;padding:0;font-weight:700;cursor:pointer;text-align:left;color:var(--tx)" hx-get="{% url 'captacao:lead' c.pk %}" hx-target="#dlg-box">{{ c.nome|truncatechars:28 }}</button>{% if c.nao_contatar %} <span class="badge erro">não contatar</span>{% endif %}
-          <div class="etqs" style="margin:3px 0 0">{% for e in c.etiquetas.all %}<span class="etq mini" style="--c:{{ e.cor }};margin-left:0">{{ e.nome }}</span>{% endfor %}</div></div></div></td>
+          <div class="etqs" style="margin:3px 0 0">{% for e in c.etiquetas_visiveis %}<span class="etq mini" style="--c:{{ e.cor }};margin-left:0">{{ e.nome }}</span>{% endfor %}</div></div></div></td>
       <td style="white-space:nowrap">{{ c.telefone_formatado }}</td>
       <td><span class="chip-et" style="--c:{{ c.etapa_cor }}">{{ c.get_etapa_display }}</span></td>
       <td>{% if c.portal %}<span class="portal">{{ c.get_portal_display }}</span>{% else %}<span style="color:var(--mu)">{{ c.get_origem_display }}</span>{% endif %}</td>

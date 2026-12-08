@@ -24,6 +24,9 @@ ETIQUETAS_PADRAO = [
 ]
 # etiquetas que dizem de onde o lead veio: criadas na hora se faltarem (CRM que já existia antes delas)
 ETIQUETAS_DE_ORIGEM = {"OLX", "Napista", "Mobiauto", "Anúncio pago", "Landing page", "Anúncio WhatsApp"}
+PORTAIS_E_ORIGEM = ETIQUETAS_DE_ORIGEM | {"Instagram", "Facebook", "Site"}
+# estágio da negociação, marcado pelas regras: vai para o resumo do cliente em texto, não como etiqueta
+SINAIS = {"Interessado", "Financiamento", "Troca", "Quer visitar", "Quente"}
 
 REGRAS_PADRAO = [
     ("Pediu preço ou condições", "preço, preco, valor, quanto, quanto é, quanto custa, parcela, simular, simulação, ainda tem, está disponível, tem disponível",
@@ -43,7 +46,7 @@ def garantir_padroes():
     """Cria as etiquetas e regras iniciais na primeira vez (tudo editável na tela Funil e etiquetas)."""
     if not Etiqueta.objects.exists():
         for i, (nome, cor, bloq) in enumerate(ETIQUETAS_PADRAO):
-            Etiqueta.objects.create(nome=nome, cor=cor, bloqueia_followup=bloq, ordem=i)
+            Etiqueta.objects.create(nome=nome, cor=cor, bloqueia_followup=bloq, ordem=i, interna=nome in SINAIS)
     if not RegraClassificacao.objects.exists():
         for i, (nome, palavras, etiqueta, etapa, motivo) in enumerate(REGRAS_PADRAO):
             RegraClassificacao.objects.create(nome=nome, palavras=palavras, ordem=i, etapa=etapa, motivo_perda=motivo,
@@ -201,10 +204,9 @@ def cliente_respondeu(lead):
     return False
 
 
-# ---------------------------------------------------------------- etiquetas do perfil (categoria do carro e o que o cliente respondeu)
+# ---------------------------------------------------------------- marcas do perfil (o que o cliente respondeu); não aparecem no chat
 # grupo -> {chave: (nome da etiqueta, cor)}. Dentro de cada grupo só vale uma: ao mudar a resposta, a anterior sai.
 PERFIL = {
-    "categoria": {"hatch": ("Hatch", "#38bdf8"), "sedan": ("Sedan", "#60a5fa"), "suv": ("SUV", "#818cf8"), "minivan": ("Minivan", "#a78bfa")},
     "pagamento": {"a_vista": ("À vista", "#22c55e"), "financiado": ("Financiado", "#5ab0ff"), "consorcio": ("Consórcio", "#14b8a6")},
     "entrada": {"sem": ("Sem entrada", "#94a3b8"), "ate_10": ("Entrada até 10 mil", "#f59e0b"), "10_30": ("Entrada 10 a 30 mil", "#f59e0b"),
                 "acima_30": ("Entrada acima de 30 mil", "#f59e0b")},
@@ -216,13 +218,8 @@ PERFIL = {
 
 def etiquetas_do_perfil(lead):
     """{grupo: (nome, cor)} do que já se sabe do lead."""
-    from .views_publico import categoria_do_veiculo
     r = lead.respostas or {}
     achados = {}
-    if lead.veiculo_id:
-        cat = categoria_do_veiculo(lead.veiculo.modelo, lead.veiculo.versao or "")
-        if cat:
-            achados["categoria"] = PERFIL["categoria"][cat]
     for grupo in ("pagamento", "entrada", "troca", "prazo"):
         if r.get(grupo) in PERFIL[grupo]:
             achados[grupo] = PERFIL[grupo][r[grupo]]
@@ -232,7 +229,7 @@ def etiquetas_do_perfil(lead):
 
 
 def etiquetar_perfil(lead):
-    """Põe as etiquetas de categoria e de perfil e tira a anterior do mesmo grupo. Seguro para chamar sempre."""
+    """Põe as marcas de perfil e tira a anterior do mesmo grupo. Seguro para chamar sempre."""
     achados = etiquetas_do_perfil(lead)
     atuais = {e.nome: e for e in lead.etiquetas.all()}
     for grupo, opcoes in PERFIL.items():
@@ -242,5 +239,13 @@ def etiquetar_perfil(lead):
             if not quer or nome != quer[0]:
                 lead.etiquetas.remove(atuais[nome])
         if quer and quer[0] not in atuais:
-            e = Etiqueta.objects.get_or_create(nome=quer[0], defaults={"cor": quer[1], "ordem": Etiqueta.objects.count()})[0]
+            e = Etiqueta.objects.get_or_create(nome=quer[0], defaults={"cor": quer[1], "ordem": Etiqueta.objects.count(), "interna": True})[0]
             lead.etiquetas.add(e)
+
+
+def grupos_do_menu():
+    """Etiquetas que a equipe pode marcar, separadas: portais/origem e as demais."""
+    visiveis = list(Etiqueta.objects.filter(interna=False))
+    grupos = [("Portais e origem", [e for e in visiveis if e.nome in PORTAIS_E_ORIGEM]),
+              ("Outras", [e for e in visiveis if e.nome not in PORTAIS_E_ORIGEM])]
+    return [(titulo, lista) for titulo, lista in grupos if lista]

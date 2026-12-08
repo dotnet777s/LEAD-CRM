@@ -56,7 +56,7 @@ class ContatosView(Base, TemplateView):
         total = qs.count()
         ctx.update(contatos=qs.prefetch_related("etiquetas")[(pag - 1) * PAGINA: pag * PAGINA], total=total, pag=pag, tem_mais=total > pag * PAGINA,
                    q=p.get("q", ""), origem=p.get("origem", ""), etapa=p.get("etapa", ""), nc=p.get("nc", ""),
-                   etiquetas=Etiqueta.objects.all(), etiqueta=p.get("etiqueta", ""),
+                   etiquetas=Etiqueta.objects.filter(interna=False), etiqueta=p.get("etiqueta", ""),
                    origens=Lead.Origem.choices, etapas=funil.choices(), importado=p.get("importado"), ignorados=p.get("ignorados"),
                    gestor=eh_gestor(self.request.user))
         return ctx

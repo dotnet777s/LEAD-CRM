@@ -95,6 +95,7 @@ class FunilAcaoView(Base, View):
             e = get_object_or_404(Etiqueta, pk=pk)
             e.nome = (p.get("nome") or e.nome).strip()[:40]
             e.bloqueia_followup = "bloqueia" in p
+            e.interna = "interna" in p
             if (p.get("cor") or "").startswith("#") and len(p.get("cor")) == 7:
                 e.cor = p["cor"]
             e.save()
@@ -153,7 +154,7 @@ class VisaoGeralView(Base, TemplateView):
         dia_sem = Counter(timezone.localtime(l.criado_em).weekday() for l in leads)
         hora = Counter(timezone.localtime(l.criado_em).hour for l in leads)
         carros = Counter(l.carro_texto.split(" · ")[0] for l in leads if l.carro_texto)
-        etiquetas = Counter(e.nome for l in leads for e in l.etiquetas.all())
+        etiquetas = Counter(e.nome for l in leads for e in l.etiquetas_visiveis)
         ids = [l.pk for l in leads]
         com_humano = set(WhatsAppMensagem.objects.filter(lead_id__in=ids, direcao="out").values_list("lead_id", flat=True)) | {
             l.pk for l in leads if l.primeira_resposta_em}

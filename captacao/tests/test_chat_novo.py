@@ -72,13 +72,14 @@ class MensagemCarroTests(TestCase):
 
 
 class EtiquetasDePerfilTests(TestCase):
-    def test_categoria_e_perfil_viram_etiquetas_e_trocam(self):
+    def test_perfil_vira_marca_interna_e_troca(self):
         v = novo_veiculo(marca="Fiat", modelo="Argo")
         l = Lead.objects.create(nome="Ana", telefone="5581999990000", veiculo=v,
                                 respostas={"pagamento": "financiado", "entrada": "ate_10", "troca": "sim", "prazo": "semana"}, classe="A")
         classificacao.etiquetar_perfil(l)
         nomes = set(l.etiquetas.values_list("nome", flat=True))
-        self.assertEqual(nomes, {"Hatch", "Financiado", "Entrada até 10 mil", "Tem troca", "Compra esta semana", "Classe A"})
+        self.assertEqual(nomes, {"Financiado", "Entrada até 10 mil", "Tem troca", "Compra esta semana", "Classe A"})
+        self.assertEqual(l.etiquetas_visiveis, [])
         l.respostas = {**l.respostas, "pagamento": "a_vista", "prazo": "pesquisando"}
         l.classe = "C"
         classificacao.etiquetar_perfil(l)

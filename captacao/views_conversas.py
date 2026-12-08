@@ -18,7 +18,7 @@ from django.views.generic import TemplateView
 
 from catalogo.models import Veiculo
 
-from . import audio, fotos, followup, funil, ia_atendimento, mensagens_carro, resumo_cliente, services, transcricao, utils, whatsapp
+from . import audio, classificacao, fotos, followup, funil, ia_atendimento, mensagens_carro, resumo_cliente, services, transcricao, utils, whatsapp
 from .models import ConfigIA, Etiqueta, FollowUp, Historico, Lead, MensagemProgramada, ModeloWhatsApp, RespostaRapida, SugestaoIA, WhatsAppMensagem
 from .views import Base, eh_gestor, leads_visiveis, trigger
 
@@ -32,7 +32,7 @@ INLINE = {"image/jpeg", "image/png", "image/webp", "image/gif", "audio/ogg", "au
           "audio/webm", "audio/wav", "video/mp4", "video/3gpp", "video/webm", "application/pdf"}
 
 
-def _conversas(user, filtro="todas", q="", tag="", aba="todas"):
+def _conversas(user, filtro="todas", q="", tag="", aba="todas", etapa=""):
     msgs = WhatsAppMensagem.objects.filter(lead=OuterRef("pk")).order_by("-criado_em", "-id")
     humano = WhatsAppMensagem.objects.filter(lead=OuterRef("pk"), direcao="out", usuario__isnull=False)
     # desde quando o cliente espera: a primeira mensagem dele depois da última resposta que saiu
@@ -70,6 +70,8 @@ def _conversas(user, filtro="todas", q="", tag="", aba="todas"):
         qs = qs.exclude(etapa__in=funil.fechadas()).exclude(nao_contatar=True)
     if tag.isdigit():
         qs = qs.filter(etiquetas__pk=int(tag))
+    if etapa:
+        qs = qs.filter(etapa=etapa)
     q = (q or "").strip()
     if q:
         dig = utils.so_digitos(q)
@@ -92,7 +94,8 @@ class ConversasView(Base, TemplateView):
         ctx = super().get_context_data(**kw)
         g = self.request.GET
         ctx.update(filtros=FILTROS, filtro=g.get("f", "todas"), abas=ABAS, aba=g.get("aba", "todas"), lead_id=g.get("lead", ""),
-                   etiquetas=Etiqueta.objects.all(), tag=g.get("tag", ""), api=whatsapp.configurado())
+                   grupos_etiquetas=classificacao.grupos_do_menu(), tag=g.get("tag", ""), etapas=funil.choices(),
+                   etapa=g.get("etapa", ""), api=whatsapp.configurado())
         return ctx
 
 
@@ -112,8 +115,8 @@ class ListaView(Base, View):
     def get(self, request):
         g = request.GET
         filtro, aba = g.get("f", "todas"), g.get("aba", "todas")
-        q, tag = g.get("q", ""), g.get("tag", "")
-        itens = list(_conversas(request.user, filtro, q, tag, aba)[:200])
+        q, tag, etapa = g.get("q", ""), g.get("tag", ""), g.get("etapa", "")
+        itens = list(_conversas(request.user, filtro, q, tag, aba, etapa)[:200])
         agora = timezone.now()
         for l in itens:
             l.hoje = timezone.localtime(l.ultima).date() == timezone.localdate() if l.ultima else True
@@ -122,14 +125,14 @@ class ListaView(Base, View):
             l.cor_av = AVATARES[l.pk % len(AVATARES)]
             l.previa, l.previa_icone = MIDIAS.get(l.ultimo_texto, (l.ultimo_texto or "", ""))
             l.espera, l.espera_cor = _espera(l.espera_desde, agora) if l.espera_desde else ("", "")
-        contagem = {k: _conversas(request.user, k, q, tag, aba).count() for k in ("nao_lidas", "cliente")}
+        contagem = {k: _conversas(request.user, k, q, tag, aba, etapa).count() for k in ("nao_lidas", "cliente")}
         nomes = dict(FILTROS)
         return render(request, "captacao/_conversas_lista.html", {
             "itens": itens, "filtro": filtro, "abas": ABAS, "aba": aba, "tag": tag,
             "a_vista": [(k, nomes[k], contagem.get(k)) for k in FILTROS_A_VISTA],
             "outros": [(k, n) for k, n in FILTROS if k not in FILTROS_A_VISTA],
             "escolhido": nomes.get(filtro, "") if filtro not in FILTROS_A_VISTA else "",
-            "ativo": g.get("lead", ""), "q": q})
+            "ativo": g.get("lead", ""), "q": q, "etapa": etapa})
 
 
 AVATARES = ["#ec4899", "#a855f7", "#22c55e", "#3b82f6", "#f59e0b", "#14b8a6", "#ef4444", "#6366f1"]
@@ -163,7 +166,7 @@ def _contexto_conversa(request, lead, erro=""):
             "lead": lead, "itens": _eventos_e_mensagens(lead, msgs), "api": whatsapp.configurado(), "conectado": whatsapp.conectado(),
             "rapidas": RespostaRapida.objects.all(), "modelos": ModeloWhatsApp.objects.filter(status="APPROVED"), "reacoes": REACOES,
             "carros": carros,
-            "erro": erro, "etiquetas_todas": Etiqueta.objects.all(), "programadas": lead.programadas.filter(status="pendente"), "fu": fu,
+            "erro": erro, "grupos_etiquetas": classificacao.grupos_do_menu(), "programadas": lead.programadas.filter(status="pendente"), "fu": fu,
             "etapas_lista": funil.todas(), "etapa_atual": etapa, "cor_av": AVATARES[lead.pk % len(AVATARES)],
             "atendentes": get_user_model().objects.filter(is_active=True).order_by("first_name", "username"),
             "gestor": eh_gestor(request.user)}

@@ -16,6 +16,7 @@ def itens(lead):
     saida = []
     if lead.carro_texto:
         saida.append(lead.carro_texto.split(" · ")[0])
+    saida += estagio(lead)                       # logo depois do carro: o fim da linha pode ficar cortado
     if r.get("pagamento"):
         saida.append(utils.rotulo(utils.PAGAMENTO, r["pagamento"]))
     if r.get("entrada"):
@@ -30,6 +31,20 @@ def itens(lead):
             saida.append(sim if r[chave] == "sim" else nao)
     if lead.visita_em and lead.etapa == "visita":
         saida.append(f"Visita {timezone.localtime(lead.visita_em):%d/%m %H:%M}")
+    return saida
+
+
+def estagio(lead):
+    """O que o sistema percebeu da negociação: temperatura e assuntos que o cliente puxou e ainda não detalhou."""
+    r = lead.respostas or {}
+    nomes = {e.nome for e in lead.etiquetas.all()}
+    saida = []
+    if r.get("pagamento") and lead.classe in ("A", "B", "C"):
+        saida.append({"A": "Lead quente", "B": "Lead morno", "C": "Lead frio"}[lead.classe])
+    saida += [rotulo for nome, falta, rotulo in (
+        ("Interessado", True, "Pediu preço"), ("Financiamento", not r.get("pagamento"), "Falou em financiamento"),
+        ("Troca", not r.get("troca"), "Falou em troca"), ("Quer visitar", not r.get("vem_a_loja") and not lead.visita_em, "Quer visitar"))
+        if nome in nomes and falta]
     return saida
 
 

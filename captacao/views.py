@@ -103,7 +103,7 @@ class KanbanView(Base, TemplateView):
         ctx.update(
             consultores=U.objects.filter(is_active=True).order_by("first_name", "username"),
             carros=Veiculo.objects.filter(status__in=Veiculo.EM_LOJA).order_by("marca", "modelo"),
-            n_agora=followup.contagens()["agora"], etiquetas=Etiqueta.objects.all(), origens=Lead.Origem.choices, gestor=eh_gestor(self.request.user), periodos=[("", "Tudo"), ("hoje", "Hoje"), ("7d", "7 dias"), ("mes", "Mês")])
+            n_agora=followup.contagens()["agora"], etiquetas=Etiqueta.objects.filter(interna=False), origens=Lead.Origem.choices, gestor=eh_gestor(self.request.user), periodos=[("", "Tudo"), ("hoje", "Hoje"), ("7d", "7 dias"), ("mes", "Mês")])
         return ctx
 
 
@@ -150,7 +150,7 @@ def render_detalhe(request, lead, erro_wa=""):
         "mensagem": mensagem_inicial(lead, request.user),
         "consultores": get_user_model().objects.filter(is_active=True).order_by("first_name", "username"),
         "com_form": [c for c in funil.chaves() if funil.com_form(c)],
-        "etiquetas_todas": Etiqueta.objects.all(), "fu": fu, "ultimo_fu": lead.followups.exclude(status__in=["ativo", "pausado"]).order_by("-id").first(),
+        "etiquetas_todas": Etiqueta.objects.filter(interna=False), "fu": fu, "ultimo_fu": lead.followups.exclude(status__in=["ativo", "pausado"]).order_by("-id").first(),
         "conversa": list(lead.mensagens_wa.order_by("-criado_em")[:20])[::-1], "wa_ligado": whatsapp.configurado(),
         "erro_wa": erro_wa})
 
