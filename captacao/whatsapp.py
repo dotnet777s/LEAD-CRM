@@ -15,7 +15,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from . import classificacao, evolution, followup, modelos, services, telegram, utils
+from . import carro_anuncio, classificacao, evolution, followup, modelos, services, telegram, utils
 from .models import Historico, Lead, MensagemProgramada, TelegramVinculo, WhatsAppConexao, WhatsAppMensagem
 
 log = logging.getLogger(__name__)
@@ -527,6 +527,10 @@ def _mensagem(data, nome_perfil, agora):
             classificacao.veio_de_anuncio_no_whatsapp(lead, anuncio, quando)
         except Exception:  # noqa: BLE001 - etiquetar nunca impede de gravar a mensagem
             log.exception("whatsapp: falha ao etiquetar o anúncio")
+        try:
+            carro_anuncio.aplicar(lead, anuncio, quando)
+        except Exception:  # noqa: BLE001 - idem: sem o carro, a conversa segue
+            log.exception("whatsapp: falha ao identificar o carro do anúncio")
     if lead.arquivada:
         lead.arquivada = False
         lead.save(update_fields=["arquivada", "atualizado_em"])
