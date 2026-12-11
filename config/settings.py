@@ -89,8 +89,10 @@ TEMPLATES = [{
 
 if env("DATABASE_URL"):
     import dj_database_url
+    # Postgres no próprio servidor (Docker, 127.0.0.1): sem SSL. Banco em outra máquina: SSL obrigatório.
+    _BANCO_LOCAL = any(h in env("DATABASE_URL") for h in ("@127.0.0.1:", "@localhost:", "@127.0.0.1/", "@localhost/"))
     DATABASES = {"default": dj_database_url.parse(env("DATABASE_URL"), conn_max_age=60, conn_health_checks=True,
-                                                  ssl_require=True)}
+                                                  ssl_require=not _BANCO_LOCAL)}
     if "-pooler" in env("DATABASE_URL"):      # Neon com PgBouncer (modo transação): sem cursores no servidor
         DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:
