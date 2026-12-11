@@ -1,0 +1,30 @@
+<meta name="modelo" content='{"id": "ficha_titulo", "nome": "Ficha do carro", "papel": "ficha", "descricao": "Marca pequena, modelo gigante, ano vazado na cor da loja e as características em etiquetas.", "legenda": "baixo", "exemplo": {"marca": "Volkswagen", "modelo": "T-Cross", "ano": "2021", "chips": ["Automático", "200 TSI"]}}'>
+<style>
+.ft { position: absolute; left: 64px; right: 64px; bottom: 620px; }
+.ft-marca { font: 600 50px/1 var(--fonte); text-transform: uppercase; letter-spacing: 8px; color: #e3e6e8; text-shadow: 0 4px 16px rgba(0, 0, 0, .6); }
+.ft-linha { display: flex; align-items: flex-end; gap: 26px; margin-top: 6px; white-space: nowrap; overflow: hidden; padding-bottom: 6px; }
+.ft-modelo { font: 700 196px/0.9 var(--fonte); text-transform: uppercase; letter-spacing: -2px; text-shadow: 0 12px 36px rgba(0, 0, 0, .5); }
+.ft-ano { font: 700 150px/0.9 var(--fonte); color: transparent; -webkit-text-stroke: 5px var(--cor); }
+.ft-chips { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; }
+.ft-chip { display: inline-flex; align-items: center; gap: 14px; padding: 12px 26px 14px 20px; border-radius: 40px; background: rgba(12, 13, 14, .84); font: 600 46px/1 var(--fonte); white-space: nowrap; }
+.ft-chip i { width: 16px; height: 16px; border-radius: 50%; background: var(--cor); display: block; }
+</style>
+<script>
+Motor.modelo("ficha_titulo", function (raiz, p, M) {
+  var marca = M.h("div", { class: "ft-marca" }, p.marca || "");
+  var modelo = M.h("span", { class: "ft-modelo" }, p.modelo || "");
+  var ano = p.ano ? M.h("span", { class: "ft-ano" }, String(p.ano)) : null;
+  var linha = M.h("div", { class: "ft-linha" }, modelo, ano);
+  var chips = (p.chips || []).slice(0, 3).map(function (c) { return M.h("div", { class: "ft-chip" }, M.h("i", { "data-livre": true }), c); });
+  var caixa = M.h("div", { class: "ft" }, p.marca ? marca : null, linha, chips.length ? M.h("div", { class: "ft-chips" }, chips) : null);
+  raiz.appendChild(caixa);
+  var tam = M.caber(linha, 200, 96);
+  modelo.style.fontSize = tam + "px";
+  if (ano) ano.style.fontSize = Math.round(tam * 0.78) + "px";
+  if (p.marca) M.de(marca, { y: 24, opacidade: 0 }, 0.05, 0.4, "saida");
+  M.revelar(modelo, 0.1, 0.55, "esquerda");
+  M.de(modelo, { x: -50 }, 0.1, 0.6, "saida4");
+  if (ano) M.de(ano, { x: 140, opacidade: 0 }, 0.38, 0.5, "saida4");
+  if (chips.length) M.de(chips, { y: 30, opacidade: 0, escala: 0.8 }, 0.6, 0.4, "volta", 0.12);
+});
+</script>

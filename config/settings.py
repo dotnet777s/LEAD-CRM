@@ -204,6 +204,10 @@ PORTAIS_IMAP_PASS = env("PORTAIS_IMAP_PASS")
 # Portais cujos e-mails viram lead (os demais são lidos e ignorados). Hoje só a OLX; depois: "olx,napista,mobiauto".
 PORTAIS_ATIVOS = tuple(p.strip() for p in (env("PORTAIS_ATIVOS", "olx") or "olx").split(",") if p.strip())
 PORTAIS_IMAP_PASTA = env("PORTAIS_IMAP_PASTA", "INBOX") or "INBOX"
+# Só lê e-mail que chegou nas últimas N horas (e, se definido, depois de PORTAIS_IMAP_DESDE, ex.: 2026-12-10T10:00):
+# uma caixa antiga não vira milhares de leads de uma vez.
+PORTAIS_IMAP_JANELA_H = int(env("PORTAIS_IMAP_JANELA_H", "24") or 24)
+PORTAIS_IMAP_DESDE = env("PORTAIS_IMAP_DESDE")
 TELEGRAM_REQUALIFICAR_MINUTOS = int(env("TELEGRAM_REQUALIFICAR_MINUTOS", "10") or 10)   # espera antes de avisar do formulário incompleto
 
 

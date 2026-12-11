@@ -173,13 +173,62 @@ def cena_take(cena, camada, destino):
            "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)])
 
 
-def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None):
-    """Renderiza o plano de cenas em `destino` (.mp4). Devolve a duração total. `progresso(texto)` é opcional."""
+def _raiz(cena, k):
+    """Cena "de verdade" a que um corte pertence (c3_1 → c3): a animação HTML continua de um corte para o outro."""
+    cid = str(cena.get("id") or f"k{k}")
+    return cid.rsplit("_", 1)[0] if cena.get("corte") and "_" in cid else cid
+
+
+def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None, relatorio=None):
+    """Renderiza o plano de cenas em `destino` (.mp4). Devolve a duração total. `progresso(texto)` é opcional.
+    Cenas com "html" ({"modelo", "props"}) usam o motor HTML (motor_html.py); se ele falhar, a cena sai no motor antigo.
+    `relatorio` (dict, opcional) recebe quantas cenas saíram no motor HTML e as falhas."""
     marca = marca or {}
     destino = Path(destino)
     if not cenas:
         raise ErroProducao("Sem cenas para produzir.")
     destino.parent.mkdir(parents=True, exist_ok=True)
+    relatorio = relatorio if relatorio is not None else {}
+    relatorio.update(html=0, html_falhas=[])
+    dur_raiz, decorrido = {}, {}
+    for k, c in enumerate(cenas):
+        dur_raiz[_raiz(c, k)] = dur_raiz.get(_raiz(c, k), 0.0) + float(c.get("dur") or 3)
+    estado = [None, any(c.get("html") for c in cenas)]  # [palco do motor HTML, ainda vale tentar o motor HTML]
+    try:
+        return _produzir_cenas(cenas, destino, marca, musica, progresso, logo, relatorio, dur_raiz, decorrido, estado)
+    finally:
+        if estado[0] is not None:
+            estado[0].fechar()
+
+
+def _cena_html(cena, i, n, marca, logo, trecho, estado, relatorio, dur_raiz, decorrido):
+    """Tenta a cena no motor HTML. Devolve True se saiu; False para cair no motor antigo."""
+    import motor_html
+    r = _raiz(cena, i - 1)
+    t0 = decorrido.get(r, 0.0)
+    decorrido[r] = t0 + float(cena.get("dur") or 3)
+    try:
+        if estado[0] is None:
+            palco = motor_html.Palco()
+            palco.abrir()  # sem Chromium, levanta erro e todas as cenas seguem no motor antigo
+            estado[0] = palco
+        c = {**cena, "html": {**cena["html"], "raiz": r}, "fade_ini": False, "fade_fim": i == n}
+        if c.get("tipo") == "take":
+            c.setdefault("zoom", ("in", "out")[i % 2])
+            if i > 1 and not c.get("corte"):
+                c.setdefault("transicao", ("lado", "cima")[i % 2])
+        motor_html.renderizar_cena(c, marca, logo, trecho, estado[0], t0, dur_raiz.get(r))
+        relatorio["html"] += 1
+        return True
+    except Exception as ex:  # noqa: BLE001  (o vídeo sai do mesmo jeito, com o visual antigo nesta cena)
+        relatorio["html_falhas"].append(f"cena {i}: {str(ex)[:160]}")
+        print(f"[motor_html] cena {i} no motor antigo:", str(ex)[:200])
+        if estado[0] is None or "Chromium" in str(ex):
+            estado[1] = False  # sem navegador: as próximas cenas nem tentam
+        return False
+
+
+def _produzir_cenas(cenas, destino, marca, musica, progresso, logo, relatorio, dur_raiz, decorrido, estado):
     with tempfile.TemporaryDirectory(prefix="prod_") as tmp:
         tmp = Path(tmp)
         trechos = []
@@ -192,10 +241,13 @@ def produzir(cenas, destino, marca=None, musica=None, progresso=None, logo=None)
         cabecas = [k for k, c in enumerate(cenas) if not c.get("corte")]  # cenas "de verdade" (os cortes são só troca de imagem)
         for i, cena in enumerate(cenas, 1):
             if progresso:
-                progresso(f"cena {i} de {len(cenas)}")
+                progresso(f"cena {i} de {len(cenas)}" + (" · motor HTML" if cena.get("html") and estado[1] else ""))
+            trecho = tmp / f"c{i}.mp4"
+            if cena.get("html") and estado[1] and _cena_html(cena, i, len(cenas), marca, logo, trecho, estado, relatorio, dur_raiz, decorrido):
+                trechos.append(trecho)
+                continue
             camada = tmp / f"t{i}.png"
             camada_texto(cena, marca, camada, logo)
-            trecho = tmp / f"c{i}.mp4"
             if cena["tipo"] == "take":
                 if not classico and "layout" not in cena or (not classico and cena.get("corte") and cena.get("layout") == "mini"):
                     import editorial

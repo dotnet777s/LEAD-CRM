@@ -19,7 +19,17 @@ Objetivo: **agendar a visita**. A IA atende rápido, qualifica, marca e, quando 
 ## Como ela "aprende" (sempre com aprovação)
 - O modelo não se treina sozinho. O que melhora é o **material dela**: prompt, respostas aprovadas e banco de objeções.
 - Guardamos toda conversa com o resultado: agendou, compareceu, vendeu, perdeu (e o motivo).
-- Toda semana uma análise compara conversas que agendaram com as que não agendaram e propõe: respostas novas, perguntas que a IA não soube responder, mudanças de ordem ou de tom.
+- Toda segunda (ou no botão "Analisar agora") a análise lê o máximo de conversa que cabe numa chamada (`material_da_analise`,
+  ~240 mil caracteres, das mais recentes para as mais antigas, até 180 dias), tudo mascarado:
+  - **comparações**: o que a IA sugeriu e o que o atendente fez (editou, descartou, ou ignorou e respondeu do jeito dele);
+  - **respostas da equipe**: o que o cliente disse e o que a equipe respondeu, no CRM ou no celular, por texto ou áudio
+    transcrito (mensagens seguidas do mesmo lado viram uma só);
+  - **conversas com resultado**: conversas inteiras de quem foi qualificado, marcou visita, comprou ou se perdeu (com o motivo);
+  - **IA enviada sem mudar**: o que já funciona, para a análise não propor regra que quebre isso.
+- Os áudios da equipe viram texto sozinhos (worker, um por minuto, sempre depois dos áudios de cliente). Além do aprendizado,
+  a IA passa a entender o que a equipe falou por áudio na conversa.
+- A análise recebe as regras já recusadas e não pode propor pedido de documento (CPF, RG): isso é com uma pessoa.
+  Proposta igual ou quase igual a uma regra existente (proposta, recusada ou já no prompt) é descartada no código.
 - As propostas aparecem numa tela **"Sugestões da IA"**: aprovar, editar ou recusar. Só o aprovado entra, em versão numerada, e dá para voltar atrás.
 - Versões do prompt podem ser comparadas (A/B) pela taxa de agendamento.
 
@@ -60,7 +70,7 @@ Objeções comuns (respostas aprovadas entram aqui com o tempo): "está caro", "
 ## Como está construído (fase 1, pronta para publicar)
 - **Provedor**: Google Gemini (gratuito, a mesma `GEMINI_API_KEY` do Studio), em `captacao/ia_atendimento.py`. Trocar por Claude depois é mexer só na classe `Gemini`. Modelos em `IA_MODELOS` (padrão: os do Studio), com reserva automática se um falhar.
 - **Privacidade**: ao modelo vão só o primeiro nome e as mensagens com telefone, e-mail e CPF mascarados. No plano gratuito o Google pode usar o conteúdo para melhorar produtos; por isso nada identificável sai do CRM. Se a IA virar o principal canal, vale migrar para um plano pago.
-- **Modos** (Configurações > IA de atendimento): desligada (padrão), só sugere, ou responde sozinha na janela definida (padrão: das 18h às 6h e domingo o dia todo; fora dela sugere).
+- **Modos** (Configurações > IA de atendimento, quatro botões que valem na hora): desligada (padrão), só sugere, responde sozinha **a qualquer dia e hora** ou responde sozinha **só no horário** definido (padrão: das 18h às 6h e domingo o dia todo; fora dele sugere). A conversa em que a IA foi ligada à mão não depende do horário.
 - **Visitas**: horários cheios dentro do horário da loja, com vagas por horário e antecedência mínima, tudo ajustável na tela. A IA só marca horário que a ferramenta devolveu; a visita entra na agenda e o lead vai para "Visita agendada".
 - **Para sozinha** quando alguém da loja escreve (6 h de folga), quando passa para uma pessoa (nota no lead + aviso no Telegram), quando o lead é marcado "não contatar" ou "IA pausada", ou depois de N respostas automáticas.
 - **Aprendizado**: cada resposta fica em `SugestaoIA` com rascunho, texto enviado (igual, editado ou descartado) e as consultas que ela fez. A tela mostra o aproveitamento. A análise semanal e a tela "Sugestões da IA" são a fase 2.

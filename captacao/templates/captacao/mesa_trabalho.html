@@ -1,0 +1,17 @@
+{% extends "captacao/base.html" %}
+{% load static %}
+{% block title %}TopCar · Studio · Mesa · {{ t.pedido.carro|default:"Trabalho" }}{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="mesa" %}
+<div class="pg ms">
+  <p class="ms-volta"><a href="{% url 'captacao:mesa' %}"><svg class="i" aria-hidden="true"><use href="#s-back"/></svg>Mesa de trabalho</a></p>
+  {% for m in messages %}<p class="ia-aviso {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+  {% if erro %}
+  <div class="ia-alerta" role="alert"><svg class="i" aria-hidden="true"><use href="#s-bell"/></svg><div><b>O Studio não respondeu</b><br>{{ erro }}</div></div>
+  {% else %}
+  {% include "captacao/_mesa_trabalho.html" %}
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'captacao/mesa.js' %}?v={{ v_estatico }}"></script>{% endblock %}

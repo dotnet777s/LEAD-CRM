@@ -1,0 +1,97 @@
+{% comment %}Quadro da mesa: a equipe, os trabalhos, o que o Estrategista sugere e o que o Espião viu. Atualiza sozinho enquanto alguém trabalha.{% endcomment %}
+<div id="ms-quadro" class="ms-quadro"{% if ocupado %} hx-get="{% url 'captacao:mesa_quadro' %}" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+  {% if erro %}
+  <p class="ms-motor err" role="alert"><b>O Studio não respondeu.</b> {{ erro }} <button type="button" class="link" hx-get="{% url 'captacao:mesa_quadro' %}" hx-target="#ms-quadro" hx-swap="outerHTML">Tentar de novo</button></p>
+  {% else %}
+  <section class="ms-equipe" aria-label="A equipe de agentes">
+    {% for a in agentes %}
+    <article class="ms-ag {{ a.cls }}{% if a.continuo %} cont{% endif %}">
+      <header class="ms-ag-cab">
+        <span class="ms-rosto" aria-hidden="true"><svg viewBox="0 0 24 24">{{ a.rosto|safe }}</svg></span>
+        <div class="ms-ag-nome"><h3>{{ a.nome }}</h3><span class="ms-estado"><i aria-hidden="true"></i>{{ a.estado_txt }}</span></div>
+        {% if a.continuo %}<span class="ms-sempre" title="Trabalha sozinho, de tempos em tempos">contínuo</span>{% endif %}
+      </header>
+      <p class="ms-papel">{{ a.papel }}</p>
+      {% if a.agora %}<p class="ms-agora"><a href="{% url 'captacao:mesa_trabalho' a.trabalho %}">{{ a.agora|default:"Trabalho" }}</a></p>
+      {% elif a.continuo and a.resumo %}<p class="ms-ult">{{ a.resumo }}{% if a.ultima_txt %} <small>{{ a.ultima_txt }}</small>{% endif %}</p>
+      {% elif a.ultimo %}<p class="ms-ult">{{ a.ultimo.resumo|truncatechars:96 }} <small>{{ a.ultimo.carro }}{% if a.ultimo.quando %} · {{ a.ultimo.quando }}{% endif %}</small></p>{% endif %}
+      {% if a.erro and a.cls != 'on' %}<p class="ms-erro">{{ a.erro|truncatechars:150 }}</p>{% endif %}
+      {% if a.continuo %}
+      <footer class="ms-ag-pe">
+        <small>{% if not a.ligado %}Desligado{% elif a.cls == 'on' %}Rodando agora…{% elif a.proxima_txt %}Próxima rodada {{ a.proxima_txt }}{% endif %}</small>
+        <span class="ms-ag-bt">
+          <button type="button" class="btn sec sm" hx-post="{% url 'captacao:mesa_agente' a.id 'rodar' %}" hx-target="#ms-quadro" hx-swap="outerHTML"{% if a.cls == 'on' %} disabled{% endif %}>Rodar agora</button>
+          {% if gestor %}<button type="button" class="ms-chave{% if a.ligado %} on{% endif %}" role="switch" aria-checked="{{ a.ligado|yesno:'true,false' }}" aria-label="{{ a.nome }} ligado" title="{{ a.ligado|yesno:'Desligar,Ligar' }}"
+            hx-post="{% url 'captacao:mesa_agente' a.id a.ligado|yesno:'desligar,ligar' %}" hx-target="#ms-quadro" hx-swap="outerHTML"><i></i></button>{% endif %}
+        </span>
+      </footer>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+
+  <div class="ms-corpo">
+    <section class="ms-bloco ms-trabs" aria-labelledby="ms-trabs-t">
+      <header class="ms-bloco-cab"><h2 id="ms-trabs-t">Trabalhos</h2>{% if abertos %}<small>{{ abertos|length }} na mesa</small>{% endif %}</header>
+      {% for t in abertos %}
+      <a class="ms-tr {{ t.cls }}" href="{% url 'captacao:mesa_trabalho' t.id %}">
+        <span class="ms-tr-capa"{% if t.video.capa_url or t.video.previa_url %} style="background-image:url('{{ t.video.capa_url|default:t.video.previa_url }}')"{% endif %}>{% if not t.video %}<svg class="i" aria-hidden="true"><use href="#s-film"/></svg>{% endif %}</span>
+        <span class="ms-tr-tx">
+          <b>{{ t.pedido.carro|default:"Carro" }}</b>
+          <small>{{ t.formato_txt }} · {{ t.tipo_txt|default:t.objetivo_txt }}{% if t.rodada %} · {{ t.rodada|add:1 }}ª versão{% endif %}</small>
+          <span class="ms-trilha" aria-label="{{ t.feitos }} de {{ t.passos|length }} etapas">{% for p in t.passos %}<i class="{{ p.status }}" title="{{ p.nome }} · {{ p.titulo }}"></i>{% endfor %}</span>
+          <small class="ms-tr-fase">{% if t.ocupado %}{% if t.fase %}{{ t.fase }} trabalhando…{% else %}Na fila da mesa…{% endif %}{% elif t.status == 'erro' %}{{ t.erro|truncatechars:110 }}{% elif t.pendente_render %}Você mudou cenas: renderize de novo →{% elif t.status == 'aguardando você' %}Assistir e aprovar →{% elif t.status == 'precisa de você' %}A equipe precisa de uma decisão sua →{% endif %}</small>
+        </span>
+        <span class="ms-tr-lado"><span class="ms-chip {{ t.cls }}">{{ t.rotulo }}</span><small>{{ t.quando }}</small></span>
+      </a>
+      {% empty %}
+      <div class="ms-vazio"><svg class="i" aria-hidden="true"><use href="#s-film"/></svg><b>Nenhum trabalho na mesa</b><small>Peça um vídeo aqui em cima{% if recomendacoes %} ou use uma sugestão do Estrategista{% endif %}.</small></div>
+      {% endfor %}
+      {% if aprovados %}
+      <h3 class="ms-sub">Aprovados recentemente</h3>
+      <div class="ms-aprov">
+        {% for t in aprovados %}<a class="ms-ap" href="{% if t.peca %}{% url 'captacao:peca_pagina' t.peca %}{% else %}{% url 'captacao:mesa_trabalho' t.id %}{% endif %}">
+          <span class="ms-ap-capa"{% if t.video.capa_url or t.video.previa_url %} style="background-image:url('{{ t.video.capa_url|default:t.video.previa_url }}')"{% endif %}></span>
+          <small>{{ t.pedido.carro }}</small></a>{% endfor %}
+      </div>
+      {% endif %}
+    </section>
+
+    <aside class="ms-lado">
+      <section class="ms-bloco" aria-labelledby="ms-rec-t">
+        <header class="ms-bloco-cab"><h2 id="ms-rec-t">O Estrategista sugere</h2>{% if estrategista.ultima_txt %}<small>{{ estrategista.ultima_txt }}</small>{% endif %}</header>
+        {% for r in recomendacoes %}
+        <div class="ms-rec{% if not r.pode %} fraco{% endif %}">
+          <span class="ms-rec-n" title="Prioridade">{{ forloop.counter }}</span>
+          <div class="ms-rec-tx"><b>{{ r.carro }}</b><small>{{ r.motivo }}</small></div>
+          {% if r.pode and r.crm_id %}
+          <form method="post" action="{% url 'captacao:mesa_pedir' %}" class="ms-rec-bt">{% csrf_token %}
+            <input type="hidden" name="carro" value="{{ r.crm_id }}"><input type="hidden" name="objetivo" value="{{ r.objetivo }}">
+            <button class="btn sm" title="Pedir um Story deste carro agora">Pedir</button>
+            <a class="ms-ajustar" href="?carro={{ r.crm_id }}&amp;objetivo={{ r.objetivo }}#pedir">ajustar</a>
+          </form>
+          {% elif not r.pode %}<small class="ms-falta">grave os takes</small>{% endif %}
+        </div>
+        {% empty %}
+        <p class="ms-mudo">As sugestões aparecem quando o Estrategista roda (a cada 6 h, ou em “Rodar agora”).</p>
+        {% endfor %}
+        {% if insights %}<ul class="ms-ins">{% for i in insights %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+      </section>
+
+      <section class="ms-bloco" aria-labelledby="ms-esp-t">
+        <header class="ms-bloco-cab"><h2 id="ms-esp-t">O Espião viu</h2>{% if espiao.ultima_txt %}<small>{{ espiao.ultima_txt }}</small>{% endif %}</header>
+        {% if mercado.videos or mercado.anuncios %}
+        {% if mercado.ganchos %}<p class="ms-rot">Palavras que abrem os vídeos mais vistos</p><div class="ms-tags">{% for g in mercado.ganchos %}<span>{{ g }}</span>{% endfor %}</div>{% endif %}
+        {% if mercado.videos %}<p class="ms-rot">Mais vistos{% if mercado.dur_media %} · duração média {{ mercado.dur_media }} s{% endif %}</p>
+        <ol class="ms-vids">{% for v in mercado.videos|slice:":5" %}<li><span>{{ v.titulo }}</span><small>{{ v.views_txt }} views{% if v.dur %} · {{ v.dur }} s{% endif %}</small></li>{% endfor %}</ol>{% endif %}
+        {% if mercado.anuncios %}<p class="ms-mudo">{{ mercado.anuncios }} anúncio{{ mercado.anuncios|pluralize }} de carro ativo{{ mercado.anuncios|pluralize }}{% if mercado.anunciantes %}: {{ mercado.anunciantes|join:", " }}{% endif %}.</p>{% endif %}
+        {% elif espiao.cls == 'esp' %}
+        <p class="ms-mudo">O Espião lê o mercado com um navegador, que ainda não está instalado no servidor.</p>
+        {% else %}
+        <p class="ms-mudo">Ainda sem leitura do mercado. Ele roda a cada 12 h (só leitura, sem login, no ritmo de uma pessoa).</p>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+  {% endif %}
+</div>

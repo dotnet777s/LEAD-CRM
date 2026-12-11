@@ -1,0 +1,44 @@
+{% extends "captacao/base.html" %}
+{% load static %}
+{% block title %}TopCar · Studio · Mesa de trabalho{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="mesa" %}
+<div class="pg ms">
+  <div class="titulo-pg">
+    <div><h1>Mesa de trabalho</h1><small>Você pede o vídeo e a equipe faz junto: ângulo, texto, visual, revisão e render. Nada vai ao ar sem você — postar e mexer na verba continuam com você.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:mesa_modelos' %}"><svg class="i" aria-hidden="true"><use href="#s-image"/></svg>Modelos visuais{% if modelos.propostos %}<b class="ia-bolinha" title="Esperando sua aprovação">{{ modelos.propostos }}</b>{% endif %}</a>
+  </div>
+
+  {% for m in messages %}<p class="ia-aviso {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+  {% if erro %}
+  <div class="ia-alerta" role="alert"><svg class="i" aria-hidden="true"><use href="#s-bell"/></svg><div><b>O Studio não respondeu</b><br>{{ erro }}</div></div>
+  {% else %}
+  {% if not motor.html %}<p class="ms-motor" role="note"><b>Motor HTML desligado neste servidor.</b> {{ motor.motivo }} Até ele ser instalado, os vídeos saem com o visual antigo e o Espião espera.</p>{% endif %}
+
+  <form method="post" action="{% url 'captacao:mesa_pedir' %}" class="ms-pedir" id="pedir">{% csrf_token %}
+    <div class="ms-pedir-cab">
+      <span class="ms-pedir-ic" aria-hidden="true"><svg class="i"><use href="#s-film"/></svg></span>
+      <div><h2>Pedir um vídeo</h2><p>A equipe começa na hora e leva alguns minutos. Você acompanha cada etapa.</p></div>
+    </div>
+    <div class="ms-pedir-campos">
+      <label class="ms-campo ms-carro"><span>Carro</span>
+        <select name="carro" required>
+          <option value="">{% if carros %}Escolha o carro…{% else %}Nenhum carro com takes prontos{% endif %}</option>
+          {% for c in carros %}<option value="{{ c.crm_id }}"{% if not c.takes %} disabled{% endif %}{% if c.crm_id|stringformat:"s" == carro_escolhido %} selected{% endif %}>{{ c.nome }} · {% if c.takes %}{{ c.takes }} take{{ c.takes|pluralize }}{% else %}sem takes{% endif %} · {{ c.dias }} dia{{ c.dias|pluralize }} no pátio</option>{% endfor %}
+        </select></label>
+      <fieldset class="ms-campo ms-formato"><legend>Formato</legend>
+        <div class="ms-seg">{% for k, nome in formatos.items %}<label><input type="radio" name="formato" value="{{ k }}"{% if forloop.first %} checked{% endif %}><span>{{ nome }}</span></label>{% endfor %}</div>
+      </fieldset>
+      <label class="ms-campo"><span>Objetivo</span>
+        <select name="objetivo">{% for k, nome in objetivos.items %}<option value="{{ k }}"{% if k == objetivo_escolhido %} selected{% endif %}>{{ nome }}</option>{% endfor %}</select></label>
+      <label class="ms-campo ms-nota"><span>Recado para a equipe <em>(opcional)</em></span>
+        <input type="text" name="nota" maxlength="300" placeholder="Ex.: destacar o teto solar e chamar para test drive no sábado"></label>
+      <button class="btn ms-ir"><svg class="i" aria-hidden="true"><use href="#s-play"/></svg>Pedir vídeo</button>
+    </div>
+  </form>
+
+  {% include "captacao/_mesa_quadro.html" %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -3,7 +3,7 @@ from django.urls import reverse_lazy
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import views, views_anuncios, views_app, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_ia, views_painel, views_publico as pub, views_studio, views_video
+from . import views, views_anuncios, views_app, views_central, views_envios, views_conversas, views_equipe, views_followup, views_funil, views_ia, views_mesa, views_painel, views_publico as pub, views_studio, views_video
 
 app_name = "captacao"
 
@@ -120,6 +120,17 @@ urlpatterns = [
     path("api/studio-aviso/", views_studio.StudioAvisoView.as_view(), name="studio_aviso"),
     path("estudio/pecas/estado/", views_video.PecasEstadoView.as_view(), name="pecas_estado"),
     path("estudio/", views_video.EstudioHojeView.as_view(), name="estudio_hoje"),
+    path("estudio/mesa/", views_mesa.MesaView.as_view(), name="mesa"),
+    path("estudio/mesa/quadro/", views_mesa.MesaQuadroView.as_view(), name="mesa_quadro"),
+    path("estudio/mesa/pedir/", views_mesa.MesaPedirView.as_view(), name="mesa_pedir"),
+    path("estudio/mesa/previa/", views_mesa.MesaPreviaView.as_view(), name="mesa_previa"),
+    path("estudio/mesa/agente/<slug:aid>/<slug:acao>/", views_mesa.MesaAgenteView.as_view(), name="mesa_agente"),
+    path("estudio/mesa/<slug:tid>/", views_mesa.MesaTrabalhoView.as_view(), name="mesa_trabalho"),
+    path("estudio/mesa/<slug:tid>/parcial/", views_mesa.MesaTrabalhoParcialView.as_view(), name="mesa_trabalho_parcial"),
+    path("estudio/mesa/<slug:tid>/<slug:acao>/", views_mesa.MesaTrabalhoAcaoView.as_view(), name="mesa_trabalho_acao"),
+    path("estudio/modelos/", views_mesa.MesaModelosView.as_view(), name="mesa_modelos"),
+    path("estudio/modelos/<slug:acao>/", views_mesa.MesaModeloAcaoView.as_view(), name="mesa_modelo_propor"),
+    path("estudio/modelos/<slug:mid>/<slug:acao>/", views_mesa.MesaModeloAcaoView.as_view(), name="mesa_modelo_acao"),
     path("estudio/trocar/", views_video.EstudioGerarView.as_view(), name="estudio_trocar"),
     path("estudio/esteira/", views_video.EstudioEsteiraView.as_view(), name="estudio_esteira"),
     path("estudio/esteira/parcial/", views_video.EsteiraParcialView.as_view(), name="estudio_esteira_parcial"),

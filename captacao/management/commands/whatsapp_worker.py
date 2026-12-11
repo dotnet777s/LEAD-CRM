@@ -24,6 +24,9 @@ def ciclo(agora_s, ultimos):
         campanhas.rodar_automaticas()           # régua, aniversário e "avise quando chegar"
     try:
         transcricao.rodar()                     # áudios do cliente viram texto antes de a IA responder
+        if agora_s - ultimos.get("transcricao_equipe", 0) >= 60:
+            ultimos["transcricao_equipe"] = agora_s
+            transcricao.rodar_equipe()          # áudios da equipe: um por minuto (contexto da IA e aprendizado)
     except Exception:  # noqa: BLE001
         log.exception("transcrição de áudio falhou")
     try:

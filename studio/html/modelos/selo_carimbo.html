@@ -1,0 +1,35 @@
+<meta name="modelo" content='{"id": "selo_carimbo", "nome": "Selo carimbado", "papel": "prova", "descricao": "Selo redondo que cai carimbando, com o anel sendo desenhado, e a frase de confiança embaixo.", "legenda": "baixo", "exemplo": {"selo": "Vistoria cautelar", "linha": "Laudo aprovado", "icone": "lupa"}}'>
+<style>
+.sc { position: absolute; left: 60px; right: 60px; bottom: 630px; display: flex; align-items: center; gap: 34px; }
+.sc-selo { position: relative; flex: none; width: 330px; height: 330px; transform: rotate(-7deg); }
+.sc-selo svg.sc-anel { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sc-anel circle { fill: none; stroke: var(--cor); stroke-width: 9; }
+.sc-anel .sc-fino { stroke-width: 3; opacity: .7; }
+.sc-miolo { position: absolute; inset: 30px; border-radius: 50%; background: rgba(12, 13, 14, .9); display: flex; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; padding: 20px; box-shadow: 0 18px 44px rgba(0, 0, 0, .5); }
+.sc-miolo .m-icone { font-size: 92px; color: var(--cor); }
+.sc-selo-txt { margin-top: 6px; font: 700 50px/0.95 var(--fonte); text-transform: uppercase; color: #fff; max-width: 230px; }
+.sc-lado { flex: 1; min-width: 0; }
+.sc-linha { font: 700 98px/0.96 var(--fonte); text-transform: uppercase; text-shadow: 0 8px 26px rgba(0, 0, 0, .55); }
+.sc-barra { margin-top: 18px; height: 14px; width: 220px; background: var(--cor); transform-origin: 0 50%; }
+</style>
+<script>
+Motor.modelo("selo_carimbo", function (raiz, p, M) {
+  var anel = '<svg class="sc-anel" viewBox="0 0 330 330"><circle cx="165" cy="165" r="158"/><circle class="sc-fino" cx="165" cy="165" r="140"/></svg>';
+  var txt = M.h("div", { class: "sc-selo-txt" }, p.selo || "");
+  var miolo = M.h("div", { class: "sc-miolo", html: M.icone(p.icone || "escudo") });
+  miolo.appendChild(txt);
+  var selo = M.h("div", { class: "sc-selo", "data-caixa": "selo", html: anel });
+  selo.appendChild(miolo);
+  var linha = M.h("div", { class: "sc-linha" }, p.linha || "");
+  var barra = M.h("div", { class: "sc-barra", "data-livre": true });
+  var lado = M.h("div", { class: "sc-lado" }, linha, barra);
+  raiz.appendChild(M.h("div", { class: "sc" }, selo, lado));
+  M.caber(txt, 54, 32, 3);
+  M.caber(linha, 104, 58, 3);
+  M.de(selo, { escala: 1.9, opacidade: 0, rot: -28 }, 0.04, 0.5, "volta");
+  M.tracar(selo.querySelectorAll("circle"), 0.2, 0.7, "suave", 0.12);
+  M.de(linha, { x: 90, opacidade: 0 }, 0.42, 0.45, "saida4");
+  M.de(barra, { escalaX: 0 }, 0.62, 0.45, "saida4");
+});
+</script>

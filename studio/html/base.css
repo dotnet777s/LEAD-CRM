@@ -1,0 +1,43 @@
+/* Palco do motor HTML: 1080x1920, fundo transparente no render, zonas do Instagram, legenda e prévia. */
+:root { --cor: #7DC242; --cor2: #7DC242; --escuro: #0E0F10; --claro: #FFFFFF; --esc: 1;
+        --topo: 250px; --base: 360px; --lado: 40px; --fonte: "Barlow Condensed", "Arial Narrow", sans-serif; }
+* { box-sizing: border-box; margin: 0; padding: 0; transition: none !important; }
+html, body { width: 1080px; height: 1920px; background: transparent; overflow: hidden; }
+body { font-family: var(--fonte); color: var(--claro); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+#m-palco { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
+#m-fundo, #m-raiz, #m-guias { position: absolute; inset: 0; }
+#m-fundo { display: none; background-size: cover; background-position: center; }
+.m-icone { width: 1em; height: 1em; display: inline-block; vertical-align: middle; }
+
+/* logo pequena no topo (dentro da área segura) */
+#m-marca { position: absolute; left: 56px; top: 268px; height: 74px; pointer-events: none; }
+#m-marca img { height: 74px; width: auto; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .55)); }
+
+/* legenda palavra por palavra: logo acima da área que o Instagram cobre na base */
+#m-legenda { position: absolute; left: 70px; right: 70px; bottom: calc(var(--base) + 34px); text-align: center; pointer-events: none; }
+body[data-legenda="alto"] #m-legenda { bottom: auto; top: calc(var(--topo) + 150px); }
+body[data-legenda="nenhuma"] #m-legenda { display: none; }
+.m-leg-grupo { display: inline-block; max-width: 100%; padding: 12px 28px 16px; border-radius: 20px; background: rgba(8, 9, 10, .74);
+               font: 700 74px/1.04 var(--fonte); text-transform: uppercase; letter-spacing: .5px; color: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.m-leg-p { display: inline-block; transform-origin: 50% 70%; }
+.m-leg-p.dito { color: #fff; }
+.m-leg-p.on { color: var(--cor); }
+
+/* guias das zonas do Instagram (só na prévia, quando pedido) */
+#m-guias { display: none; pointer-events: none; }
+.com-guias #m-guias { display: block; }
+#m-guias::before, #m-guias::after { content: ""; position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, rgba(255, 70, 70, .22) 0 18px, rgba(255, 70, 70, .08) 18px 36px); }
+#m-guias::before { top: 0; height: var(--topo); border-bottom: 3px dashed rgba(255, 90, 90, .9); }
+#m-guias::after { bottom: 0; height: var(--base); border-top: 3px dashed rgba(255, 90, 90, .9); }
+
+/* prévia: o palco é reduzido para caber na janela; fundo escuro com a imagem da cena */
+html:has(body.modo-previa), body.modo-previa { width: 100vw; height: 100vh; background: #050506; }
+.modo-previa #m-palco { left: 50%; top: 0; transform-origin: 540px 0; transform: translateX(-540px) scale(var(--esc));
+                        background: radial-gradient(120% 70% at 50% 35%, #2a2f33 0%, #121416 55%, #08090a 100%); }
+.modo-previa #m-fundo { display: block; }
+.modo-previa #m-fundo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .25), rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .35)); }
+#m-ctrl { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 12px;
+          background: rgba(10, 11, 12, .78); backdrop-filter: blur(6px); font: 600 13px system-ui, sans-serif; z-index: 9; }
+#m-ctrl button { flex: none; width: 30px; height: 28px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .12); color: #fff; cursor: pointer; font-size: 13px; }
+#m-ctrl button:hover { background: var(--cor); color: #08090a; }
+#m-ctrl input { flex: 1; min-width: 0; accent-color: var(--cor); }

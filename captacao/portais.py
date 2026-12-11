@@ -3,18 +3,22 @@
 O portal manda um e-mail a cada contato; aqui lemos a caixa, identificamos o portal, extraímos nome, telefone, carro e
 mensagem, e criamos (ou atualizamos) o lead. O formato exato de cada portal ainda será ajustado com e-mails reais:
 o leitor é tolerante (rótulos "Nome:", "Telefone:"...) e, se não achar telefone, guarda a mensagem para revisão
-em vez de perder o contato. Nada aqui apaga ou move e-mails: só marca como lido depois de processar."""
+em vez de perder o contato. Nada aqui apaga ou move e-mails: só marca como lido depois de processar.
+
+Serve até para uma caixa pessoal (Gmail do dia a dia): na caixa de entrada só abre e-mail dos portais ligados e só o que chegou
+nas últimas PORTAIS_IMAP_JANELA_H horas. O resto da caixa (e-mails pessoais, e-mails antigos dos portais) nunca é lido nem marcado."""
 import email
 import email.policy
 import hashlib
 import html
 import imaplib
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from email.utils import parseaddr, parsedate_to_datetime
 
 from django.conf import settings
 from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 
 from . import followup, services, utils
 from .models import PortalMensagem
@@ -193,7 +197,10 @@ def processar(msg):
         reg.save()
         return reg
     if not dados["telefone"]:
-        reg.status, reg.erro = PortalMensagem.Status.SEM_TELEFONE, "Telefone não encontrado no e-mail."
+        if dados["identificador"] or dados["nome"] or "mensagem nova" in assunto.lower():   # contato de cliente sem telefone
+            reg.status, reg.erro = PortalMensagem.Status.SEM_TELEFONE, "Telefone não encontrado no e-mail."
+        else:                                     # aviso do portal (anúncio ativo, expirando, pagamento...): não é cliente
+            reg.status, reg.erro = PortalMensagem.Status.IGNORADO, "Aviso do portal, não é contato de cliente."
         reg.save()
         return reg
     agora = timezone.now()
@@ -209,19 +216,87 @@ def processar(msg):
     return reg
 
 
-def ler_caixa(limite=50):
-    """Lê os e-mails NÃO LIDOS da pasta configurada. Marca como lido só os que foram tratados (ou ignorados).
+MESES_IMAP = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+RE_INTERNALDATE = re.compile(rb'^(\d+) .*?INTERNALDATE "\s?(\d{1,2})-([A-Za-z]{3})-(\d{4}) (\d{2}):(\d{2}):(\d{2}) ([+-])(\d{2})(\d{2})"')
+
+
+def inicio_da_leitura(agora=None):
+    """E-mail que chegou antes disto não é lido: a janela de PORTAIS_IMAP_JANELA_H horas e, se definido, PORTAIS_IMAP_DESDE.
+    Sem isso, a primeira leitura de uma caixa antiga transformaria milhares de e-mails velhos em lead e aviso no Telegram."""
+    agora = agora or timezone.now()
+    inicio = agora - timedelta(hours=settings.PORTAIS_IMAP_JANELA_H)
+    texto = (settings.PORTAIS_IMAP_DESDE or "").strip()
+    try:
+        desde = parse_datetime(texto) or (datetime.combine(parse_date(texto), datetime.min.time()) if parse_date(texto) else None)
+    except ValueError:
+        desde = None                                  # data mal escrita no .env: vale só a janela
+    if desde and timezone.is_naive(desde):
+        desde = timezone.make_aware(desde)
+    return max(inicio, desde) if desde else inicio
+
+
+def _data_imap(d):
+    """Data no formato da busca IMAP (dd-Mon-aaaa) sem depender do idioma do servidor."""
+    return f"{d.day:02d}-{MESES_IMAP[d.month - 1]}-{d.year}"
+
+
+def criterio_busca(agora=None):
+    """Busca IMAP: não lidos, do dia de `inicio_da_leitura` para cá (a hora exata é conferida depois, pela data de chegada).
+    Na caixa de entrada, só dos remetentes dos portais ligados: e-mail de outra pessoa nunca é aberto nem marcado como lido.
+    Numa pasta própria (PORTAIS_IMAP_PASTA, ex.: marcador "OLX") lê tudo, porque ali só há e-mail de portal (inclusive encaminhado).
+    None quando não há portal ligado."""
+    criterio = ["UNSEEN", "SINCE", _data_imap(timezone.localtime(inicio_da_leitura(agora)))]
+    if settings.PORTAIS_IMAP_PASTA.strip().upper() != "INBOX":
+        return criterio
+    dominios = [d for p in settings.PORTAIS_ATIVOS for d in DOMINIOS.get(p, ())]
+    if not dominios:
+        return None
+    remetentes = ["FROM", f'"{dominios[-1]}"']
+    for d in reversed(dominios[:-1]):
+        remetentes = ["OR", "FROM", f'"{d}"'] + remetentes
+    return criterio + remetentes
+
+
+def _chegadas(con, nums):
+    """{número: quando chegou}, pela data de chegada no servidor de e-mail (INTERNALDATE). Sem data legível, fica de fora."""
+    if not nums:
+        return {}
+    _, dados = con.fetch(b",".join(nums), "(INTERNALDATE)")
+    chegadas = {}
+    for item in dados or []:
+        m = RE_INTERNALDATE.match((item[0] if isinstance(item, tuple) else item) or b"")
+        if not m:
+            continue
+        num, dia, mes, ano, h, mi, s, sinal, fh, fm = m.groups()
+        try:
+            fuso = timedelta(hours=int(fh), minutes=int(fm)) * (1 if sinal == b"+" else -1)
+            chegadas[num] = datetime(int(ano), MESES_IMAP.index(mes.decode().title()) + 1, int(dia), int(h), int(mi), int(s),
+                                     tzinfo=dt_timezone(fuso))
+        except ValueError:
+            continue
+    return chegadas
+
+
+def ler_caixa(limite=50, agora=None):
+    """Lê os e-mails NÃO LIDOS dos portais que chegaram dentro da janela (ver `criterio_busca`). Marca como lido só os tratados.
     Devolve (processados, erros), ou None se a leitura está desligada (sem usuário/senha)."""
     host, usuario, senha = settings.PORTAIS_IMAP_HOST, settings.PORTAIS_IMAP_USER, settings.PORTAIS_IMAP_PASS
     if not (host and usuario and senha):
         return None
+    agora = agora or timezone.now()
+    criterio = criterio_busca(agora)
+    if not criterio:
+        return 0, 0
+    inicio = inicio_da_leitura(agora)
     ok = erros = 0
-    con = imaplib.IMAP4_SSL(host, settings.PORTAIS_IMAP_PORTA)
+    con = imaplib.IMAP4_SSL(host, settings.PORTAIS_IMAP_PORTA, timeout=60)
     try:
         con.login(usuario, senha)
         con.select(settings.PORTAIS_IMAP_PASTA)
-        _, dados = con.search(None, "UNSEEN")
-        for num in (dados[0].split() if dados and dados[0] else [])[:limite]:
+        _, dados = con.search(None, *criterio)
+        nums = dados[0].split() if dados and dados[0] else []
+        chegadas = _chegadas(con, nums)
+        for num in [n for n in nums if n in chegadas and chegadas[n] >= inicio][:limite]:
             _, parte = con.fetch(num, "(BODY.PEEK[])")
             if not parte or not parte[0]:
                 continue

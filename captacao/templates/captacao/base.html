@@ -82,7 +82,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
       <p class="grupo-m">Marketing</p>
       <a href="{% url 'captacao:campanhas' %}" class="{% if rota == 'campanhas' or rota == 'campanha_tipos' or rota == 'campanha_nova' or rota == 'enviar' or rota == 'historico' %}on{% endif %}"><svg class="i"><use href="#s-mega"/></svg><span>Campanhas</span></a>
       <a href="{% url 'captacao:carros' %}" class="{% if rota == 'carros' %}on{% endif %}"><svg class="i"><use href="#s-car"/></svg><span>Carros</span></a>
-      <a href="{% url 'captacao:estudio_carros' %}" class="{% if rota == 'estudio_hoje' or rota == 'estudio_esteira' or rota == 'estudio_carros' or rota == 'estudio_carro' or rota == 'estudio_roteiros' or rota == 'estudio_editor' %}on{% endif %}"><svg class="i"><use href="#s-film"/></svg><span>Studio</span></a>
+      <a href="{% url 'captacao:mesa' %}" class="{% if rota == 'estudio_hoje' or rota == 'estudio_esteira' or rota == 'estudio_carros' or rota == 'estudio_carro' or rota == 'estudio_roteiros' or rota == 'estudio_editor' or rota == 'mesa' or rota == 'mesa_trabalho' or rota == 'mesa_modelos' %}on{% endif %}"><svg class="i"><use href="#s-film"/></svg><span>Studio</span></a>
       <a href="{% url 'captacao:conteudo_semana' %}" class="{% if rota == 'conteudo_semana' or rota == 'conteudo_postagens' %}on{% endif %}"><svg class="i"><use href="#s-cal2"/></svg><span>Conteúdo</span></a>
       {% if eh_gestor %}<a href="{% url 'captacao:anuncios' %}" class="{% if rota == 'anuncios' %}on{% endif %}"><svg class="i"><use href="#s-bolt"/></svg><span>Anúncios</span></a>{% endif %}
       <p class="grupo-m">Gestão</p>
@@ -109,7 +109,7 @@ if(localStorage.getItem('menu')==='1')document.documentElement.classList.add('re
   <div class="sheet" id="sheet" aria-label="Mais opções">
     <a href="{% url 'captacao:campanhas' %}"><svg class="i"><use href="#s-mega"/></svg>Campanhas e envios</a>
     <a href="{% url 'captacao:carros' %}"><svg class="i"><use href="#s-car"/></svg>Carros</a>
-    <a href="{% url 'captacao:estudio_carros' %}"><svg class="i"><use href="#s-film"/></svg>Studio</a>
+    <a href="{% url 'captacao:mesa' %}"><svg class="i"><use href="#s-film"/></svg>Studio</a>
     <a href="{% url 'captacao:conteudo_semana' %}"><svg class="i"><use href="#s-cal2"/></svg>Conteúdo</a>
     {% if eh_gestor %}<a href="{% url 'captacao:anuncios' %}"><svg class="i"><use href="#s-mega"/></svg>Anúncios</a>{% endif %}
     <a href="{% url 'captacao:visao_geral' %}"><svg class="i"><use href="#s-chart"/></svg>Resultados</a>

@@ -26,6 +26,7 @@ ESPERA_SEGUNDOS = 8                    # espera o cliente terminar de escrever a
 JANELA_MENSAGEM = timedelta(hours=3)   # mensagem mais antiga que isso não é respondida (reconexão, fila parada)
 FOLGA_APOS_HUMANO = timedelta(hours=6)
 MAX_VOLTAS_FERRAMENTA = 5
+MARCADOR_AUDIO = re.compile(r"^\s*\(áudio[^)]*\)\s*")   # o modelo às vezes imita o marcador dos áudios transcritos do histórico
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
 PROMPT_PADRAO = """Você é a assistente de atendimento da TopCar Veículos (Olinda-PE) no WhatsApp. Seu único objetivo é levar o cliente a **agendar uma visita à loja**.
@@ -40,7 +41,7 @@ Fluxo:
 2. Entender: descubra, uma coisa por vez, como pretende pagar (à vista, financiado), se tem entrada, se tem carro ou moto na troca e quando quer comprar. Guarde cada resposta com a ferramenta salvar_qualificacao.
 3. Propor: mostre o carro certo (ou um parecido do estoque, se o dele não estiver disponível) e convide para ver de perto.
 4. Agendar: use horarios_livres, ofereça dois horários reais e, quando o cliente escolher, confirme com agendar_visita. Depois da confirmação, diga que ele vai receber os detalhes por aqui.
-5. Passar para uma pessoa (ferramenta chamar_atendente) quando: pedir desconto ou negociar valor; pedir avaliação do carro da troca; falar de crédito aprovado ou documentos; reclamar; pedir um atendente; ou depois de várias trocas sem avançar. Antes de passar, diga que um consultor continua a conversa.
+5. Passar para uma pessoa (ferramenta chamar_atendente) quando: pedir desconto ou negociar valor; insistir em saber o valor da avaliação da troca antes de vir à loja; falar de crédito aprovado ou documentos; reclamar; pedir um atendente; ou depois de várias trocas sem avançar. Antes de passar, diga que um consultor continua a conversa.
 
 Verdades que você pode dizer: garantia de 90 dias, vistoria cautelar aprovada, carro revisado, financiamento em até 60x, entrada no cartão em até 21x, aceitamos carro ou moto na troca.
 
@@ -377,6 +378,8 @@ def _historico(lead, limite=30):
         if m.tipo == "audio" and m.direcao == "in":
             texto = (f"(áudio do cliente, transcrito) {mascarar(m.transcricao)}" if m.transcricao
                      else "(o cliente mandou um áudio que não foi possível transcrever)")
+        elif m.tipo == "audio" and m.transcricao:          # áudio que a equipe mandou: a IA entende o que foi dito
+            texto = f"(áudio da loja, transcrito) {mascarar(m.transcricao)}"
         else:
             texto = mascarar(m.texto or "").strip()
         if not texto:
@@ -415,7 +418,8 @@ def _sistema(lead, cfg, agora):
             "e siga para marcar a visita. Só chame o atendente se o cliente insistir em saber o valor antes de ir, ou pedir uma pessoa.\n"
             "- Se o cliente pedir fotos do carro, use enviar_fotos; se o carro não tiver fotos ou o cliente quiser ver mais opções, ofereça o catálogo completo com enviar_catalogo. Nunca diga que não pode enviar sem tentar.\n"
             "- Áudios do cliente chegam transcritos, entre parênteses; responda ao que ele disse normalmente. Se vier \"não foi possível transcrever\" ou [inaudível], "
-            "peça com simpatia que ele escreva a mensagem.\n"
+            "peça com simpatia que ele escreva a mensagem. Áudios que a equipe da loja mandou também aparecem transcritos, entre parênteses: "
+            "considere o que foi dito neles, mas responda sempre por texto e sem esse marcador.\n"
             "- SIMULAÇÃO DE FINANCIAMENTO: se o cliente pedir simulação, parcela ou \"quanto fica\", NÃO chame o atendente de imediato e NUNCA informe parcela, taxa ou aprovação "
             "(você é o pré-atendimento: quem passa parcela é o consultor). Primeiro filtre, uma pergunta por mensagem, só o que ainda não foi respondido: "
             "(1) entrada e se tem carro ou moto na troca; (2) se já financiou antes; (3) se tem alguma restrição no nome, perguntando com cuidado e sem julgar. "
@@ -457,7 +461,7 @@ def gerar(lead, provedor=None, agora=None):
                 msgs.append({"role": "model", "text": r["text"]})
                 msgs.append({"role": "user", "text": ia_guardas.CORRECAO.format(termos=", ".join(inventado))})
                 continue
-            return r["text"], passos
+            return MARCADOR_AUDIO.sub("", r["text"]).strip() or r["text"], passos
         msgs.append({"role": "model", "text": r["text"], "calls": r["calls"], "raw": r.get("raw")})
         for c in r["calls"]:
             res = executar(c["name"], c["args"], lead, agora)
@@ -613,16 +617,41 @@ def descartar(sugestao_id, agora=None):
 
 # ---------------------------------------------------------------- aprendizado: análise e melhorias
 MARCA_REGRAS = "Regras aprendidas com o atendimento:"
+# A análise lê o máximo de conversa que cabe: das mais recentes para as mais antigas, até o limite de caracteres de cada parte
+# (~240 mil no total, uns 65 mil tokens: cabe com folga numa chamada do Gemini gratuito, que acontece uma vez por semana).
+JANELA_ANALISE = timedelta(days=180)
+ORCAMENTO = {"comparacoes": 60_000, "respostas_da_equipe": 120_000, "conversas_com_resultado": 50_000, "ia_enviada_sem_mudar": 10_000}
+MAX_MENSAGENS_ANALISE = 40_000                # trava de memória: nunca carrega mais mensagens que isso
+EQUIPE = ("", "celular")                      # origem da mensagem escrita por uma pessoa da loja (CRM ou celular)
+ROTULO_MIDIA = {"image": "(foto)", "video": "(vídeo)", "sticker": "(figurinha)", "document": "(documento)"}
+RESULTADOS = {"qualificado": "qualificado", "visita": "visita agendada", "compareceu": "foi à loja", "negociacao": "em negociação",
+              "vendido": "comprou", "perdido": "perdido"}
+SISTEMA_ANALISE = (
+    "Você melhora o prompt de uma IA que atende clientes de uma loja de carros no WhatsApp para agendar visitas. "
+    "O objetivo é a IA soar como uma pessoa da equipe e conduzir a conversa como os melhores atendentes. "
+    "Você recebe o prompt atual, as regras já recusadas e o material, todo mascarado:\n"
+    "- comparacoes: o que a IA sugeriu e o que o atendente fez (editou, descartou ou respondeu do jeito dele);\n"
+    "- respostas_da_equipe: o que o cliente disse e o que a equipe respondeu de verdade, por texto ou áudio transcrito;\n"
+    "- conversas_com_resultado: conversas inteiras com o resultado (qualificado, visita, compra ou perdido e o motivo);\n"
+    "- ia_enviada_sem_mudar: respostas da IA que a equipe enviou sem mexer (o que já funciona: não proponha regra que quebre isso).\n"
+    "Aprenda o jeito de escrever (como abre e fecha a conversa, tamanho das frases, expressões, uso de emoji), como a equipe conduz "
+    "para a visita, como resolve o que a IA errou e o que separa as conversas que avançam das que se perdem. "
+    "Proponha de 1 a 6 regras curtas e específicas, cada uma sustentada por mais de um exemplo. "
+    "Não repita nem reescreva com outras palavras o que o prompt já diz (inclusive o bloco de regras aprendidas) nem o que já foi recusado. "
+    "Não copie frases com nomes, preços ou dados de clientes; não prometa preço, desconto, crédito, parcela ou urgência falsa; "
+    "não peça documentos ao cliente (CPF, RG, comprovantes): isso é com uma pessoa da loja. "
+    'Responda um JSON: lista de objetos com "titulo" (até 80 caracteres), "regra" (uma ou duas frases, imperativas) e '
+    '"motivo" (o que os exemplos mostram e quantos são).')
 
 
-def _json_modelo(sistema, pedido):
+def _json_modelo(sistema, pedido, timeout_ms=150_000):
     """Pede ao modelo uma resposta em JSON (lista de objetos). Usa o mesmo rodízio de modelos do atendimento."""
     import json
     from google import genai
     from google.genai import types
     if not settings.GEMINI_API_KEY:
         raise ErroIA("Falta GEMINI_API_KEY no .env.")
-    cliente = genai.Client(api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=60_000))
+    cliente = genai.Client(api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=timeout_ms))
     cfg = types.GenerateContentConfig(system_instruction=sistema, temperature=0.3, response_mime_type="application/json")
     ultimo = None
     for modelo in sorted(settings.IA_MODELOS, key=lambda m: m != Gemini.ultimo_bom):
@@ -634,40 +663,222 @@ def _json_modelo(sistema, pedido):
     raise ErroIA(f"A análise não respondeu ({type(ultimo).__name__}).")
 
 
-def material_da_analise(dias=14, agora=None):
-    """Pares rascunho x enviado e conversas que viraram agendamento ou foram para uma pessoa (tudo mascarado)."""
-    desde = (agora or timezone.now()) - timedelta(days=dias)
-    S = SugestaoIA.Status
+def _texto_analise(m):
+    """Como a análise enxerga uma mensagem (mascarada): áudio vira a transcrição (sem ela, fica de fora); foto, vídeo e figurinha
+    viram um rótulo, com a legenda quando houver."""
+    if m.tipo == "audio":
+        return f"(áudio) {mascarar(m.transcricao).strip()}" if (m.transcricao or "").strip() else ""
+    texto = (m.texto or "").strip()
+    if m.tipo in ROTULO_MIDIA:
+        legenda = "" if texto.startswith("[") else mascarar(texto)
+        return f"{ROTULO_MIDIA[m.tipo]} {legenda}".strip()
+    return mascarar(texto).strip()
+
+
+def _quem(m, da_ia=frozenset()):
+    """cliente | equipe | ia | automatica. O que saiu de uma sugestão da IA conta como IA (entra nas comparações, não aqui)."""
+    if m.direcao == "in":
+        return "cliente"
+    if m.origem == "ia" or (m.texto or "").strip() in da_ia:
+        return "ia"
+    if m.automatica or m.origem not in EQUIPE or m.status == "failed":
+        return "automatica"
+    return "equipe"
+
+
+def _textos_da_ia(desde):
+    """Textos que a IA escreveu (e o que o atendente enviou a partir deles): servem para separar a IA da equipe."""
+    sugs = SugestaoIA.objects.filter(criado_em__gte=desde - timedelta(days=1))
+    return frozenset(t.strip() for par in sugs.values_list("texto", "final") for t in par if t and t.strip())
+
+
+def _mensagens_por_lead(desde):
+    """{lead_id: [mensagens em ordem]} do período, sem as apagadas e com a trava de quantidade."""
+    qs = (WhatsAppMensagem.objects.filter(lead__isnull=False, apagada=False, criado_em__gte=desde)
+          .only("lead_id", "direcao", "tipo", "texto", "transcricao", "origem", "automatica", "status", "criado_em")
+          .order_by("-criado_em", "-id")[:MAX_MENSAGENS_ANALISE])
+    por_lead = {}
+    for m in reversed(list(qs)):
+        por_lead.setdefault(m.lead_id, []).append(m)
+    return por_lead
+
+
+def _turnos(msgs, da_ia):
+    """Junta mensagens seguidas do mesmo lado (no WhatsApp as pessoas escrevem em pedaços): [{quem, texto, inicio, fim}]."""
+    turnos = []
+    for m in msgs:
+        texto = _texto_analise(m)
+        if not texto:
+            continue
+        quem, ult = _quem(m, da_ia), (turnos[-1] if turnos else None)
+        if ult and ult["quem"] == quem and m.criado_em - ult["fim"] <= timedelta(hours=2):
+            ult["texto"] += "\n" + texto
+            ult["fim"] = m.criado_em
+        else:
+            turnos.append({"quem": quem, "texto": texto, "inicio": m.criado_em, "fim": m.criado_em})
+    return turnos
+
+
+def _no_orcamento(itens, limite, chave=None):
+    """Os primeiros itens (os mais recentes) até somar `limite` caracteres; com `chave`, sem repetir o mesmo texto."""
+    saida, total, vistos = [], 0, set()
+    for it in itens:
+        if chave:
+            k = " ".join(it[chave].lower().split())
+            if k in vistos:
+                continue
+            vistos.add(k)
+        tamanho = sum(len(str(v)) for v in it.values())
+        if total + tamanho > limite:
+            break
+        saida.append(it)
+        total += tamanho
+    return saida
+
+
+def _pares_da_equipe(por_lead, da_ia):
     pares = []
-    for s in SugestaoIA.objects.filter(criado_em__gte=desde, status__in=[S.EDITADA, S.DESCARTADA]).select_related("gatilho")[:40]:
-        pares.append({"cliente_disse": mascarar(s.gatilho.texto)[:300], "ia_escreveu": mascarar(s.texto)[:400],
-                      "atendente_fez": "descartou" if s.status == S.DESCARTADA else mascarar(s.final)[:400]})
-    agendou = Agendamento.objects.filter(criado_em__gte=desde, observacao="Marcado pela IA").count()
-    return {"pares": pares, "agendamentos_pela_ia": agendou, "passou_para_pessoa": Lead.objects.filter(ia_passou_em__gte=desde).count(),
-            "enviadas_como_estavam": SugestaoIA.objects.filter(criado_em__gte=desde, status__in=[S.USADA, S.AUTOMATICA]).count()}
+    for msgs in por_lead.values():
+        turnos = _turnos(msgs, da_ia)
+        for i, t in enumerate(turnos):
+            if t["quem"] != "equipe" or len(t["texto"]) < 12:
+                continue
+            antes = next((x for x in reversed(turnos[:i]) if x["quem"] in ("cliente", "equipe")), None)   # pula IA e automáticas
+            if not antes or antes["quem"] != "cliente" or t["inicio"] - antes["fim"] > timedelta(hours=12):
+                continue
+            pares.append((t["inicio"], {"cliente_disse": antes["texto"][-400:], "equipe_respondeu": t["texto"][:700]}))
+    pares.sort(key=lambda p: p[0], reverse=True)
+    return _no_orcamento([p for _, p in pares], ORCAMENTO["respostas_da_equipe"], chave="equipe_respondeu")
 
 
-def analisar(dias=14, agora=None, chamar=None):
-    """Cria propostas de melhoria do prompt (pendentes). `chamar` troca o modelo nos testes. Devolve quantas criou."""
+def respostas_da_equipe(desde):
+    """Como a equipe responde de verdade: (o que o cliente disse, o que a pessoa respondeu), no CRM ou no celular, por texto ou
+    áudio transcrito. Mensagens seguidas do mesmo lado viram uma só. Fica de fora o que partiu de sugestão da IA, follow-up,
+    campanha e mensagem automática. Tudo mascarado; as mais recentes primeiro."""
+    return _pares_da_equipe(_mensagens_por_lead(desde), _textos_da_ia(desde))
+
+
+def _resposta_apos(msgs, gatilho, da_ia):
+    """O que a equipe escreveu depois desta mensagem do cliente e antes da próxima dele (até 3 h)."""
+    partes = []
+    for m in msgs:
+        if m.criado_em < gatilho.criado_em or m.pk == gatilho.pk:
+            continue
+        if m.direcao == "in" or m.criado_em - gatilho.criado_em > timedelta(hours=3):
+            break
+        texto = _texto_analise(m) if _quem(m, da_ia) == "equipe" else ""
+        if texto:
+            partes.append(texto)
+    return "\n".join(partes)
+
+
+def _comparacoes(por_lead, desde, da_ia):
+    """O que a IA sugeriu x o que o atendente fez: editou, descartou ou ignorou e respondeu do jeito dele (texto ou áudio)."""
+    S = SugestaoIA.Status
+    itens = []
+    sugs = (SugestaoIA.objects.filter(criado_em__gte=desde, status__in=[S.EDITADA, S.DESCARTADA, S.PENDENTE, S.EXPIRADA])
+            .exclude(texto="").select_related("gatilho").order_by("-criado_em", "-pk"))
+    for s in sugs:
+        cliente = _texto_analise(s.gatilho)
+        if not cliente:
+            continue
+        if s.status == S.EDITADA:
+            fez = "editou e enviou: " + mascarar(s.final)
+        else:
+            resposta = _resposta_apos(por_lead.get(s.lead_id, []), s.gatilho, da_ia)
+            if resposta:
+                fez = ("descartou e respondeu: " if s.status == S.DESCARTADA else "não usou a sugestão e respondeu: ") + resposta
+            elif s.status == S.DESCARTADA:
+                fez = "descartou"
+            else:
+                continue                                    # ignorada e ninguém respondeu: não ensina nada
+        itens.append({"cliente_disse": cliente[-400:], "ia_escreveu": mascarar(s.texto)[:500], "atendente_fez": fez[:700]})
+    return _no_orcamento(itens, ORCAMENTO["comparacoes"])
+
+
+def _ia_sem_mudar(desde):
+    """Respostas da IA que a equipe enviou como estavam: o que já funciona."""
+    itens = []
+    for s in (SugestaoIA.objects.filter(criado_em__gte=desde, status=SugestaoIA.Status.USADA).exclude(texto="")
+              .select_related("gatilho").order_by("-criado_em", "-pk")):
+        cliente = _texto_analise(s.gatilho)
+        if cliente:
+            itens.append({"cliente_disse": cliente[-300:], "ia_escreveu": mascarar(s.texto)[:400]})
+    return _no_orcamento(itens, ORCAMENTO["ia_enviada_sem_mudar"])
+
+
+def _conversas_com_resultado(por_lead, da_ia):
+    """Conversas inteiras (até as últimas 40 mensagens) de quem avançou no funil ou se perdeu, com o resultado e o motivo."""
+    leads = (Lead.objects.filter(pk__in=list(por_lead), etapa__in=list(RESULTADOS)).order_by("-etapa_desde")
+             .only("pk", "etapa", "motivo_perda", "etapa_desde"))
+    itens = []
+    for lead in leads:
+        linhas = [f"{_quem(m, da_ia)}: {t[:500]}" for m in por_lead[lead.pk][-40:] if (t := _texto_analise(m))]
+        if len(linhas) < 3:
+            continue
+        resultado = RESULTADOS[lead.etapa]
+        if lead.etapa == "perdido" and lead.motivo_perda:
+            resultado += f" ({lead.get_motivo_perda_display()})"
+        itens.append({"resultado": resultado, "conversa": "\n".join(linhas)})
+    return _no_orcamento(itens, ORCAMENTO["conversas_com_resultado"])
+
+
+def material_da_analise(agora=None):
+    """Tudo o que a análise lê, mascarado: das conversas mais recentes para as mais antigas, até o limite de cada parte."""
+    agora = agora or timezone.now()
+    desde = agora - JANELA_ANALISE
+    por_lead, da_ia = _mensagens_por_lead(desde), _textos_da_ia(desde)
+    S = SugestaoIA.Status
+    audios = WhatsAppMensagem.objects.filter(direcao="out", tipo="audio", automatica=False, origem__in=EQUIPE, apagada=False, criado_em__gte=desde)
+    return {
+        "comparacoes": _comparacoes(por_lead, desde, da_ia),
+        "respostas_da_equipe": _pares_da_equipe(por_lead, da_ia),
+        "conversas_com_resultado": _conversas_com_resultado(por_lead, da_ia),
+        "ia_enviada_sem_mudar": _ia_sem_mudar(desde),
+        "agendamentos_pela_ia": Agendamento.objects.filter(criado_em__gte=desde, observacao="Marcado pela IA").count(),
+        "passou_para_pessoa": Lead.objects.filter(ia_passou_em__gte=desde).count(),
+        "enviadas_como_estavam": SugestaoIA.objects.filter(criado_em__gte=desde, status__in=[S.USADA, S.AUTOMATICA]).count(),
+        "audios_da_equipe": {"transcritos": audios.exclude(transcricao="").count(), "total": audios.count()},   # só para a tela
+    }
+
+
+def _regras_aprendidas(texto):
+    """As linhas do bloco de regras aprendidas de um prompt."""
+    if MARCA_REGRAS not in texto:
+        return []
+    return [linha.strip()[2:] for linha in texto.split(MARCA_REGRAS, 1)[1].splitlines() if linha.strip().startswith("- ")]
+
+
+def _parecidas(a, b):
+    from difflib import SequenceMatcher
+    a, b = " ".join(a.lower().split()), " ".join(b.lower().split())
+    return a == b or SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def analisar(agora=None, chamar=None):
+    """Cria propostas de melhoria do prompt (pendentes) a partir de todo o material. `chamar` troca o modelo nos testes.
+    Não repete regra já proposta, recusada ou que já está no prompt. Devolve quantas criou."""
     import json
     from .models import MelhoriaIA
-    mat = material_da_analise(dias, agora)
-    if len(mat["pares"]) < 3:
+    mat = material_da_analise(agora)
+    if len(mat["comparacoes"]) < 3 and len(mat["respostas_da_equipe"]) < 10:
         return 0                                    # pouco material: não inventa regra
-    sistema = ("Você melhora o prompt de uma IA que atende clientes de uma loja de carros no WhatsApp para agendar visitas. "
-               "Receba o prompt atual e exemplos em que o atendente descartou ou reescreveu a resposta da IA. "
-               "Proponha de 1 a 5 regras curtas e específicas que evitariam esses desvios, sem repetir o que o prompt já diz, "
-               "sem prometer preço, desconto, crédito ou urgência falsa. Responda um JSON: lista de objetos com "
-               '"titulo" (até 80 caracteres), "regra" (uma ou duas frases, imperativas) e "motivo" (o que os exemplos mostram).')
-    pedido = "PROMPT ATUAL:\n" + prompt_ativo().texto + "\n\nEXEMPLOS:\n" + json.dumps(mat, ensure_ascii=False)
-    itens = (chamar or _json_modelo)(sistema, pedido)
-    existentes = set(MelhoriaIA.objects.values_list("regra", flat=True))
+    prompt = prompt_ativo().texto
+    recusadas = list(MelhoriaIA.objects.filter(status=MelhoriaIA.Status.RECUSADA).values_list("regra", flat=True)[:50])
+    envio = {k: v for k, v in mat.items() if k != "audios_da_equipe"}
+    pedido = ("PROMPT ATUAL:\n" + prompt
+              + "\n\nREGRAS JÁ RECUSADAS (não proponha de novo, nem parecidas):\n" + ("\n".join(f"- {r}" for r in recusadas) or "nenhuma")
+              + "\n\nMATERIAL:\n" + json.dumps(envio, ensure_ascii=False))
+    itens = (chamar or _json_modelo)(SISTEMA_ANALISE, pedido)
+    conhecidas = list(MelhoriaIA.objects.values_list("regra", flat=True)) + _regras_aprendidas(prompt)
     n = 0
     for it in itens if isinstance(itens, list) else []:
-        regra = str(it.get("regra", "")).strip()[:500]
-        if regra and regra not in existentes:
-            MelhoriaIA.objects.create(titulo=str(it.get("titulo", "Melhoria"))[:120], regra=regra, motivo=str(it.get("motivo", ""))[:800])
-            n += 1
+        regra = str(it.get("regra", "") if isinstance(it, dict) else "").strip()[:500]
+        if not regra or any(_parecidas(regra, r) for r in conhecidas):
+            continue
+        MelhoriaIA.objects.create(titulo=str(it.get("titulo") or "Melhoria")[:120], regra=regra, motivo=str(it.get("motivo", ""))[:800])
+        conhecidas.append(regra)
+        n += 1
     return n
 
 

@@ -64,6 +64,37 @@ class TranscricaoTests(TestCase):
         ia.gerar(self.lead, falso, timezone.now())
         self.assertIn("não foi possível transcrever", falso.vistos[0][1][0]["text"])
 
+    def test_audio_da_equipe_vira_texto_sem_furar_a_fila_do_cliente(self):
+        velho = audio(self.lead, direcao="out", origem="celular", wamid="E1", criado_em=timezone.now() - timedelta(hours=5))
+        novo = audio(self.lead, direcao="out", origem="", wamid="E2", criado_em=timezone.now() - timedelta(hours=1))
+        audio(self.lead, direcao="out", origem="ia", wamid="E3")                              # IA e envio automático ficam de fora
+        audio(self.lead, direcao="out", origem="followup", automatica=True, wamid="E4")
+        audio(self.lead, wamid="C1")                                                         # áudio do cliente esperando
+        with mock.patch("captacao.whatsapp.baixar_midia", return_value=(b"x" * 100, "audio/ogg")):
+            self.assertIsNone(transcricao.rodar_equipe(chamar=lambda d, mime: "x"))             # o do cliente vem antes
+            transcricao.rodar(chamar=lambda d, mime: "Quero ver o Argo")
+            self.assertEqual(transcricao.rodar_equipe(chamar=lambda d, mime: "O Argo tá aqui, pode vir"), "transcrito")
+            novo.refresh_from_db()
+            self.assertEqual(novo.transcricao, "O Argo tá aqui, pode vir")                    # do mais novo para o mais antigo
+            self.assertEqual(transcricao.rodar_equipe(chamar=lambda d, mime: "Bom dia"), "transcrito")
+            self.assertIsNone(transcricao.rodar_equipe(chamar=lambda d, mime: "x"))
+        velho.refresh_from_db()
+        self.assertEqual(velho.transcricao, "Bom dia")
+
+    def test_ia_entende_o_audio_da_equipe_e_responde_sem_o_marcador(self):
+        agora = timezone.now()
+        WhatsAppMensagem.objects.create(lead=self.lead, telefone=self.lead.telefone, direcao="in", texto="tem o argo?",
+                                        criado_em=agora - timedelta(minutes=10))
+        audio(self.lead, direcao="out", origem="celular", wamid="E9", transcricao="Tem sim! Quer vir ver amanhã de manhã?",
+              criado_em=agora - timedelta(minutes=8))
+        WhatsAppMensagem.objects.create(lead=self.lead, telefone=self.lead.telefone, direcao="in", texto="pode ser às 10h",
+                                        criado_em=agora - timedelta(minutes=2))
+        falso = Falso(fala("(áudio da loja, transcrito) Combinado, te espero às 10h!"))
+        texto, _ = ia.gerar(self.lead, falso, agora)
+        self.assertEqual(texto, "Combinado, te espero às 10h!")
+        self.assertEqual(falso.vistos[0][1][1]["role"], "model")
+        self.assertIn("(áudio da loja, transcrito) Tem sim!", falso.vistos[0][1][1]["text"])
+
 
 @override_settings(GEMINI_API_KEY="k")
 class BotaoTranscreverTests(TestCase):

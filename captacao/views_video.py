@@ -65,11 +65,11 @@ def _pecas(de=None, ate=None):
 
 # ---------------------------------------------------------------- Studio · hoje
 class EstudioHojeView(LoginRequiredMixin, View):
-    """O Studio começa em Carros e takes (a tela "Hoje" foi unida à Esteira e ao cronograma)."""
+    """O Studio começa na Mesa de trabalho (os agentes, os pedidos de vídeo e o que espera a sua aprovação)."""
 
     def get(self, request):
         from django.shortcuts import redirect
-        return redirect("captacao:estudio_carros")
+        return redirect("captacao:mesa")
 
 
 class _EstudioHojeAntigo(CookieStudio, TemplateView):

@@ -1,0 +1,116 @@
+{% comment %}Um trabalho da mesa: o que cada agente fez, o vídeo, as suas decisões e as cenas com prévia ao vivo. Atualiza sozinho enquanto a equipe trabalha (sem prévias nem campos nessa hora, para nada piscar).{% endcomment %}
+{% if not t %}
+<div id="ms-trabalho"><p class="ms-motor err" role="alert"><b>O Studio não respondeu.</b> {{ erro }}</p></div>
+{% else %}
+<div id="ms-trabalho" class="ms-trabalho" data-trabalho="{{ t.id }}" data-salvar="{% url 'captacao:mesa_trabalho_acao' t.id 'cena' %}"{% if t.ocupado %} hx-get="{% url 'captacao:mesa_trabalho_parcial' t.id %}" hx-trigger="every 4s" hx-swap="outerHTML"{% endif %}>
+  <header class="ms-cab">
+    <div class="ms-cab-tx">
+      <span class="ms-chip {{ t.cls }}">{{ t.rotulo }}</span>
+      <h1>{{ t.pedido.carro|default:"Vídeo" }}</h1>
+      <p>{{ t.formato_txt }} · {{ t.tipo_txt|default:t.objetivo_txt }}{% if t.rodada %} · {{ t.rodada|add:1 }}ª versão do texto{% endif %} · pedido {{ t.quando }}{% if t.pedido.usuario %} por {{ t.pedido.usuario }}{% endif %}</p>
+      {% if t.pedido.nota %}<p class="ms-recado">“{{ t.pedido.nota }}”</p>{% endif %}
+    </div>
+    {% if t.revisao.nota is not None %}<div class="ms-nota-rev{% if t.revisao.nota < 70 %} baixa{% endif %}" title="Nota que o Revisor deu ao roteiro"><b>{{ t.revisao.nota }}</b><small>nota do Revisor</small></div>{% endif %}
+  </header>
+
+  <div class="ms-grade">
+    <section class="ms-palco" aria-label="Vídeo">
+      {% if t.video.video_url and not t.ocupado %}
+      <video class="ms-video" src="{{ t.video.video_url }}"{% if t.video.previa_url %} poster="{{ t.video.previa_url }}"{% endif %} controls playsinline preload="metadata"></video>
+      <p class="ms-video-info">{{ t.video.dur|floatformat:0 }} s{% if t.video.motor.html %} · {{ t.video.motor.html }} cena{{ t.video.motor.html|pluralize }} no motor HTML{% endif %}{% if t.video.arquivo_url %} · <a href="{{ t.video.arquivo_url }}" download>baixar</a>{% endif %}</p>
+      {% else %}
+      <div class="ms-fazendo{% if t.status == 'erro' %} err{% endif %}">
+        {% if t.ocupado %}<span class="ms-roda" aria-hidden="true"></span><b>{% if t.fase %}{{ t.fase }} trabalhando{% else %}Na fila da mesa{% endif %}</b><small>{% if etapa %}{{ etapa }}{% else %}{{ t.feitos|default:0 }} de 6 etapas prontas{% endif %}</small>
+        {% elif t.status == 'erro' %}<svg class="i" aria-hidden="true"><use href="#s-x"/></svg><b>Parou com erro</b><small>{{ t.erro }}</small>
+        {% elif t.status == 'precisa de você' %}<svg class="i" aria-hidden="true"><use href="#s-bell"/></svg><b>A equipe precisa de você</b><small>O Revisor não aprovou o texto depois de algumas versões. Veja o motivo ao lado e peça para refazer com um recado — ou mande o Editor renderizar assim mesmo.</small>
+        {% else %}<b>Sem vídeo ainda</b>{% endif %}
+      </div>
+      {% endif %}
+
+      {% if t.status == 'aprovado' %}
+      <div class="ms-decidir ok"><svg class="i" aria-hidden="true"><use href="#s-check"/></svg><p><b>Aprovado.</b> O vídeo está na esteira, pronto para postar{% if t.peca %} — <a href="{% url 'captacao:peca_pagina' t.peca %}">abrir a peça</a>{% endif %}.</p></div>
+      {% elif not t.ocupado %}
+      <div class="ms-decidir">
+        {% if editavel %}
+        <div class="ms-rerender" data-rerender{% if not t.pendente_render %} hidden{% endif %}>
+          <p><b>Você mudou o visual de uma cena.</b> O vídeo acima ainda é o anterior: renderize de novo para ficar igual à prévia.</p>
+          <form method="post" action="{% url 'captacao:mesa_trabalho_acao' t.id 'refazer' %}">{% csrf_token %}<input type="hidden" name="agente" value="editor"><button class="btn"><svg class="i" aria-hidden="true"><use href="#s-film"/></svg>Renderizar de novo</button></form>
+        </div>
+        {% endif %}
+        {% if t.status == 'aguardando você' %}
+        <form method="post" action="{% url 'captacao:mesa_trabalho_acao' t.id 'aprovar' %}" class="ms-aprovar" data-aprovar{% if t.pendente_render %} hidden{% endif %}>{% csrf_token %}
+          <label class="ms-campo"><span>Postar em</span><input type="date" name="data" value="{{ hoje }}" min="{{ hoje }}"></label>
+          <button class="btn"><svg class="i" aria-hidden="true"><use href="#s-check"/></svg>Aprovar vídeo</button>
+          <small>Vai para Esteira e vídeos › Prontos. Postar continua com você.</small>
+        </form>
+        {% endif %}
+        <form method="post" action="{% url 'captacao:mesa_trabalho_acao' t.id 'refazer' %}" class="ms-refazer">{% csrf_token %}
+          <label class="ms-campo"><span>Pedir para refazer</span>
+            <select name="agente">{% for k, nome in refazer %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></label>
+          <label class="ms-campo"><span>O que mudar <em>(opcional)</em></span><input type="text" name="nota" maxlength="300" placeholder="Ex.: abrir falando da garantia de 90 dias"></label>
+          <button class="btn sec">Refazer</button>
+        </form>
+        <form method="post" action="{% url 'captacao:mesa_trabalho_acao' t.id 'descartar' %}" class="ms-descartar" onsubmit="return confirm('Descartar este trabalho? O vídeo não vai para a esteira.')">{% csrf_token %}<button class="link">Descartar trabalho</button></form>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="ms-linha" aria-label="O que cada agente fez">
+      <ol class="ms-passos">
+        {% for p in t.passos %}
+        <li class="ms-p {{ p.status }}">
+          <span class="ms-rosto pq" aria-hidden="true"><svg viewBox="0 0 24 24">{{ p.rosto|safe }}</svg></span>
+          <div class="ms-p-tx">
+            <div class="ms-p-cab"><b>{{ p.nome }}</b><small>{{ p.titulo }}</small>
+              <span class="ms-p-st">{% if p.status == 'feito' %}<svg class="i" aria-hidden="true"><use href="#s-check"/></svg>{{ p.tempo }}{% elif p.status == 'trabalhando' %}trabalhando…{% elif p.status == 'erro' %}erro{% else %}esperando{% endif %}</span></div>
+            {% if p.resumo %}<p>{{ p.resumo }}</p>{% endif %}
+            {% if p.detalhes %}<details><summary>Detalhes</summary><ul>{% for x in p.detalhes %}<li>{{ x }}</li>{% endfor %}</ul></details>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if t.notas %}
+      <div class="ms-notas"><h3>Conversa da equipe</h3>
+        {% for n in t.notas %}<p class="ms-n"><b>{{ n.de_txt }} <span aria-hidden="true">→</span><span class="sr"> para </span> {{ n.para_txt }}</b>{{ n.texto }} <small>{{ n.quando_txt }}</small></p>{% endfor %}
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if t.cenas %}
+  <section class="ms-bloco ms-cenas-bloco" id="cenas" aria-labelledby="ms-cenas-t">
+    <header class="ms-bloco-cab"><h2 id="ms-cenas-t">Cenas ({{ t.cenas|length }})</h2>
+      <small>{% if t.ocupado %}A prévia ao vivo aparece quando a equipe terminar.{% elif editavel %}Troque o modelo ou os textos da tela e veja na hora. Depois é só renderizar de novo.{% else %}Prévia ao vivo de cada cena.{% endif %}</small></header>
+    <div class="ms-cenas">
+      {% for c in t.cenas %}
+      <article class="ms-cena" data-cena="{{ c.id }}">
+        <div class="ms-tela">
+          {% if c.html and not t.ocupado %}<iframe src="{% url 'captacao:mesa_previa' %}?trabalho={{ t.id }}&amp;cena={{ c.id }}" sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="Prévia ao vivo da cena {{ forloop.counter }}"></iframe>
+          {% elif c.thumb_url %}<img src="{{ c.thumb_url }}" alt="" loading="lazy">{% endif %}
+          <span class="ms-cena-n">{{ forloop.counter }}</span>
+        </div>
+        <div class="ms-cena-tx">
+          {% if c.arte %}<small class="ms-cena-mod">{{ c.arte.nome }}{% if c.arte.fixo %} · você escolheu{% endif %}{% if c.arte.ia %} · criado pela IA{% endif %}</small>
+          {% elif not c.html %}<small class="ms-cena-mod">Sem visual (só o take)</small>{% endif %}
+          {% if c.fala %}<p class="ms-fala">“{{ c.fala }}”</p>{% endif %}
+          <p class="ms-probs" data-problemas hidden></p>
+          {% if editavel and c.html %}<details class="ms-editar" data-editor><summary>Editar visual</summary><div class="ms-ed-campos" data-campos></div>
+            <div class="ms-ed-pe"><button type="button" class="btn sm" data-salvar>Salvar cena</button><small data-msg role="status"></small></div></details>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% if editavel %}
+  {{ t.cenas_js|json_script:"ms-dados-cenas" }}{{ t.modelos|json_script:"ms-dados-modelos" }}{{ t.papeis|json_script:"ms-dados-papeis" }}
+  {% endif %}
+  {% endif %}
+
+  {% if t.roteiro.legenda %}
+  <section class="ms-bloco" aria-labelledby="ms-leg-t">
+    <header class="ms-bloco-cab"><h2 id="ms-leg-t">Legenda do post</h2><small>Vai junto com o vídeo para a esteira.</small></header>
+    <p class="ms-legenda">{{ t.roteiro.legenda|linebreaksbr }}</p>
+  </section>
+  {% endif %}
+</div>
+{% endif %}

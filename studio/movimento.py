@@ -764,8 +764,9 @@ def _movimento_camera(cena, dur):
     return f",perspective={cantos}:interpolation=cubic:sense=source:eval=frame"
 
 
-def cena_take_animada(cena, marca, logo, destino):
-    """Renderiza o trecho do take com a camada animada (quadros enviados direto ao ffmpeg), câmera em movimento e acabamento de cor."""
+def cena_take_animada(cena, marca, logo, destino, camada=None):
+    """Renderiza o trecho do take com a camada animada (quadros enviados direto ao ffmpeg), câmera em movimento e acabamento de cor.
+    `camada`: (argumentos de entrada do ffmpeg, quadros) vindos de fora (motor HTML); sem ela, a camada é desenhada aqui (Pillow)."""
     dur = float(cena.get("dur") or 3)
     fades = ((",fade=t=in:d=0.12" if cena.get("fade_ini", True) else "") + (f",fade=t=out:st={max(dur - 0.12, 0):.2f}:d=0.12" if cena.get("fade_fim", True) else ""))
     camera = _movimento_camera(cena, dur)
@@ -790,18 +791,25 @@ def cena_take_animada(cena, marca, logo, destino):
         except Exception as ex:  # noqa: BLE001  (o efeito é um extra: se falhar, a cena sai sem ele)
             print("[recorte] sem efeito nesta cena:", str(ex)[:160])
     filtro = f"{base};[v][1:v]overlay=0:0:format=auto{fades},format=yuv420p[o]"
-    args = [P.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *entrada,
-            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+    if camada is None:
+        entrada_camada, fonte = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"], quadros(cena, marca, logo, dur)
+    else:
+        entrada_camada, fonte = camada
+    args = [P.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *entrada, *entrada_camada,
             "-filter_complex", filtro, "-map", "[o]", "-t", f"{dur:.2f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(destino)]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stderr=err)
         try:
-            for q in quadros(cena, marca, logo, dur):
+            for q in fonte:
                 proc.stdin.write(q)
             proc.stdin.close()
         except (BrokenPipeError, OSError):
             pass
+        except Exception:  # a camada falhou no meio: não deixa o ffmpeg esperando para sempre
+            proc.kill()
+            proc.wait(timeout=30)
+            raise
         proc.wait(timeout=600)
         if proc.returncode:
             err.seek(0)

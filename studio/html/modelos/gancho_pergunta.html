@@ -1,0 +1,34 @@
+<meta name="modelo" content='{"id": "gancho_pergunta", "nome": "Pergunta no cartão", "papel": "gancho", "descricao": "Cartão branco que salta com a pergunta palavra por palavra e uma etiqueta inclinada na cor da loja.", "legenda": "baixo", "exemplo": {"kicker": "Você sabia?", "linha1": "Qual SUV automático", "linha2": "cabe no seu bolso?"}}'>
+<style>
+.gp { position: absolute; left: 70px; right: 70px; bottom: 640px; padding: 46px 48px 44px; border-radius: 30px; background: #fff; color: var(--escuro);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .45); transform-origin: 20% 100%; }
+.gp-tag { position: absolute; left: 34px; top: -44px; padding: 12px 24px 14px; border-radius: 10px; background: var(--cor); color: var(--escuro);
+          font: 700 46px/1 var(--fonte); letter-spacing: 2px; text-transform: uppercase; transform: rotate(-4deg); white-space: nowrap; }
+.gp-txt { font: 700 104px/1.0 var(--fonte); text-transform: uppercase; letter-spacing: -0.5px; }
+.gp-p { display: inline-block; margin-right: 18px; }
+.gp-p.cor { color: var(--cor); -webkit-text-stroke: 2px var(--escuro); }
+</style>
+<script>
+Motor.modelo("gancho_pergunta", function (raiz, p, M) {
+  var cartao = M.h("div", { class: "gp" });
+  var txt = M.h("div", { class: "gp-txt" });
+  var palavras = [];
+  [p.linha1, p.linha2].forEach(function (linha, n) {
+    String(linha || "").split(/\s+/).filter(Boolean).forEach(function (w) {
+      var s = M.h("span", { class: "gp-p" + (n === 1 ? " cor" : "") }, w);
+      palavras.push(s);
+      txt.appendChild(s);
+    });
+  });
+  cartao.appendChild(txt);
+  raiz.appendChild(cartao);
+  M.caber(txt, 112, 64, 3);
+  if (p.kicker) {
+    var tag = M.h("div", { class: "gp-tag" }, p.kicker);
+    cartao.appendChild(tag);
+    M.de(tag, { escala: 0, rot: -24 }, 0.42, 0.55, "volta");
+  }
+  M.de(cartao, { escala: 0.55, opacidade: 0, rot: -4 }, 0.04, 0.6, "volta");
+  M.de(palavras, { y: 46, opacidade: 0 }, 0.26, 0.34, "saida", 0.055);
+});
+</script>

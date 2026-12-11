@@ -3494,7 +3494,7 @@ def exigir_login():
     tk = request.headers.get("X-Studio-Token", "")  # o CRM fala com o Studio de servidor para servidor
     if tk and os.environ.get("STUDIO_TOKEN") and hmac.compare_digest(tk, os.environ["STUDIO_TOKEN"]):
         return None
-    if request.path.startswith(("/api/", "/media/", "/renders/", "/previa/", "/biblioteca/", "/refmedia/", "/marca/")):
+    if request.path.startswith(("/api/", "/media/", "/renders/", "/previa/", "/biblioteca/", "/refmedia/", "/marca/", "/mesa/")):
         return jsonify(erro="Sessão expirada: entre de novo pelo CRM."), 401
     from flask import redirect
     return redirect(os.environ.get("CRM_LOGIN_URL", "/ir-studio/"))
@@ -3789,30 +3789,33 @@ def midias_da_edicao(pid):
     return takes, fotos
 
 
-def ritmo_da_peca(tipo, pid, sub="", peca=None):
-    """(chave, ritmo, variante) da peça. Fica guardado na primeira vez (na prévia) para o vídeo gerado usar o MESMO roteiro que você aprovou."""
+def ritmo_da_peca(tipo, pid, sub="", peca=None, semente=None):
+    """(chave, ritmo, variante) da peça. Fica guardado na primeira vez (na prévia) para o vídeo gerado usar o MESMO roteiro que você aprovou.
+    `semente`: varia o ritmo entre trabalhos do mesmo carro (a Mesa de trabalho usa o id do trabalho)."""
     s = next((x for x in ler_json(SUGESTOES, []) if x["id"] == peca), None) if peca else None
     if s and s.get("ritmo") in cont.RITMOS and s.get("variante") is not None:
         return s["ritmo"], cont.RITMOS[s["ritmo"]], int(s["variante"])
     todas = ler_json(SUGESTOES, [])
-    chave, ritmo, variante = cont.ritmo_para(tipo, f"{peca or pid}{sub}", playbook.pesos_por_ritmo(todas), playbook.pesos_por_ritmo(todas, campo="gancho_tipo"))
+    chave, ritmo, variante = cont.ritmo_para(tipo, f"{semente or peca or pid}{sub}", playbook.pesos_por_ritmo(todas), playbook.pesos_por_ritmo(todas, campo="gancho_tipo"))
     if s:
         alterar_sugestao(peca, ritmo=chave, variante=variante)
     return chave, ritmo, variante
 
 
-def nova_edicao(pid, tipo, sub="", peca=None):
-    """O Studio monta o rascunho da edição: cenas só com takes, as falas da narração, música sugerida. Levanta ValueError se faltar take."""
+def nova_edicao(pid, tipo, sub="", peca=None, ideia="", variante_extra=0, semente=None):
+    """O Studio monta o rascunho da edição: cenas só com takes, as falas da narração, música sugerida. Levanta ValueError se faltar take.
+    `ideia`: pedido livre (ex.: o que a Mesa de trabalho recebeu); `variante_extra` troca a abertura quando o Revisor pede outra versão."""
     pasta = pasta_projeto(pid)
     carro, _fotos, takes, extras = dados_do_carro(pid)
     marca = ler_json(MARCA, {})
-    ritmo_k, ritmo, variante = ritmo_da_peca(tipo, pid, sub, peca)
+    ritmo_k, ritmo, variante = ritmo_da_peca(tipo, pid, sub, peca, semente)
+    variante += int(variante_extra or 0)
     s_peca = next((x for x in ler_json(SUGESTOES, []) if x["id"] == peca), None) if peca else None
     if s_peca:  # a peça já tem (ou ganha agora) o texto que você viu na prévia
         nova = textos_da_peca(s_peca, carro, marca) or None
     else:
         direcao = cont.DIRECOES[cont.partes_do_roteiro(tipo, sub)[0]][0] if tipo in ("oferta", "dinamica") else ""
-        nova = abordagem.gerar(carro, tipo, marca, direcao=direcao) if os.environ.get("ABORDAGEM_IA", "1") != "0" else None  # Gemini: ângulo e abertura diferentes a cada vídeo
+        nova = abordagem.gerar(carro, tipo, marca, direcao=direcao, ideia=ideia) if os.environ.get("ABORDAGEM_IA", "1") != "0" else None  # Gemini: ângulo e abertura diferentes a cada vídeo
     cenas = cont.construir_cenas(tipo, carro, marca, [], takes, extras, sub, variante, abertura=(nova or {}).get("gancho") or None, chamada=(nova or {}).get("chamada") or None)
     musica, _, _ = usar_audio(tipo)
     if ritmo["voz"] in ("vinheta", "animado"):  # vinheta de venda pede batida animada
@@ -4018,7 +4021,8 @@ def renderizar_edicao(eid):
         saida = RENDERS / e["id"]
         saida.mkdir(parents=True, exist_ok=True)
         mudo = saida / f"mudo_{uid()}.mp4"
-        produtor.produzir(reais, mudo, marca, progresso=lambda t: gravar_edicao({**ler_edicao(eid), "etapa": t}), logo=logo_da_marca())
+        rel_motor = {}
+        produtor.produzir(reais, mudo, marca, progresso=lambda t: gravar_edicao({**ler_edicao(eid), "etapa": t}), logo=logo_da_marca(), relatorio=rel_motor)
         gravar_edicao({**ler_edicao(eid), "etapa": "misturando o áudio"})
         musica_item, escolher, rec = usar_audio(e["tipo"])
         efs = ed.plano_de_efeitos(cenas, escolher) if e.get("efeitos_auto", True) else [
@@ -4041,7 +4045,8 @@ def renderizar_edicao(eid):
             print("[capa] não gerada:", str(ex_)[:160])
         e = ler_edicao(eid)
         e.update(status="pronto", etapa="", saida={"arquivo": f"/studio/renders/{e['id']}/video.mp4", "video": f"/studio/previa/{e['id']}/video.mp4", "previa": f"/studio/previa/{e['id']}/video.jpg",
-                                                     "capa": capa_url, "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq), "checagem": checagem})
+                                                     "capa": capa_url, "dur": total, "efeitos": len(efeitos), "voz": bool(narr), "musica": bool(musica_arq), "checagem": checagem,
+                                                     "motor": rel_motor})
         gravar_edicao(e)
         if e.get("peca"):
             try:
@@ -4076,6 +4081,12 @@ def estado_edicao(eid):
     e = ler_edicao(eid)
     return jsonify({k: e.get(k) for k in ("status", "etapa", "erro", "saida", "voz")})
 
+
+# Mesa de trabalho: os agentes (estrategista, espião, copywriter, diretor de arte, editor e revisor) e o motor HTML
+import sys  # noqa: E402
+import mesa  # noqa: E402
+
+mesa.registrar(app, sys.modules[__name__])
 
 # O Studio mora em /studio (o CRM fica na raiz do domínio)
 from werkzeug.exceptions import NotFound  # noqa: E402
@@ -4116,6 +4127,7 @@ if __name__ == "__main__":
         print('[esteira]', e)
     threading.Thread(target=_relogio_rotina, daemon=True).start()  # rotina diária automática
     threading.Thread(target=_relogio_topcrm, daemon=True).start()  # estoque sempre igual ao do TopCRM
+    mesa.iniciar()  # mesa de trabalho: retoma trabalhos, agentes contínuos (espião e estrategista)
     porta = int(os.environ.get("PORTA", "5000"))
     print(f"Estúdio aberto em: http://localhost:{porta}/studio/   (gerador de copy rápida: /studio/copy)")
     print("Banco do estoque na nuvem:", f"ligado (fotos no {nuvem.modo_fotos()})" if nuvem.configurado() else "desligado (falta ESTOQUE_DATABASE_URL no .env)")

@@ -44,9 +44,16 @@ bash /opt/adcrm/deploy/atualizar.sh
 - O app usa `CF-Connecting-IP` como IP do visitante (limite de envios e qualidade dos eventos da Meta). Por isso o ideal é aceitar conexões só da Cloudflare (firewall) para ninguém forjar esse cabeçalho.
 
 ## Leads dos portais (OLX) por e-mail
-1. Crie uma caixa só para isso (ex.: `leads@topcarpe.com.br`) e, no painel da OLX, informe-a como destino dos leads.
+1. Use a caixa que a OLX já usa para mandar os leads (pode ser o Gmail do dia a dia) ou crie uma só para isso.
 2. No `/opt/adcrm/.env`: `PORTAIS_IMAP_HOST`, `PORTAIS_IMAP_USER`, `PORTAIS_IMAP_PASS` (Gmail: ative o IMAP e use senha de app) e `PORTAIS_ATIVOS=olx`.
-3. `systemctl restart adcrm-portais` e acompanhe com `journalctl -u adcrm-portais -f`. A tela **Portais** do CRM mostra cada e-mail lido.
+3. `systemctl restart adcrm-portais adcrm-web` e acompanhe com `journalctl -u adcrm-portais -f`. A tela **Portais** do CRM mostra cada e-mail lido.
+
+O que o leitor abre (`captacao/portais.py`, `criterio_busca`):
+- Na caixa de entrada, só e-mail não lido **dos remetentes dos portais ligados**. E-mail pessoal nunca é aberto nem marcado como lido.
+- Só o que chegou nas últimas `PORTAIS_IMAP_JANELA_H` horas (padrão 24) e, se definido, depois de `PORTAIS_IMAP_DESDE` (ex.: `2026-12-10T10:00`).
+  Ligar numa caixa antiga não transforma milhares de e-mails velhos em lead nem em aviso no Telegram.
+- Numa pasta própria (`PORTAIS_IMAP_PASTA`, ex.: marcador `OLX`), lê tudo o que está ali dentro da janela, inclusive e-mail encaminhado.
+- Avisos do portal (anúncio ativo ou expirando, pagamento) ficam como "ignorado". Contato de cliente sem telefone (ex.: mensagem nova no chat da OLX) fica para revisão.
 
 ## WhatsApp (Evolution API)
 1. `bash /opt/adcrm/deploy/evolution/instalar.sh` (Docker; gera as chaves no servidor e liga o `adcrm-whatsapp`).

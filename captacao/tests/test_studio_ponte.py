@@ -92,12 +92,12 @@ class EstudioNoCrmTests(TestCase):
         self.p.start()
         self.addCleanup(self.p.stop)
 
-    def test_estudio_comeca_em_carros_com_tres_abas(self):
+    def test_estudio_comeca_na_mesa_de_trabalho(self):
         r = self.client.get("/estudio/")
         self.assertEqual(r.status_code, 302)
-        self.assertEqual(r["Location"], "/estudio/carros/")
+        self.assertEqual(r["Location"], "/estudio/mesa/")
         pagina = self.client.get("/estudio/carros/")
-        for aba in ("1 · Carros e takes", "2 · Copy dos Reels", "3 · Esteira e vídeos"):
+        for aba in ("Mesa de trabalho", "Carros e takes", "Esteira e vídeos", "Modelos visuais", "Copy dos Reels"):
             self.assertContains(pagina, aba)
         self.assertIn("studio_login", pagina.cookies)
 

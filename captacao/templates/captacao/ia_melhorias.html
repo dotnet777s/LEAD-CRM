@@ -3,19 +3,45 @@
 {% block titulo %}Sugestões da IA{% endblock %}
 {% block content %}
 {% include "captacao/_abas.html" with grupo="config" ativa="ia" %}
-<div class="pg">
-  <div class="fu-topo"><div><h1 style="margin:0;font-size:20px">Sugestões da IA</h1>
-    <small style="color:var(--mu)">Toda segunda a IA compara o que ela escreveu com o que o atendente enviou e propõe regras novas. Nada entra no prompt sem a sua aprovação.</small></div>
-    <a class="btn sec sm" href="{% url 'captacao:ia' %}">Voltar</a></div>
-  {% for m in messages %}<p class="ok-msg">{{ m }}</p>{% endfor %}
-  <form method="post" class="box" style="margin:10px 0">{% csrf_token %}<input type="hidden" name="acao" value="analisar">
-    Últimos 14 dias: {{ material.pares|length }} resposta(s) corrigida(s) · {{ material.agendamentos_pela_ia }} visita(s) marcada(s) pela IA · {{ material.passou_para_pessoa }} passada(s) para uma pessoa.
-    <button class="btn sm" style="margin-left:8px">Analisar agora</button></form>
-  {% for m in pendentes %}<form method="post" class="box" style="margin-bottom:10px">{% csrf_token %}<input type="hidden" name="id" value="{{ m.pk }}">
-    <h2>{{ m.titulo }}</h2><small style="color:var(--mu)">{{ m.motivo }}</small>
-    <textarea name="regra" rows="2" style="width:100%;margin-top:6px">{{ m.regra }}</textarea>
-    <p style="margin:6px 0 0"><button name="acao" value="aprovar" class="btn sm">Aprovar (cria nova versão)</button> <button name="acao" value="recusar" class="btn sec sm">Recusar</button></p></form>
-  {% empty %}<div class="box" style="margin-bottom:10px"><small style="color:var(--mu)">Nada para decidir agora.</small></div>{% endfor %}
-  {% if historico %}<div class="box"><h2>Já decididas</h2>{% for m in historico %}<p style="margin:0 0 6px">{{ m.get_status_display }} · {{ m.titulo }}{% if m.prompt_versao %} · v{{ m.prompt_versao }}{% endif %}</p>{% endfor %}</div>{% endif %}
+<div class="pg ia">
+  <div class="titulo-pg">
+    <div><h1>Sugestões da IA</h1><small>Toda segunda a IA lê as conversas (texto e áudio transcrito), compara o que ela sugeriu com o que a equipe fez e propõe regras novas para falar mais como uma pessoa. Nada entra no roteiro sem a sua aprovação.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:ia' %}"><svg class="i" aria-hidden="true"><use href="#s-back"/></svg>IA de atendimento</a>
+  </div>
+
+  {% for m in messages %}<p class="ia-aviso {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+
+  <section class="ia-card">
+    <header><h2>O que ela analisa</h2><p>Todo o histórico de conversas, das mais recentes para as mais antigas, até o limite que cabe numa análise. Quanto mais material, melhores as sugestões.</p></header>
+    <div class="ia-numeros">
+      <div class="ia-n"><b>{{ material.comparacoes|length }}</b><span>Respostas da IA comparadas com a equipe</span></div>
+      <div class="ia-n"><b>{{ material.respostas_da_equipe|length }}</b><span>Respostas da equipe lidas</span></div>
+      <div class="ia-n"><b>{{ material.audios_da_equipe.transcritos }}{% if material.audios_da_equipe.total %}<small> de {{ material.audios_da_equipe.total }}</small>{% endif %}</b><span>Áudios da equipe transcritos</span></div>
+      <div class="ia-n"><b>{{ material.conversas_com_resultado|length }}</b><span>Conversas com resultado</span></div>
+      <div class="ia-n"><b>{{ material.agendamentos_pela_ia }}</b><span>Visitas marcadas pela IA</span></div>
+      <div class="ia-n"><b>{{ material.passou_para_pessoa }}</b><span>Passadas para uma pessoa</span></div>
+    </div>
+    <form method="post" class="ia-analisar">{% csrf_token %}<input type="hidden" name="acao" value="analisar">
+      <button class="btn">Analisar agora</button><small>Precisa de pelo menos 3 respostas da IA comparadas ou 10 respostas da equipe. Os áudios da equipe são transcritos aos poucos, um por minuto.</small></form>
+  </section>
+
+  <h2 class="ia-sec">Para decidir{% if pendentes %}<b class="ia-bolinha">{{ pendentes|length }}</b>{% endif %}</h2>
+  {% for m in pendentes %}
+  <form method="post" class="ia-card ia-regra">{% csrf_token %}<input type="hidden" name="id" value="{{ m.pk }}">
+    <header><h3>{{ m.titulo }}</h3>{% if m.motivo %}<p>{{ m.motivo }}</p>{% endif %}</header>
+    <label class="ia-campo"><span>Regra que entra no roteiro (pode editar)</span><textarea name="regra" rows="3">{{ m.regra }}</textarea></label>
+    <div class="ia-botoes"><button name="acao" value="aprovar" class="btn sm">Aprovar</button><button name="acao" value="recusar" class="btn sec sm">Recusar</button><small>Aprovar cria uma nova versão do roteiro.</small></div>
+  </form>
+  {% empty %}<div class="ia-card ia-vazio"><svg class="i" aria-hidden="true"><use href="#s-check"/></svg><b>Nada para decidir agora</b><small>A IA analisa as conversas toda segunda-feira. Você também pode pedir uma análise agora, acima.</small></div>{% endfor %}
+
+  {% if historico %}
+  <section class="ia-card">
+    <header><h2>Já decididas</h2></header>
+    <ul class="ia-lista">{% for m in historico %}<li>
+      <div class="ia-resp-t"><b>{{ m.titulo }}</b><p>{{ m.regra }}</p></div>
+      <div class="ia-resp-d"><span class="ia-chip {% if m.status == 'aprovada' %}ok{% endif %}">{{ m.get_status_display }}{% if m.prompt_versao %} · v{{ m.prompt_versao }}{% endif %}</span>{% if m.decidido_em %}<small>{{ m.decidido_em|date:"d/m" }}</small>{% endif %}</div>
+    </li>{% endfor %}</ul>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

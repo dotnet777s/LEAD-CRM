@@ -1,0 +1,34 @@
+<meta name="modelo" content='{"id": "gancho_corte", "nome": "Abertura em corte", "papel": "gancho", "descricao": "Duas linhas gigantes que sobem de dentro de uma máscara, com etiqueta e faixa na cor da loja.", "legenda": "baixo", "exemplo": {"kicker": "Chegou na TopCar", "linha1": "Esse T-Cross", "linha2": "tá diferente"}}'>
+<style>
+.gc { position: absolute; left: 70px; right: 70px; bottom: 620px; }
+.gc-kicker { position: absolute; left: 70px; top: 392px; padding: 12px 26px 14px; border-radius: 8px; background: var(--cor); color: var(--escuro);
+             font: 700 46px/1 var(--fonte); letter-spacing: 3px; text-transform: uppercase; white-space: nowrap; max-width: 940px; overflow: hidden; }
+.gc-linha { overflow: hidden; padding: 0 8px 6px; font: 700 150px/0.98 var(--fonte); white-space: nowrap; }
+.gc-txt { display: inline-block; font: inherit; text-transform: uppercase; letter-spacing: -1px; text-shadow: 0 10px 34px rgba(0, 0, 0, .5); }
+.gc-l2 .gc-txt { color: var(--cor); }
+.gc-faixa { height: 22px; margin: 10px -10px 0; background: var(--cor); transform-origin: 0 50%; transform: skewX(-18deg); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+</style>
+<script>
+Motor.modelo("gancho_corte", function (raiz, p, M) {
+  var caixa = M.h("div", { class: "gc" });
+  var l1 = M.h("div", { class: "gc-linha gc-l1" }, M.h("span", { class: "gc-txt" }, p.linha1 || ""));
+  caixa.appendChild(l1);
+  var l2 = null;
+  if (p.linha2) { l2 = M.h("div", { class: "gc-linha gc-l2" }, M.h("span", { class: "gc-txt" }, p.linha2)); caixa.appendChild(l2); }
+  var faixa = M.h("div", { class: "gc-faixa", "data-livre": true });
+  caixa.appendChild(faixa);
+  raiz.appendChild(caixa);
+  if (p.kicker) {
+    var k = M.h("div", { class: "gc-kicker" }, p.kicker);
+    raiz.appendChild(k);
+    M.revelar(k, 0.05, 0.45, "esquerda");
+    M.de(k, { x: -40 }, 0.05, 0.5, "saida4");
+  }
+  M.caber(l1, 170, 84);
+  if (l2) M.caber(l2, 170, 84);
+  M.de(caixa, { escala: 1.05 }, 0, 1.3, "saida");
+  M.de(l1.firstChild, { y: 190 }, 0.12, 0.55, "saida4");
+  if (l2) M.de(l2.firstChild, { y: 190 }, 0.26, 0.55, "saida4");
+  M.de(faixa, { escalaX: 0 }, 0.45, 0.5, "saida4");
+});
+</script>

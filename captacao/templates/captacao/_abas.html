@@ -19,9 +19,11 @@
   <a href="{% url 'captacao:funil_form' %}" class="{% if ativa == 'formulario' %}on{% endif %}">Formulário</a>
   <a href="{% url 'captacao:eventos' %}" class="{% if ativa == 'eventos' %}on{% endif %}">Eventos Meta</a>
 {% elif grupo == "estudio" %}
-  <a href="{% url 'captacao:estudio_carros' %}" class="{% if ativa == 'carros' %}on{% endif %}">1 · Carros e takes</a>
-  <a href="{% url 'captacao:estudio_roteiros' %}" class="{% if ativa == 'roteiros' %}on{% endif %}">2 · Copy dos Reels</a>
-  <a href="{% url 'captacao:estudio_esteira' %}" class="{% if ativa == 'esteira' or ativa == 'editor' %}on{% endif %}">3 · Esteira e vídeos</a>
+  <a href="{% url 'captacao:mesa' %}" class="{% if ativa == 'mesa' %}on{% endif %}">Mesa de trabalho</a>
+  <a href="{% url 'captacao:estudio_carros' %}" class="{% if ativa == 'carros' %}on{% endif %}">Carros e takes</a>
+  <a href="{% url 'captacao:estudio_esteira' %}" class="{% if ativa == 'esteira' or ativa == 'editor' %}on{% endif %}">Esteira e vídeos</a>
+  <a href="{% url 'captacao:mesa_modelos' %}" class="{% if ativa == 'modelos_visuais' %}on{% endif %}">Modelos visuais</a>
+  <a href="{% url 'captacao:estudio_roteiros' %}" class="{% if ativa == 'roteiros' %}on{% endif %}">Copy dos Reels</a>
 {% elif grupo == "conteudo" %}
   <a href="{% url 'captacao:conteudo_semana' %}" class="{% if ativa == 'semana' %}on{% endif %}">Semana</a>
   <a href="{% url 'captacao:conteudo_postagens' %}" class="{% if ativa == 'postagens' %}on{% endif %}">Postagens</a>
@@ -32,7 +34,8 @@
   <a href="{% url 'captacao:etapas' %}" class="{% if ativa == 'etapas' %}on{% endif %}">Etapas do funil</a>
   <a href="{% url 'captacao:funil_config' %}" class="{% if ativa == 'etiquetas' %}on{% endif %}">Etiquetas e regras</a>
   <a href="{% url 'captacao:followup_config' %}" class="{% if ativa == 'followup' %}on{% endif %}">Follow-up</a>
-  {% if eh_gestor %}<a href="{% url 'captacao:equipe' %}" class="{% if ativa == 'equipe' %}on{% endif %}">Equipe</a>{% endif %}
+  {% if eh_gestor %}<a href="{% url 'captacao:ia' %}" class="{% if ativa == 'ia' %}on{% endif %}">IA de atendimento</a>
+  <a href="{% url 'captacao:equipe' %}" class="{% if ativa == 'equipe' %}on{% endif %}">Equipe</a>{% endif %}
   <a href="{% url 'captacao:conta' %}" class="{% if ativa == 'conta' %}on{% endif %}">Minha conta</a>
 {% endif %}
 </nav></div>

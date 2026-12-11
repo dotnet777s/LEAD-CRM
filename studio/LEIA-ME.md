@@ -1,6 +1,6 @@
 # Studio (motor de vídeo e conteúdo)
 
-Serviço Flask (waitress) em segundo plano. **As telas ficam no CRM**: menu **Studio** (Hoje, Carros e takes, Roteiros, Editor) e **Conteúdo** (Semana, Postagens).
+Serviço Flask (waitress) em segundo plano. **As telas ficam no CRM**: menu **Studio** (Mesa de trabalho, Carros e takes, Esteira e vídeos, Modelos visuais, Copy dos Reels) e **Conteúdo** (Semana, Postagens).
 O editor de vídeo (canvas) abre dentro do CRM em `?embed=editor`; a UI antiga do Studio não tem mais menu próprio.
 
 - **Dados** fora do git: `STUDIO_DADOS` (padrão `studio/dados`; servidor `/var/lib/adcrm-studio`).
@@ -56,3 +56,26 @@ Pendente (precisa de autorização/serviços): coletores de anúncios e Shorts (
 - **Músicas sem direitos autorais**: `trilhas.py` agora baixa do catálogo do Incompetech (Kevin MacLeod, CC BY 4.0, sem chave): só faixas alegres/energéticas por humor e bpm, nada sombrio. A renovação roda a cada 24 h e em `/api/biblioteca/trilhas/renovar`. O crédito vai sozinho na legenda do post. YouTube não é usado: baixar de lá fere os termos do site e a Audio Library não tem API.
 - **OpenCV (`visao.py`)**: cada take é amostrado e recebe nota de nitidez/exposição/suavidade; os cortes usam os melhores trechos (cache em `dados/visao_cache.json`).
 - **Playwright** instalado (Chromium headless) para os coletores de mercado, ainda não ligados.
+
+## Mesa de trabalho e motor HTML (2026-12-09)
+CRM > Studio abre na **Mesa de trabalho** (`/estudio/mesa/`): você pede o vídeo (carro, Story/Reels, objetivo, recado) e a equipe de agentes faz em sequência;
+cada etapa aparece com resumo, tempo e detalhes. Postar e mexer na verba continuam só com o seu ok.
+
+| Agente | Quando trabalha | O que faz |
+|---|---|---|
+| Estrategista | contínuo (a cada 6 h) e no pedido | ranking dos carros (pátio, takes, tempo sem vídeo) + números do CRM (leads e visitas 30 dias) e do playbook; define objetivo, ângulo e duração |
+| Espião | contínuo (a cada 12 h) | coletor de mercado (`coletores.py`, só leitura, sem login): vídeos mais vistos, palavras que abrem os títulos, anúncios ativos |
+| Copywriter | no pedido | falas, textos de tela e legenda dentro das regras da loja |
+| Diretor de arte | no pedido / sob demanda | escolhe o modelo visual de cada cena (rodízio sem repetir) e **cria modelos novos** que ficam esperando aprovação |
+| Revisor | no pedido (2×) | antes do render: regras, fatos da ficha e zonas do Instagram (devolve ao Copywriter até `MAX_RODADAS`); depois: confere o vídeo pronto |
+| Editor | no pedido | voz, takes, trilha e render |
+
+- **Fluxo**: `mesa.py` (fila própria, um trabalho por vez; estado em `STUDIO_DADOS/mesa/trabalhos/*.json`). "Aguardando você" → **Aprovar** cria a peça na Esteira (Prontos) com a data de postagem; também dá para pedir refazer a partir de um agente ou descartar.
+- **Motor HTML** (`motor_html.py`, `html/runtime.js`, `html/base.css`, `html/modelos/*.html`): cada cena é um modelo HTML/CSS/JS 1080×1920 com papel (gancho, ficha, item, lista, preço, prova, condição, cta).
+  O Chromium (Playwright) chama `Motor.seek(t)` quadro a quadro e tira PNG transparente; o FFmpeg põe a camada por cima do take (o carro nunca é alterado). Sem Chromium, volta para o motor Pillow (`movimento.py`).
+- **Modelos da IA**: entram como "proposto" e só são usados depois que um gestor aprova em *Modelos visuais*. A validação barra rede, timers, `Date`/`performance`, `postMessage` etc. (`PROIBIDO_JS/CSS`) e o teste no Chromium confere zonas seguras e textos que cabem.
+- **Prévia ao vivo no CRM**: iframe `sandbox="allow-scripts"` (origem opaca) + CSP `default-src 'none'`; a página conversa com a prévia só por `postMessage` (`{destino:"motor", acao}` ↔ `{origem:"motor", evento}`).
+  Editar uma cena (modelo e textos) aparece na hora; salvar marca "Renderizar de novo" e bloqueia a aprovação até o vídeo ser refeito.
+- **Cuidado (prévias)**: iframe que carrega fora da tela pode medir tudo 0×0; o runtime marca `E.semLayout` e remonta quando o palco ganha tamanho (senão o `M.caber` deixa o texto no tamanho máximo).
+- **Servidor**: precisa do Chromium do Playwright (`sudo -u adcrm .venv/bin/python -m playwright install chromium` e, como root, `.venv/bin/python -m playwright install-deps chromium`). Sem ele a mesa mostra o aviso e o Espião fica "esperando navegador".
+- **Testes**: `../.venv/Scripts/python -m unittest test_mesa` (no CRM: `captacao/tests/test_mesa.py`).

@@ -1,0 +1,33 @@
+<meta name="modelo" content='{"id": "item_card", "nome": "Cartão do equipamento", "papel": "item", "descricao": "Cartão escuro que entra de lado com o ícone do equipamento girando, o nome e o benefício.", "legenda": "baixo", "exemplo": {"item": "Câmera de ré", "beneficio": "Manobra sem susto na garagem", "icone": "camera", "indice": 2, "total": 4}}'>
+<style>
+.ic { position: absolute; left: 56px; right: 56px; bottom: 630px; display: flex; align-items: center; gap: 34px; padding: 34px 38px 34px 34px;
+      border-radius: 28px; background: rgba(12, 13, 14, .84); border-left: 14px solid var(--cor); box-shadow: 0 22px 54px rgba(0, 0, 0, .45); }
+.ic-ico { flex: none; width: 156px; height: 156px; border-radius: 50%; display: grid; place-items: center; background: var(--cor); color: var(--escuro); font-size: 92px; }
+.ic-txt { flex: 1; min-width: 0; }
+.ic-item { font: 700 92px/0.98 var(--fonte); text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+.ic-ben { margin-top: 12px; font: 600 48px/1.08 var(--fonte); color: #d8dde0; }
+.ic-num { position: absolute; right: 30px; top: -30px; padding: 8px 18px 10px; border-radius: 30px; background: var(--escuro); border: 3px solid var(--cor);
+          font: 700 38px/1 var(--fonte); color: #fff; letter-spacing: 1px; }
+</style>
+<script>
+Motor.modelo("item_card", function (raiz, p, M) {
+  var ico = M.h("div", { class: "ic-ico", html: M.icone(p.icone || "estrela") });
+  var item = M.h("div", { class: "ic-item" }, p.item || "");
+  var txt = M.h("div", { class: "ic-txt" }, item);
+  var ben = null;
+  if (p.beneficio) { ben = M.h("div", { class: "ic-ben" }, p.beneficio); txt.appendChild(ben); }
+  var card = M.h("div", { class: "ic" }, ico, txt);
+  if (p.indice && p.total) {
+    var n = M.h("div", { class: "ic-num" }, String(p.indice).padStart(2, "0") + "/" + String(p.total).padStart(2, "0"));
+    card.appendChild(n);
+    M.de(n, { y: -24, opacidade: 0 }, 0.62, 0.32, "saida");
+  }
+  raiz.appendChild(card);
+  M.caber(item, 96, 54);
+  if (ben) M.caber(ben, 50, 36, 2);
+  M.de(card, { x: -1150 }, 0, 0.55, "saida4");
+  M.de(ico, { escala: 0, rot: -120 }, 0.28, 0.65, "volta");
+  M.revelar(item, 0.34, 0.45, "esquerda");
+  if (ben) M.de(ben, { y: 26, opacidade: 0 }, 0.56, 0.4, "saida");
+});
+</script>

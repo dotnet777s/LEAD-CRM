@@ -6,7 +6,7 @@
 <div class="pg">
   <header class="box hero"><span class="hero-ic">🎬</span>
     <div class="hero-tx"><h1>Esteira de produção</h1><p>Do roteiro ao vídeo pronto. Escolha a etapa; em qualquer peça dá para abrir o editor e ajustar cenas, falas, música e efeitos.</p></div>
-    <div class="hero-acoes"><a class="btn" href="{% url 'captacao:estudio_carros' %}">＋ Novo conteúdo</a>
+    <div class="hero-acoes"><a class="btn" href="{% url 'captacao:mesa' %}#pedir">＋ Pedir vídeo à mesa</a><a class="btn sec" href="{% url 'captacao:estudio_carros' %}">Carros e takes</a>
       <form method="post" action="{% url 'captacao:estudio_esteira_limpar' %}" onsubmit="return confirm('Remover da esteira tudo o que está em andamento? Os vídeos prontos e postados ficam.')">{% csrf_token %}<button class="btn sec">Limpar esteira</button></form></div></header>
   <div class="est" id="est">{% include "captacao/_esteira_board.html" %}</div>
 </div>

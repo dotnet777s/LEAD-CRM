@@ -1,0 +1,38 @@
+<meta name="modelo" content='{"id": "cta_zap", "nome": "Chamada para o WhatsApp", "papel": "cta", "descricao": "Logo da loja, chamada grande, número numa pílula e a seta pulsando para baixo, onde a pessoa responde.", "legenda": "nenhuma", "fundo": "desfoque", "exemplo": {"chamada": "Chama no WhatsApp da TopCar", "numero": "(81) 96000-2209", "instagram": "@topcarveiculos.pe"}}'>
+<style>
+.cz { position: absolute; left: 60px; right: 60px; top: 420px; bottom: 400px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.cz-logo { height: 170px; width: auto; filter: drop-shadow(0 10px 28px rgba(0, 0, 0, .6)); margin-bottom: 40px; }
+.cz-cham { font: 700 138px/0.95 var(--fonte); text-transform: uppercase; text-shadow: 0 10px 34px rgba(0, 0, 0, .6); max-width: 940px; }
+.cz-cham b { color: var(--cor); }
+.cz-num { margin-top: 38px; display: inline-flex; align-items: center; gap: 20px; padding: 18px 40px 20px 22px; border-radius: 80px; background: var(--cor); color: var(--escuro);
+          font: 700 74px/1 var(--fonte); white-space: nowrap; box-shadow: 0 16px 40px rgba(0, 0, 0, .45); }
+.cz-num .m-icone { font-size: 78px; }
+.cz-insta { margin-top: 22px; font: 600 46px/1 var(--fonte); color: #e9ecee; letter-spacing: 1px; }
+.cz-seta { margin-top: 26px; color: var(--cor); font-size: 120px; animation: cz-pulo 0.9s ease-in-out infinite; }
+.cz-seta svg { stroke-width: 2.6; }
+@keyframes cz-pulo { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(26px); opacity: .55; } }
+</style>
+<script>
+Motor.modelo("cta_zap", function (raiz, p, M) {
+  var caixa = M.h("div", { class: "cz" });
+  if (p.logo) caixa.appendChild(M.h("img", { class: "cz-logo", src: p.logo, alt: "", "data-caixa": "logo" }));
+  var palavras = String(p.chamada || "Chama no WhatsApp").split(/\s+/);
+  var cham = M.h("div", { class: "cz-cham" });
+  palavras.forEach(function (w) { cham.appendChild(/whats/i.test(w) ? M.h("b", {}, w + " ") : document.createTextNode(w + " ")); });
+  caixa.appendChild(cham);
+  var num = null;
+  if (p.numero) { num = M.h("div", { class: "cz-num", html: M.icone("conversa") }); num.appendChild(document.createTextNode(p.numero)); caixa.appendChild(num); }
+  var insta = p.instagram ? M.h("div", { class: "cz-insta" }, p.instagram) : null;
+  if (insta) caixa.appendChild(insta);
+  var seta = M.h("div", { class: "cz-seta", html: M.icone("seta"), "data-livre": true });
+  caixa.appendChild(seta);
+  raiz.appendChild(caixa);
+  M.caber(cham, 142, 72, 3);
+  var logo = caixa.querySelector(".cz-logo");
+  if (logo) M.de(logo, { escala: 0, opacidade: 0 }, 0.02, 0.55, "volta");
+  M.de(cham, { y: 60, opacidade: 0, blur: 12 }, 0.16, 0.5, "saida4");
+  if (num) M.de(num, { escala: 0.2, opacidade: 0 }, 0.45, 0.55, "volta");
+  if (insta) M.de(insta, { opacidade: 0 }, 0.7, 0.4, "linear");
+  M.de(seta, { opacidade: 0 }, 0.8, 0.3, "linear");
+});
+</script>

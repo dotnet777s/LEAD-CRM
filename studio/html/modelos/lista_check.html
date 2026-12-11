@@ -1,0 +1,32 @@
+<meta name="modelo" content='{"id": "lista_check", "nome": "Lista com check", "papel": "lista", "descricao": "Título com faixa e até 4 itens que entram um a um, com o check sendo desenhado.", "legenda": "baixo", "exemplo": {"titulo": "3 motivos para levar", "itens": ["Câmbio automático", "Central multimídia", "Vistoria cautelar aprovada"]}}'>
+<style>
+.lc { position: absolute; left: 60px; right: 60px; bottom: 620px; padding: 34px 38px 30px; border-radius: 28px; background: rgba(12, 13, 14, .82); box-shadow: 0 22px 54px rgba(0, 0, 0, .45); }
+.lc-tit { display: inline-block; padding: 8px 22px 12px; margin-bottom: 18px; border-radius: 8px; background: var(--cor); color: var(--escuro);
+          font: 700 58px/1 var(--fonte); text-transform: uppercase; letter-spacing: 1px; white-space: nowrap; max-width: 100%; overflow: hidden; }
+.lc-item { display: flex; align-items: center; gap: 22px; padding: 12px 0; border-top: 2px solid rgba(255, 255, 255, .1); }
+.lc-item:first-of-type { border-top: 0; }
+.lc-ok { flex: none; width: 64px; height: 64px; border-radius: 50%; border: 4px solid var(--cor); display: grid; place-items: center; color: var(--cor); }
+.lc-ok svg { width: 40px; height: 40px; stroke-width: 3.2; }
+.lc-txt { flex: 1; min-width: 0; font: 700 62px/1.02 var(--fonte); text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+</style>
+<script>
+Motor.modelo("lista_check", function (raiz, p, M) {
+  var caixa = M.h("div", { class: "lc" });
+  var tit = M.h("div", { class: "lc-tit" }, p.titulo || "");
+  if (p.titulo) caixa.appendChild(tit);
+  var linhas = [], checks = [], textos = [];
+  (p.itens || []).slice(0, 4).forEach(function (it) {
+    var ok = M.h("div", { class: "lc-ok", html: M.icone("check") });
+    var tx = M.h("div", { class: "lc-txt" }, it);
+    var lin = M.h("div", { class: "lc-item" }, ok, tx);
+    caixa.appendChild(lin);
+    linhas.push(lin); checks.push(ok.querySelector("path")); textos.push(tx);
+  });
+  raiz.appendChild(caixa);
+  textos.forEach(function (t) { M.caber(t, 64, 40); });
+  M.de(caixa, { y: 60, opacidade: 0 }, 0, 0.45, "saida4");
+  if (p.titulo) M.revelar(tit, 0.12, 0.45, "esquerda");
+  M.de(linhas, { x: -70, opacidade: 0 }, 0.34, 0.4, "saida4", 0.2);
+  M.tracar(checks, 0.42, 0.35, "suave", 0.2);
+});
+</script>

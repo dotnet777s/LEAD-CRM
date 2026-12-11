@@ -1,0 +1,88 @@
+{% extends "captacao/base.html" %}
+{% load static %}
+{% block title %}TopCar · Studio · Modelos visuais{% endblock %}
+{% block titulo %}Studio{% endblock %}
+{% block content %}
+{% include "captacao/_abas.html" with grupo="estudio" ativa="modelos_visuais" %}
+<div class="pg ms">
+  <div class="titulo-pg">
+    <div><h1>Modelos visuais</h1><small>As peças animadas que vão por cima dos takes: abertura, ficha, equipamentos, preço, selos e chamada final. O Diretor de arte escolhe a melhor para cada cena; as criadas pela IA só entram nos vídeos depois que você aprova.</small></div>
+  </div>
+
+  {% for m in messages %}<p class="ia-aviso {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+  {% if erro %}
+  <div class="ia-alerta" role="alert"><svg class="i" aria-hidden="true"><use href="#s-bell"/></svg><div><b>O Studio não respondeu</b><br>{{ erro }}</div></div>
+  {% else %}
+  {% if not motor.html %}<p class="ms-motor" role="note"><b>Motor HTML desligado neste servidor.</b> {{ motor.motivo }} As prévias abaixo funcionam (rodam no seu navegador), mas os vídeos e os modelos novos precisam dele.</p>{% endif %}
+
+  {% if gestor %}
+  <form method="post" action="{% url 'captacao:mesa_modelo_propor' 'propor' %}" class="ms-pedir ms-propor">{% csrf_token %}
+    <div class="ms-pedir-cab">
+      <span class="ms-pedir-ic" aria-hidden="true"><svg class="i"><use href="#s-image"/></svg></span>
+      <div><h2>Pedir um modelo novo ao Diretor de arte</h2><p>A IA cria, testa num navegador (áreas que o Instagram cobre, textos que cabem) e deixa aqui esperando você.</p></div>
+    </div>
+    <div class="ms-pedir-campos">
+      <label class="ms-campo"><span>Para qual cena</span>
+        <select name="papel">{% for k, nome in papeis.items %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select></label>
+      <label class="ms-campo ms-nota"><span>Estilo que você quer <em>(opcional)</em></span>
+        <input type="text" name="pedido" maxlength="300" placeholder="Ex.: preço com cara de etiqueta de vitrine, número bem grande"></label>
+      <button class="btn ms-ir"{% if criando or not motor.html %} disabled{% endif %}>{% if criando %}Criando…{% else %}Criar modelo{% endif %}</button>
+    </div>
+    {% if criando %}<p class="ms-mudo ms-criando"><span class="ms-roda pq" aria-hidden="true"></span>O Diretor de arte está criando{% if diretor.pedido %}: “{{ diretor.pedido }}”{% endif %}. Leva alguns minutos — atualize a página depois.</p>
+    {% elif diretor.erro %}<p class="ms-erro">{{ diretor.erro }}</p>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if propostos %}
+  <section class="ms-bloco ms-esperando" aria-labelledby="ms-prop-t">
+    <header class="ms-bloco-cab"><h2 id="ms-prop-t">Esperando sua aprovação ({{ propostos|length }})</h2><small>Confira ao vivo. Use ▦ dentro da prévia para ver as áreas que o Instagram cobre.</small></header>
+    <div class="ms-mods">
+      {% for m in propostos %}
+      <article class="ms-mod novo">
+        <div class="ms-tela"><iframe src="{% url 'captacao:mesa_previa' %}?modelo={{ m.id }}" sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="Prévia ao vivo: {{ m.nome }}"></iframe></div>
+        <div class="ms-mod-tx">
+          <b>{{ m.nome }}</b><small>{{ m.papel_txt }} · criado pela IA {{ m.quando }}</small>
+          {% if m.descricao %}<p>{{ m.descricao }}</p>{% endif %}
+          {% if m.pedido %}<p class="ms-mudo">Pedido: “{{ m.pedido }}”</p>{% endif %}
+          <p class="ms-probs" data-problemas hidden></p>
+        </div>
+        {% if gestor %}
+        <div class="ms-mod-bt">
+          <form method="post" action="{% url 'captacao:mesa_modelo_acao' m.id 'aprovar' %}">{% csrf_token %}<button class="btn sm"><svg class="i" aria-hidden="true"><use href="#s-check"/></svg>Aprovar</button></form>
+          <form method="post" action="{% url 'captacao:mesa_modelo_acao' m.id 'recusar' %}">{% csrf_token %}<button class="btn red sm">Recusar</button></form>
+        </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="ms-bloco" aria-labelledby="ms-bib-t">
+    <header class="ms-bloco-cab"><h2 id="ms-bib-t">Biblioteca ({{ biblioteca|length }})</h2><small>Na ordem em que aparecem num vídeo. Toque para ver animado.</small></header>
+    {% if biblioteca %}
+    <div class="ms-mods">
+      {% for m in biblioteca %}
+      <article class="ms-mod">
+        <div class="ms-tela" data-ao-vivo="{% url 'captacao:mesa_previa' %}?modelo={{ m.id }}" data-titulo="Prévia ao vivo: {{ m.nome }}">
+          {% if m.miniatura_url %}<img src="{{ m.miniatura_url }}" alt="" loading="lazy">{% endif %}
+          <button type="button" class="ms-play" data-tocar aria-label="Ver {{ m.nome }} animado"><svg class="i" aria-hidden="true"><use href="#s-play"/></svg></button>
+        </div>
+        <div class="ms-mod-tx"><span class="ms-papel-tag">{{ m.papel_txt }}</span><b>{{ m.nome }}</b><small>{% if m.origem == 'ia' %}Criado pela IA{% else %}Da casa{% endif %}</small>{% if m.descricao %}<p>{{ m.descricao }}</p>{% endif %}</div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="ms-vazio"><svg class="i" aria-hidden="true"><use href="#s-image"/></svg><b>Nenhum modelo aprovado</b><small>Os modelos da casa aparecem aqui quando o Studio está no ar.</small></div>
+    {% endif %}
+  </section>
+
+  {% if recusados %}
+  <details class="ms-recusados"><summary>Recusados ({{ recusados|length }})</summary>
+    <ul>{% for m in recusados %}<li><b>{{ m.nome }}</b> · {{ m.papel_txt }}{% if m.motivo %} — {{ m.motivo }}{% endif %}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'captacao/mesa.js' %}?v={{ v_estatico }}"></script>{% endblock %}

@@ -128,7 +128,7 @@ class IrParaStudioView(LoginRequiredMixin, View):
 class StudioMidiaView(LoginRequiredMixin, View):
     """Entrega vídeos, capas, takes e áudios do Studio pelo endereço do CRM, para quem está logado.
     Em produção o servidor web encaminha /studio/ direto ao Studio e esta tela nem é chamada."""
-    PASTAS = ("previa", "renders", "media", "biblioteca", "marca", "refmedia")
+    PASTAS = ("previa", "renders", "media", "biblioteca", "marca", "refmedia", "mesa")
 
     def get(self, request, caminho):
         partes = caminho.split("/")

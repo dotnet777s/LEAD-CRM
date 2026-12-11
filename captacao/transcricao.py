@@ -1,7 +1,9 @@
-"""Transcrição automática dos áudios que o cliente manda no WhatsApp (Gemini).
+"""Transcrição automática dos áudios do WhatsApp (Gemini).
 
-Roda no worker, uma mensagem por vez. Falha não trava a conversa: tenta até TENTATIVAS vezes e depois deixa o áudio sem texto
-(a IA então pede ao cliente que escreva, e o atendente ouve)."""
+Roda no worker, uma mensagem por vez. Áudio do cliente vem primeiro (a IA espera por ele para responder). Falha não trava a conversa:
+tenta até TENTATIVAS vezes e depois deixa o áudio sem texto (a IA então pede ao cliente que escreva, e o atendente ouve).
+Áudio que a equipe manda (CRM ou celular) também vira texto, sem pressa (um por minuto): a IA entende o que foi dito na conversa
+e a análise semanal aprende o jeito de falar da equipe."""
 import logging
 from datetime import timedelta
 
@@ -14,6 +16,7 @@ from .models import WhatsAppMensagem
 log = logging.getLogger(__name__)
 TENTATIVAS = 3
 IDADE_MAXIMA = timedelta(days=2)
+IDADE_MAXIMA_EQUIPE = timedelta(days=30)     # o WhatsApp apaga mídias antigas; mais velho que isso quase sempre falha
 LIMITE_BYTES = 6 * 1024 * 1024
 PEDIDO = ("Transcreva fielmente, em português do Brasil, o que a pessoa fala neste áudio. Devolva só o texto falado, sem comentários, "
           "sem aspas e sem resumir. Mantenha números, nomes de carros e valores como foram ditos. Se não houver fala ou não entender, "
@@ -74,6 +77,26 @@ def rodar(agora=None, chamar=None):
     if not (chamar or settings.GEMINI_API_KEY):
         return None
     msg = pendentes(agora).order_by("criado_em").first()
+    if not msg:
+        return None
+    return "transcrito" if transcrever(msg, chamar) else "falhou"
+
+
+def pendentes_equipe(agora=None):
+    """Áudios que uma pessoa da loja mandou (CRM ou celular) ainda sem texto."""
+    agora = agora or timezone.now()
+    return WhatsAppMensagem.objects.filter(direcao="out", tipo="audio", automatica=False, origem__in=("", "celular"), midia_id__gt="",
+                                           transcricao="", apagada=False, transcricao_tentativas__lt=TENTATIVAS,
+                                           criado_em__gte=agora - IDADE_MAXIMA_EQUIPE)
+
+
+def rodar_equipe(agora=None, chamar=None):
+    """Transcreve um áudio da equipe, do mais novo para o mais antigo. Só quando nenhum áudio de cliente espera na fila."""
+    if not (chamar or settings.GEMINI_API_KEY):
+        return None
+    if pendentes(agora).exists():
+        return None
+    msg = pendentes_equipe(agora).order_by("-criado_em").first()
     if not msg:
         return None
     return "transcrito" if transcrever(msg, chamar) else "falhou"

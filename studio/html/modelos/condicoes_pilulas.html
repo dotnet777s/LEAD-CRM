@@ -1,0 +1,35 @@
+<meta name="modelo" content='{"id": "condicoes_pilulas", "nome": "Condições em pílulas", "papel": "condicao", "descricao": "Título curto e as condições de pagamento em pílulas que entram alternando os lados.", "legenda": "baixo", "exemplo": {"titulo": "Facilita pra você", "itens": ["Financiamento em até 60x", "Entrada no cartão em até 21x", "Seu carro ou moto na troca"]}}'>
+<style>
+.cp { position: absolute; left: 60px; right: 60px; bottom: 620px; }
+.cp-tit { font: 700 92px/0.96 var(--fonte); text-transform: uppercase; text-shadow: 0 8px 26px rgba(0, 0, 0, .55); white-space: nowrap; overflow: hidden; }
+.cp-tit b { color: var(--cor); }
+.cp-lista { margin-top: 22px; display: flex; flex-direction: column; gap: 16px; }
+.cp-pil { display: flex; align-items: center; gap: 22px; padding: 16px 30px 16px 16px; border-radius: 60px; background: rgba(12, 13, 14, .86); box-shadow: 0 14px 34px rgba(0, 0, 0, .4); }
+.cp-pil:nth-child(even) { align-self: flex-end; }
+.cp-ico { flex: none; width: 84px; height: 84px; border-radius: 50%; background: var(--cor); color: var(--escuro); display: grid; place-items: center; font-size: 50px; }
+.cp-txt { font: 600 52px/1 var(--fonte); white-space: nowrap; overflow: hidden; max-width: 760px; }
+</style>
+<script>
+Motor.modelo("condicoes_pilulas", function (raiz, p, M) {
+  function icone(txt) {
+    txt = String(txt || "").toLowerCase();
+    if (/cart/.test(txt)) return "cartao";
+    if (/troca/.test(txt)) return "troca";
+    if (/garant|vistor|revis/.test(txt)) return "escudo";
+    return "dinheiro";
+  }
+  var palavras = String(p.titulo || "").split(/\s+/);
+  var tit = M.h("div", { class: "cp-tit" });
+  palavras.forEach(function (w, i) { tit.appendChild(i === palavras.length - 1 && palavras.length > 1 ? M.h("b", {}, w) : document.createTextNode(w + " ")); });
+  var pils = (p.itens || []).slice(0, 3).map(function (it) {
+    return M.h("div", { class: "cp-pil" }, M.h("div", { class: "cp-ico", html: M.icone(icone(it)) }), M.h("div", { class: "cp-txt" }, it));
+  });
+  var caixa = M.h("div", { class: "cp" }, tit, M.h("div", { class: "cp-lista" }, pils));
+  raiz.appendChild(caixa);
+  M.caber(tit, 96, 56);
+  pils.forEach(function (pl) { M.caber(pl.querySelector(".cp-txt"), 54, 36); });
+  M.revelar(tit, 0.04, 0.45, "esquerda");
+  pils.forEach(function (pl, i) { M.de(pl, { x: i % 2 ? 900 : -900 }, 0.3 + i * 0.2, 0.5, "saida4"); });
+  M.de(raiz.querySelectorAll(".cp-ico"), { escala: 0, rot: -90 }, 0.55, 0.5, "volta", 0.2);
+});
+</script>

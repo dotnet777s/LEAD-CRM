@@ -5,7 +5,9 @@
 {% include "captacao/_abas.html" with grupo="estudio" ativa="esteira" %}
 <div class="pg">
   <p style="margin:0 0 10px"><a href="{% url 'captacao:estudio_esteira' %}" style="color:var(--mu);text-decoration:none">← Esteira</a>
-    {% if s.crm_id %} · <a href="{% url 'captacao:estudio_carros' %}" style="color:var(--mu);text-decoration:none">Carros e takes</a>{% endif %}</p>
+    {% if s.crm_id %} · <a href="{% url 'captacao:estudio_carros' %}" style="color:var(--mu);text-decoration:none">Carros e takes</a>{% endif %}
+    {% if s.mesa %} · <a href="{% url 'captacao:mesa_trabalho' s.mesa %}" style="color:var(--mu);text-decoration:none">Trabalho na mesa</a>{% endif %}</p>
+  {% for m in messages %}<p class="ia-aviso {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
   {% if erro %}<div class="box err">⚠ {{ erro }}</div>{% else %}{% include "captacao/_peca_pagina.html" %}{% endif %}
 </div>
 <style>

@@ -1,7 +1,10 @@
 """Leads da OLX por e-mail. Os três formatos abaixo seguem e-mails reais da OLX (nomes, telefones e ids trocados)."""
+from datetime import datetime, timedelta, timezone as dt_timezone
 from email.message import EmailMessage
+from unittest import mock
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from captacao import portais
 from captacao.models import Historico, Lead, PortalMensagem
@@ -129,6 +132,12 @@ class OlxTests(TestCase):
         self.assertEqual(r.status, PortalMensagem.Status.SEM_TELEFONE)
         self.assertEqual(Lead.objects.count(), 0)
 
+    def test_aviso_de_anuncio_e_ignorado_e_mensagem_do_chat_fica_para_revisao(self):
+        aviso = portais.processar(email_de(OLX, "Seu anúncio vai expirar em breve", "Renove agora e continue recebendo contatos pelo chat.", "<av@x>"))
+        chat = portais.processar(email_de(OLX, "Oba! Tem mensagem nova para você sobre: Volkswagen Gol", "Responda pelo chat da OLX.", "<ch@x>"))
+        self.assertEqual((aviso.status, chat.status), (PortalMensagem.Status.IGNORADO, PortalMensagem.Status.SEM_TELEFONE))
+        self.assertEqual(Lead.objects.count(), 0)
+
     def test_outros_portais_so_registram_por_enquanto(self):
         for remetente in ("Napista <leads@napista.com.br>", "Mobiauto <x@mobiauto.com.br>", "Banco <a@banco.com>"):
             r = portais.processar(email_de(remetente, "Contato", WHATSAPP, f"<{remetente[:3]}@x>"))
@@ -150,3 +159,77 @@ class OlxTests(TestCase):
 
     def test_leitura_desligada_sem_credenciais(self):
         self.assertIsNone(portais.ler_caixa())
+
+
+class FalsoImap:
+    """Caixa de e-mail de mentira: guarda as buscas e o que foi aberto e marcado como lido."""
+    def __init__(self, emails):
+        self.emails, self.buscas, self.abertos, self.marcados = emails, [], [], []   # emails: {b"num": (chegou_em, EmailMessage)}
+
+    def login(self, usuario, senha):
+        return "OK", [b"ok"]
+
+    def select(self, pasta):
+        return "OK", [str(len(self.emails)).encode()]
+
+    def search(self, charset, *criterio):
+        self.buscas.append(criterio)
+        return "OK", [b" ".join(self.emails)]
+
+    def fetch(self, nums, partes):
+        if partes == "(INTERNALDATE)":
+            linhas = []
+            for n in nums.split(b","):
+                d = self.emails[n][0].astimezone(dt_timezone.utc)
+                data = f"{d.day:02d}-{portais.MESES_IMAP[d.month - 1]}-{d.year} {d:%H:%M:%S} +0000"
+                linhas.append(n + f' (INTERNALDATE "{data}")'.encode())
+            return "OK", linhas
+        self.abertos.append(nums)
+        return "OK", [(nums + b" (BODY[] {1}", self.emails[nums][1].as_bytes()), b")"]
+
+    def store(self, num, flags, valor):
+        self.marcados.append(num)
+
+    def logout(self):
+        return "BYE", [b""]
+
+
+CAIXA = dict(PORTAIS_IMAP_HOST="imap.exemplo", PORTAIS_IMAP_USER="loja@exemplo.com", PORTAIS_IMAP_PASS="x", PORTAIS_IMAP_PASTA="INBOX",
+             PORTAIS_IMAP_JANELA_H=24, PORTAIS_IMAP_DESDE="", PORTAIS_ATIVOS=("olx",))
+
+
+@override_settings(**CAIXA)
+class CaixaDeEntradaTests(TestCase):
+    def test_caixa_pessoal_so_abre_portal_ligado_que_chegou_na_janela(self):
+        agora = timezone.now()
+        caixa = FalsoImap({b"7": (agora - timedelta(hours=30), email_de(OLX, "x", WHATSAPP, "<velho@x>")),
+                           b"8": (agora - timedelta(hours=1), email_de(OLX, "x", INTERESSADO, "<novo@x>"))})
+        with mock.patch("captacao.portais.imaplib.IMAP4_SSL", return_value=caixa):
+            self.assertEqual(portais.ler_caixa(agora=agora), (1, 0))
+        criterio = caixa.buscas[0]
+        self.assertEqual(criterio[:2], ("UNSEEN", "SINCE"))
+        self.assertIn('"olx.com.br"', criterio)                  # só remetente de portal: e-mail pessoal nem aparece na busca
+        self.assertIn('"olxbr.com.br"', criterio)
+        self.assertNotIn('"napista.com.br"', criterio)           # portal desligado também não
+        self.assertEqual((caixa.abertos, caixa.marcados), ([b"8"], [b"8"]))   # o de 30 h atrás nem é aberto
+        self.assertEqual(Lead.objects.get().telefone, "5581971086187")
+
+    @override_settings(PORTAIS_IMAP_PASTA="OLX")
+    def test_pasta_propria_le_tudo_da_janela_com_data_em_ingles(self):
+        agora = datetime(2026, 12, 10, 15, 0, tzinfo=dt_timezone.utc)             # 12h em Recife
+        self.assertEqual(portais.criterio_busca(agora), ["UNSEEN", "SINCE", "09-Dec-2026"])
+
+    def test_desde_corta_o_que_chegou_antes(self):
+        agora = datetime(2026, 12, 10, 15, 0, tzinfo=dt_timezone.utc)
+        with self.settings(PORTAIS_IMAP_DESDE="2026-12-10T10:00"):
+            self.assertEqual(portais.inicio_da_leitura(agora), datetime(2026, 12, 10, 13, 0, tzinfo=dt_timezone.utc))
+        with self.settings(PORTAIS_IMAP_DESDE="2026-12-10"):
+            self.assertEqual(portais.inicio_da_leitura(agora), datetime(2026, 12, 10, 3, 0, tzinfo=dt_timezone.utc))
+        with self.settings(PORTAIS_IMAP_DESDE="ontem"):                             # mal escrito: vale só a janela
+            self.assertEqual(portais.inicio_da_leitura(agora), agora - timedelta(hours=24))
+
+    @override_settings(PORTAIS_ATIVOS=())
+    def test_sem_portal_ligado_nem_conecta(self):
+        with mock.patch("captacao.portais.imaplib.IMAP4_SSL") as imap:
+            self.assertEqual(portais.ler_caixa(), (0, 0))
+        imap.assert_not_called()

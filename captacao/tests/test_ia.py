@@ -52,6 +52,17 @@ class JanelaETextoTests(TestCase):
         self.assertTrue(c.na_janela_automatica(DOM_10H))
         self.assertTrue(c.na_janela_automatica(datetime(2026, 11, 24, 6, 0, tzinfo=tz.utc)))    # 03h de terça
 
+    def test_a_qualquer_hora_ignora_horario_e_domingo(self):
+        c = ConfigIA.obter()
+        c.auto_sempre, c.auto_domingo = True, False
+        c.save()
+        for quando in (SEG_10H, SEG_20H, DOM_10H):
+            self.assertTrue(c.na_janela_automatica(quando))
+        c.auto_sempre = False
+        c.save()
+        self.assertFalse(c.na_janela_automatica(SEG_10H))
+        self.assertFalse(c.na_janela_automatica(DOM_10H))      # sem "domingo o dia todo", domingo de manhã fica de fora
+
     def test_mascara_telefone_email_e_cpf(self):
         t = ia.mascarar("me liga (81) 99999-8888 ou joao@x.com, cpf 123.456.789-09")
         self.assertNotIn("9999", t)
@@ -234,6 +245,17 @@ class FilaTests(TestCase):
         self.assertEqual(saida.origem, "ia")
         self.assertTrue(saida.automatica)
 
+    def test_a_qualquer_hora_responde_sozinha_de_dia_e_so_sugere_fora_do_horario(self):
+        self.modo("automatico")
+        l, _ = lead_com_mensagem(quando=SEG_10H - timedelta(minutes=1))
+        self.assertEqual(ia.rodar(SEG_10H, Falso(fala("Oi, Maria!"))), "sugestao")           # 10h, só no horário: apenas sugere
+        SugestaoIA.objects.all().delete()
+        c = ConfigIA.obter()
+        c.auto_sempre = True
+        c.save()
+        self.assertEqual(ia.rodar(SEG_10H, Falso(fala("Oi, Maria!"))), "automatica")         # a qualquer hora: sai sozinha
+        self.assertEqual(SugestaoIA.objects.get().status, "aguardando")
+
     def test_humano_respondeu_antes_cancela_o_envio(self):
         self.modo("automatico")
         l, _ = lead_com_mensagem(quando=SEG_20H - timedelta(minutes=1))
@@ -352,6 +374,49 @@ class TelasTests(TestCase):
         self.assertEqual(ia.prompt_ativo().texto, "Novo prompt")
         self.assertEqual(ia.prompt_ativo().versao, 2)
 
+    def test_botoes_de_modo_ligam_a_ia_na_hora_sem_mexer_no_resto(self):
+        c = ConfigIA.obter()
+        c.auto_das, c.visita_ate = 19, 17
+        c.save()
+        r = self.client.post("/ia/", {"acao": "modo", "modo": "sempre"})
+        self.assertEqual(r.status_code, 302)
+        c.refresh_from_db()
+        self.assertEqual((c.modo, c.auto_sempre, c.auto_das, c.visita_ate), ("automatico", True, 19, 17))
+        self.assertTrue(c.na_janela_automatica(SEG_10H))
+        self.client.post("/ia/", {"acao": "modo", "modo": "horario"})
+        c.refresh_from_db()
+        self.assertEqual((c.modo, c.auto_sempre, c.auto_das), ("automatico", False, 19))
+        self.assertFalse(c.na_janela_automatica(SEG_10H))
+        self.client.post("/ia/", {"acao": "modo", "modo": "sugerir"})
+        c.refresh_from_db()
+        self.assertEqual((c.modo, c.auto_das, c.visita_ate), ("sugerir", 19, 17))
+        self.client.post("/ia/", {"acao": "modo", "modo": "desligado"})
+        c.refresh_from_db()
+        self.assertEqual(c.modo, "desligado")
+        self.client.post("/ia/", {"acao": "modo", "modo": "qualquer-coisa"})                    # valor inválido não muda nada
+        c.refresh_from_db()
+        self.assertEqual(c.modo, "desligado")
+
+    def test_pagina_mostra_o_estado_e_o_cartao_das_configuracoes(self):
+        self.client.post("/ia/", {"acao": "modo", "modo": "sempre"})
+        r = self.client.get("/ia/")
+        self.assertContains(r, "IA respondendo sozinha")
+        self.assertContains(r, "a qualquer dia e hora")
+        self.assertContains(r, 'href="/ia/"')                                                  # aba "IA de atendimento"
+        self.assertContains(self.client.get("/configuracoes/"), "Responde sozinha, a qualquer hora")
+        c = ConfigIA.obter()
+        c.modo, c.auto_sempre, c.auto_das, c.auto_ate, c.auto_domingo = "automatico", False, 8, 8, False      # janela vazia: sempre fora do horário
+        c.save()
+        self.assertContains(self.client.get("/ia/"), "IA em espera")
+        self.assertContains(self.client.get("/configuracoes/"), "Responde sozinha, só no horário")
+        self.client.post("/ia/", {"acao": "modo", "modo": "desligado"})
+        self.assertContains(self.client.get("/ia/"), "IA desligada")
+
+    def test_limites_dos_numeros_da_tela(self):
+        self.client.post("/ia/", {"acao": "config", "max_trocas": "40", "antecedencia_h": "48", "vagas_por_horario": "20", "visita_de": "99"})
+        c = ConfigIA.obter()
+        self.assertEqual((c.max_trocas, c.antecedencia_h, c.vagas_por_horario, c.visita_de), (40, 48, 20, 23))
+
     def test_chat_mostra_sugestao_e_envio_registra_o_uso(self):
         c = ConfigIA.obter(); c.modo = "sugerir"; c.save()
         l, m = lead_com_mensagem()
@@ -407,6 +472,96 @@ class MelhoriasTests(TestCase):
         self.assertEqual(atual.versao, m.prompt_versao)
         self.assertIn("Responda direto, sem elogiar.", atual.texto)
         self.assertIn(ia.MARCA_REGRAS, atual.texto)
+
+    def test_analise_tambem_le_o_que_a_equipe_escreve(self):
+        l = Lead.objects.create(nome="Maria", telefone="5581999998888")
+        def troca(pergunta, resposta, origem="", automatica=False, minutos=0):
+            quando = timezone.now() - timedelta(hours=2, minutes=minutos)
+            WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="in", texto=pergunta, criado_em=quando)
+            return WhatsAppMensagem.objects.create(lead=l, telefone=l.telefone, direcao="out", texto=resposta, origem=origem, automatica=automatica,
+                                                   tipo="text", status="sent", criado_em=quando + timedelta(minutes=1))
+        troca("tem Onix? meu fone 81 99999-1234", "Oi! Temos sim, quer passar aqui hoje pra ver?", minutos=40)
+        troca("e a entrada?", "Fechou, vou ver aqui pra você, um minutinho", origem="celular", minutos=30)
+        troca("e o valor?", "Mensagem de follow-up da sequência", origem="followup", minutos=20)
+        troca("qual horario?", "Resposta automática da própria IA aqui", automatica=True, minutos=10)
+        pares = ia.respostas_da_equipe(timezone.now() - timedelta(days=2))
+        self.assertEqual([p["equipe_respondeu"] for p in pares], ["Fechou, vou ver aqui pra você, um minutinho", "Oi! Temos sim, quer passar aqui hoje pra ver?"])
+        self.assertIn("[telefone]", pares[1]["cliente_disse"])
+        vistos = {}
+        self.assertEqual(ia.analisar(chamar=lambda s, p: vistos.update(pedido=p) or []), 0)          # 2 respostas: pouco material
+        for i in range(9):
+            troca(f"pergunta {i}", f"Resposta da equipe numero {i} aqui", minutos=50 + 3 * i)
+        ia.analisar(chamar=lambda s, p: vistos.update(sistema=s, pedido=p) or [{"titulo": "Tom da equipe", "regra": "Fale curto e com um emoji."}])
+        self.assertIn("equipe_respondeu", vistos["pedido"])
+        self.assertIn("soar como uma pessoa da equipe", vistos["sistema"])
+
+    def _msg(self, lead, direcao, texto="", minutos=0, **kw):
+        return WhatsAppMensagem.objects.create(lead=lead, telefone=lead.telefone, direcao=direcao, texto=texto,
+                                               criado_em=timezone.now() - timedelta(minutes=minutos), **kw)
+
+    def test_equipe_em_pedacos_e_audio_transcrito_dos_dois_lados(self):
+        l = Lead.objects.create(nome="Ana", telefone="5581999997777")
+        self._msg(l, "in", "oi", 60)
+        self._msg(l, "in", "tem argo?", 59)
+        self._msg(l, "out", "Oi, Ana! Temos sim", 58, status="sent")
+        self._msg(l, "out", "[áudio]", 57, tipo="audio", origem="celular", status="sent", transcricao="o argo tá aqui, quer vir ver amanhã?")
+        self._msg(l, "in", "[áudio]", 30, tipo="audio", transcricao="e aceita moto na troca?")
+        self._msg(l, "out", "Aceitamos sim! Me manda o modelo e o ano dela", 29, status="sent")
+        self._msg(l, "out", "[áudio]", 28, tipo="audio", origem="celular", status="sent")      # ainda sem transcrição: fica de fora
+        pares = ia.respostas_da_equipe(timezone.now() - timedelta(days=1))
+        self.assertEqual(pares, [
+            {"cliente_disse": "(áudio) e aceita moto na troca?", "equipe_respondeu": "Aceitamos sim! Me manda o modelo e o ano dela"},
+            {"cliente_disse": "oi\ntem argo?", "equipe_respondeu": "Oi, Ana! Temos sim\n(áudio) o argo tá aqui, quer vir ver amanhã?"},
+        ])
+
+    def test_comparacoes_trazem_o_que_a_equipe_fez_no_lugar_da_ia(self):
+        l = Lead.objects.create(nome="Ana", telefone="5581999997777")
+        def sugestao(pergunta, minutos, status, texto="Ótima pergunta! Vou ver para você.", final=""):
+            gatilho = self._msg(l, "in", pergunta, minutos)
+            return SugestaoIA.objects.create(lead=l, gatilho=gatilho, texto=texto, final=final, status=status,
+                                             criado_em=gatilho.criado_em + timedelta(seconds=10))
+        sugestao("qual a entrada?", 90, "pendente")
+        self._msg(l, "out", "A entrada depende do banco, mas a partir de 20% já dá", 88, status="sent")
+        sugestao("aceita cartão?", 80, "descartada", texto="Aceitamos sim no cartão!")
+        sugestao("e a garantia?", 70, "expirada", texto="Tem garantia sim.")
+        self._msg(l, "in", "oi??", 69)                                          # o cliente escreveu de novo antes de alguém responder
+        sugestao("posso ir sábado?", 60, "editada", texto="Pode sim!", final="Pode sim, sábado até as 17h")
+        self._msg(l, "out", "Pode sim, sábado até as 17h", 59, status="sent")     # saiu da sugestão: não conta como resposta da equipe
+        mat = ia.material_da_analise()
+        feitos = {c["cliente_disse"]: c["atendente_fez"] for c in mat["comparacoes"]}
+        self.assertEqual(feitos, {
+            "qual a entrada?": "não usou a sugestão e respondeu: A entrada depende do banco, mas a partir de 20% já dá",
+            "aceita cartão?": "descartou",
+            "posso ir sábado?": "editou e enviou: Pode sim, sábado até as 17h",
+        })
+        self.assertEqual([p["equipe_respondeu"] for p in mat["respostas_da_equipe"]], ["A entrada depende do banco, mas a partir de 20% já dá"])
+
+    def test_conversa_perdida_entra_com_o_motivo(self):
+        l = Lead.objects.create(nome="Ana", telefone="5581999997777", etapa="perdido", motivo_perda="preco")
+        self._msg(l, "in", "quanto é o argo?", 30)
+        self._msg(l, "out", "Oi, Ana! Está 59.900, quer vir ver?", 29, status="sent")
+        self._msg(l, "in", "achei caro", 20)
+        conversas = ia.material_da_analise()["conversas_com_resultado"]
+        self.assertEqual(len(conversas), 1)
+        self.assertEqual(conversas[0]["resultado"], "perdido (Preço)")
+        self.assertIn("cliente: achei caro", conversas[0]["conversa"])
+        self.assertIn("equipe: Oi, Ana!", conversas[0]["conversa"])
+
+    def test_analise_manda_as_recusadas_e_nao_repete_regra_que_ja_existe(self):
+        from captacao.models import MelhoriaIA, PromptIA
+        self.corrigidas()
+        PromptIA.objects.create(versao=1, texto=ia.PROMPT_PADRAO + f"\n\n{ia.MARCA_REGRAS}\n- Pergunte se é compra ou troca.")
+        MelhoriaIA.objects.create(titulo="CPF", regra="Peça o CPF do cliente para simular.", status="recusada")
+        vistos = {}
+        n = ia.analisar(chamar=lambda s, p: vistos.update(pedido=p) or [
+            {"titulo": "a", "regra": "Pergunte se é compra ou troca!"},
+            {"titulo": "b", "regra": "Peça o CPF do cliente para simular"},
+            {"titulo": "c", "regra": "Responda em até duas linhas."}, "lixo"])
+        self.assertEqual(n, 1)
+        self.assertEqual(MelhoriaIA.objects.filter(status="pendente").get().titulo, "c")
+        self.assertIn("REGRAS JÁ RECUSADAS", vistos["pedido"])
+        self.assertIn("Peça o CPF do cliente para simular.", vistos["pedido"])
+        self.assertNotIn("audios_da_equipe", vistos["pedido"])
 
     def test_recusar_nao_mexe_no_prompt(self):
         from captacao.models import MelhoriaIA

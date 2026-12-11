@@ -3,38 +3,96 @@
 {% block titulo %}IA de atendimento{% endblock %}
 {% block content %}
 {% include "captacao/_abas.html" with grupo="config" ativa="ia" %}
-<div class="pg">
-  {% for m in messages %}<p class="ok-msg">{{ m }}</p>{% endfor %}
-  <p><a class="btn sec sm" href="{% url 'captacao:ia_melhorias' %}">Sugestões da IA{% if n_melhorias %} ({{ n_melhorias }}){% endif %}</a></p>
-  {% if not chave_ok %}<div class="box" style="margin-bottom:12px;color:var(--danger)">Falta a chave <b>GEMINI_API_KEY</b> no arquivo .env do servidor. Sem ela a IA não responde.</div>{% endif %}
-  <form method="post" class="box cfg">{% csrf_token %}
-    <h2>Como a IA trabalha</h2>
-    {% for valor, rotulo in modos %}<label class="chk"><input type="radio" name="modo" value="{{ valor }}" {% if cfg.modo == valor %}checked{% endif %}> {{ rotulo }}</label>{% endfor %}
-    <small style="color:var(--mu)">Fora da janela abaixo, no modo automático ela só sugere. Se alguém da loja escrever, ela para naquela conversa. Agora: {% if na_janela %}dentro da janela automática{% else %}fora da janela automática{% endif %}.</small>
+<div class="pg ia">
+  <div class="titulo-pg">
+    <div><h1>IA de atendimento</h1><small>Atende o cliente no WhatsApp e leva para a visita. Quando alguém da loja escreve, ela para naquela conversa.</small></div>
+    <a class="btn sec sm" href="{% url 'captacao:ia_melhorias' %}"><svg class="i" aria-hidden="true"><use href="#s-edit"/></svg>Sugestões da IA{% if n_melhorias %}<b class="ia-bolinha">{{ n_melhorias }}</b>{% endif %}</a>
+  </div>
 
-    <h2 style="margin-top:14px">Responde sozinha</h2>
-    <label>Das <input type="number" name="auto_das" min="0" max="23" value="{{ cfg.auto_das }}" style="width:70px"> h até as <input type="number" name="auto_ate" min="0" max="23" value="{{ cfg.auto_ate }}" style="width:70px"> h</label>
-    <label class="chk"><input type="checkbox" name="auto_domingo" {% if cfg.auto_domingo %}checked{% endif %}> Domingo o dia todo</label>
+  {% for m in messages %}<p class="ia-aviso {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+  {% if not chave_ok %}<div class="ia-alerta" role="alert"><svg class="i" aria-hidden="true"><use href="#s-bell"/></svg><div><b>Falta a chave GEMINI_API_KEY</b><br>Ela fica no arquivo .env do servidor. Sem ela a IA não responde nem sugere.</div></div>{% endif %}
 
-    <h2 style="margin-top:14px">Visitas que ela pode marcar</h2>
-    <label>A partir das <input type="number" name="visita_de" min="0" max="23" value="{{ cfg.visita_de }}" style="width:70px"> h · seg a sex até <input type="number" name="visita_ate" min="0" max="23" value="{{ cfg.visita_ate }}" style="width:70px"> h · sábado até <input type="number" name="visita_ate_sabado" min="0" max="23" value="{{ cfg.visita_ate_sabado }}" style="width:70px"> h</label>
-    <label class="chk"><input type="checkbox" name="visita_domingo" {% if cfg.visita_domingo %}checked{% endif %}> Marca visitas aos domingos</label>
-    <label>Visitas ao mesmo tempo <input type="number" name="vagas_por_horario" min="1" max="20" value="{{ cfg.vagas_por_horario }}" style="width:70px"> · antecedência mínima <input type="number" name="antecedencia_h" min="0" max="48" value="{{ cfg.antecedencia_h }}" style="width:70px"> h · chama uma pessoa após <input type="number" name="max_trocas" min="2" max="40" value="{{ cfg.max_trocas }}" style="width:70px"> respostas automáticas</label>
+  <section class="ia-estado {{ estado.cor }}" aria-live="polite">
+    <span class="ia-ponto" aria-hidden="true"></span>
+    <div><b>{{ estado.titulo }}</b><p>{{ estado.texto }}</p></div>
+  </section>
 
-    <h2 style="margin-top:14px">Prompt (versão {{ prompt.versao }})</h2>
-    <textarea name="prompt" rows="18" style="width:100%;font-family:inherit">{{ prompt.texto }}</textarea>
-    <input type="text" name="nota" placeholder="O que mudou (opcional)" maxlength="200" style="width:100%;margin-top:6px">
-    <small style="color:var(--mu)">Ao mudar o texto, nasce uma nova versão. As anteriores ficam guardadas abaixo.</small>
-    <p><button class="btn">Salvar</button></p>
+  <form method="post" class="ia-modos" aria-label="Como a IA trabalha">{% csrf_token %}<input type="hidden" name="acao" value="modo">
+    {% for valor, titulo, texto, icone, avisa in cartoes %}
+    <button name="modo" value="{{ valor }}" class="ia-modo{% if valor == modo_atual %} on{% endif %}" aria-pressed="{% if valor == modo_atual %}true{% else %}false{% endif %}"
+            {% if avisa and valor != modo_atual %}onclick="return confirm('A IA vai responder os clientes sozinha, sem esperar ninguém aprovar. Ligar?')"{% endif %}>
+      <span class="ia-ic"><svg class="i" aria-hidden="true"><use href="#{{ icone }}"/></svg></span>
+      <b>{{ titulo }}</b><small>{{ texto }}</small>
+      <i class="ia-ok" aria-hidden="true"><svg class="i"><use href="#s-check"/></svg></i>
+    </button>{% endfor %}
   </form>
 
-  <div class="grid" style="margin-top:12px">
-    <div class="box"><h2>Últimos 30 dias</h2>
-      Enviadas sozinhas: <b>{{ auto }}</b><br>Sugestões usadas como estavam: <b>{{ usadas }}</b><br>Usadas com edição: <b>{{ editadas }}</b><br>Descartadas: <b>{{ descartadas }}</b><br>
-      {% if pct_aprovada is not None %}Aproveitamento das sugestões: <b>{{ pct_aprovada }}%</b><br>{% endif %}Passou para uma pessoa: <b>{{ passou }}</b> · Falhas: <b>{{ falhas }}</b></div>
-    <div class="box"><h2>Versões do prompt</h2>{% for v in versoes %}<p style="margin:0 0 6px">v{{ v.versao }} · {{ v.criado_em|date:"d/m H:i" }}{% if v.ativo %} · <b>ativa</b>{% endif %}{% if v.nota %} · {{ v.nota }}{% endif %}</p>{% endfor %}</div>
-  </div>
-  <div class="box" style="margin-top:12px"><h2>Últimas respostas</h2>
-    {% for s in recentes %}<p style="margin:0 0 8px"><b>{{ s.lead.nome }}</b> · {{ s.get_status_display }} · {{ s.criado_em|date:"d/m H:i" }}<br><small style="color:var(--mu)">{{ s.texto|default:s.erro|truncatechars:160 }}</small></p>{% empty %}<small style="color:var(--mu)">Nada ainda.</small>{% endfor %}</div>
+  <section class="ia-card">
+    <header><h2>Últimos 30 dias</h2></header>
+    <div class="ia-numeros">
+      <div class="ia-n"><b>{{ auto }}</b><span>Enviadas sozinhas</span></div>
+      <div class="ia-n"><b>{% if pct_aprovada is not None %}{{ pct_aprovada }}%{% else %}—{% endif %}</b><span>Sugestões aproveitadas</span></div>
+      <div class="ia-n"><b>{{ usadas }}</b><span>Usadas como estavam</span></div>
+      <div class="ia-n"><b>{{ editadas }}</b><span>Usadas com edição</span></div>
+      <div class="ia-n"><b>{{ descartadas }}</b><span>Descartadas</span></div>
+      <div class="ia-n"><b>{{ passou }}</b><span>Passaram para uma pessoa</span></div>
+      <div class="ia-n{% if falhas %} ruim{% endif %}"><b>{{ falhas }}</b><span>Falhas</span></div>
+    </div>
+  </section>
+
+  <form method="post" class="ia-form">{% csrf_token %}<input type="hidden" name="acao" value="config">
+    <section class="ia-card{% if modo_atual != 'horario' %} fraco{% endif %}">
+      <header>
+        <h2>Horário da resposta automática</h2>
+        <p>{% if modo_atual == 'horario' %}Em uso: fora do horário abaixo a IA só sugere.{% else %}Só vale no botão <b>Responde no horário</b>. Em “Responde sozinha” ela atende a qualquer hora.{% endif %}</p>
+      </header>
+      <div class="ia-grade">
+        <label class="ia-campo"><span>Responde sozinha a partir das</span><div class="ia-num"><input type="number" name="auto_das" min="0" max="23" value="{{ cfg.auto_das }}"><em>h</em></div></label>
+        <label class="ia-campo"><span>Até as</span><div class="ia-num"><input type="number" name="auto_ate" min="0" max="23" value="{{ cfg.auto_ate }}"><em>h</em></div></label>
+        <label class="ia-chk"><input type="checkbox" name="auto_domingo" {% if cfg.auto_domingo %}checked{% endif %}><span>Domingo o dia todo</span></label>
+      </div>
+    </section>
+
+    <section class="ia-card">
+      <header>
+        <h2>Visitas que ela pode marcar</h2>
+        <p>Só horários cheios, dentro do horário da loja e com vaga na agenda.</p>
+      </header>
+      <div class="ia-grade">
+        <label class="ia-campo"><span>Visitas a partir das</span><div class="ia-num"><input type="number" name="visita_de" min="0" max="23" value="{{ cfg.visita_de }}"><em>h</em></div></label>
+        <label class="ia-campo"><span>Segunda a sexta, até as</span><div class="ia-num"><input type="number" name="visita_ate" min="0" max="23" value="{{ cfg.visita_ate }}"><em>h</em></div></label>
+        <label class="ia-campo"><span>Sábado, até as</span><div class="ia-num"><input type="number" name="visita_ate_sabado" min="0" max="23" value="{{ cfg.visita_ate_sabado }}"><em>h</em></div></label>
+        <label class="ia-chk"><input type="checkbox" name="visita_domingo" {% if cfg.visita_domingo %}checked{% endif %}><span>Marca visitas aos domingos</span></label>
+        <label class="ia-campo"><span>Visitas ao mesmo tempo</span><div class="ia-num"><input type="number" name="vagas_por_horario" min="1" max="20" value="{{ cfg.vagas_por_horario }}"></div></label>
+        <label class="ia-campo"><span>Antecedência mínima</span><div class="ia-num"><input type="number" name="antecedencia_h" min="0" max="48" value="{{ cfg.antecedencia_h }}"><em>h</em></div></label>
+        <label class="ia-campo"><span>Chama uma pessoa após</span><div class="ia-num"><input type="number" name="max_trocas" min="2" max="40" value="{{ cfg.max_trocas }}"><em>respostas</em></div></label>
+      </div>
+    </section>
+
+    <section class="ia-card">
+      <header>
+        <h2>Como ela fala <span class="ia-selo">versão {{ prompt.versao }}</span></h2>
+        <p>É o roteiro que a IA segue. Ao mudar o texto nasce uma nova versão; as anteriores ficam guardadas.</p>
+      </header>
+      <textarea name="prompt" class="ia-prompt" rows="16" aria-label="Roteiro da IA">{{ prompt.texto }}</textarea>
+      <input type="text" name="nota" placeholder="O que mudou (opcional)" maxlength="200" aria-label="O que mudou">
+      <details class="ia-versoes"><summary>Versões anteriores</summary>
+        <ul class="ia-lista">{% for v in versoes %}<li><div class="ia-resp-t"><b>Versão {{ v.versao }}</b>{% if v.ativo %} <span class="ia-chip ok">em uso</span>{% endif %}{% if v.nota %}<p>{{ v.nota }}</p>{% endif %}</div><small>{{ v.criado_em|date:"d/m/Y H:i" }}</small></li>{% endfor %}</ul>
+      </details>
+    </section>
+
+    <div class="ia-salvar"><small class="ia-s1">Vale para horários, visitas e roteiro. Os botões de modo lá em cima já valem na hora.</small><small class="ia-s2">Você mudou algo e ainda não salvou.</small><button class="btn">Salvar alterações</button></div>
+  </form>
+
+  <section class="ia-card">
+    <header><h2>Últimas respostas</h2></header>
+    <ul class="ia-lista">
+      {% for s in recentes %}<li>
+        <div class="ia-resp-t"><a href="{% url 'captacao:conversas' %}?lead={{ s.lead_id }}">{{ s.lead.nome }}</a>
+          <p>{{ s.texto|default:s.erro|default:"—"|truncatechars:200 }}</p></div>
+        <div class="ia-resp-d"><span class="ia-chip {{ s.cor }}">{{ s.get_status_display }}</span><small>{{ s.criado_em|date:"d/m H:i" }}</small></div>
+      </li>{% empty %}<li class="ia-vazio-li"><small>Nada ainda. As respostas que a IA preparar aparecem aqui.</small></li>{% endfor %}
+    </ul>
+  </section>
 </div>
 {% endblock %}

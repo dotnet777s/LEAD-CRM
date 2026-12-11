@@ -12,11 +12,49 @@ from .models import ConfigIA, Lead, MelhoriaIA, PromptIA, SugestaoIA
 from .views_anuncios import SoGestor
 
 
-def _hora(valor, padrao):
+def _num(valor, padrao, minimo=0, maximo=23):
     try:
-        return min(23, max(0, int(valor)))
+        return min(maximo, max(minimo, int(valor)))
     except (TypeError, ValueError):
         return padrao
+
+
+def _hora(valor, padrao):
+    return _num(valor, padrao)
+
+
+# botão da tela -> (modo da loja, "a qualquer hora" ou só no horário; None = não mexe)
+MODOS = {"desligado": (ConfigIA.Modo.DESLIGADO, None), "sugerir": (ConfigIA.Modo.SUGERIR, None),
+         "sempre": (ConfigIA.Modo.AUTOMATICO, True), "horario": (ConfigIA.Modo.AUTOMATICO, False),
+         "automatico": (ConfigIA.Modo.AUTOMATICO, None)}          # "automatico" vem do formulário antigo
+COR_STATUS = {"usada": "ok", "automatica": "ok", "editada": "info", "pendente": "warn", "aguardando": "warn", "gerando": "warn",
+              "descartada": "", "expirada": "", "falhou": "ruim"}
+
+
+def modo_atual(cfg):
+    if cfg.modo == ConfigIA.Modo.AUTOMATICO:
+        return "sempre" if cfg.auto_sempre else "horario"
+    return cfg.modo
+
+
+def estado(cfg):
+    """O que a IA está fazendo agora, em palavras (cabeçalho da tela)."""
+    if cfg.modo == ConfigIA.Modo.DESLIGADO:
+        return {"cor": "", "titulo": "IA desligada", "texto": "Não responde nem sugere. Só atende as conversas em que você ligou a IA à mão."}
+    if cfg.modo == ConfigIA.Modo.SUGERIR:
+        return {"cor": "sugere", "titulo": "IA só sugerindo", "texto": "Prepara a resposta e o atendente revisa e envia. Nada sai sem uma pessoa."}
+    if cfg.na_janela_automatica():
+        quando = "a qualquer dia e hora" if cfg.auto_sempre else f"dentro do horário ({cfg.horario_txt()})"
+        return {"cor": "ligada", "titulo": "IA respondendo sozinha", "texto": f"Envia a resposta na hora, {quando}. Quando alguém da loja escreve, ela para naquela conversa."}
+    return {"cor": "espera", "titulo": "IA em espera", "texto": f"Fora do horário automático ({cfg.horario_txt()}). Até lá ela só sugere e o atendente envia."}
+
+
+def cartoes(cfg):
+    """Os quatro botões de modo: (valor, título, explicação, ícone, avisa antes de ligar)."""
+    return [("desligado", "Desligada", "Não responde nem sugere.", "s-pause", False),
+            ("sugerir", "Só sugere", "Prepara a resposta; o atendente revisa e envia.", "s-edit", False),
+            ("sempre", "Responde sozinha", "Envia na hora, a qualquer dia e hora, sem esperar ninguém.", "s-bolt", True),
+            ("horario", "Responde no horário", f"Sozinha {cfg.horario_txt()}. Fora dele, só sugere.", "s-hist", True)]
 
 
 class IAView(SoGestor, TemplateView):
@@ -30,25 +68,37 @@ class IAView(SoGestor, TemplateView):
         S = SugestaoIA.Status
         usadas, editadas, descartadas, auto = (cont.get(x, 0) for x in (S.USADA, S.EDITADA, S.DESCARTADA, S.AUTOMATICA))
         decididas = usadas + editadas + descartadas
-        ctx.update(cfg=cfg, modos=ConfigIA.Modo.choices, prompt=ia_atendimento.prompt_ativo(), versoes=PromptIA.objects.all()[:8],
-                   chave_ok=ia_atendimento.disponivel(), na_janela=cfg.na_janela_automatica(),
+        recentes = list(SugestaoIA.objects.select_related("lead")[:15])
+        for s in recentes:
+            s.cor = COR_STATUS.get(s.status, "")
+        ctx.update(cfg=cfg, estado=estado(cfg), modo_atual=modo_atual(cfg), cartoes=cartoes(cfg), prompt=ia_atendimento.prompt_ativo(),
+                   versoes=PromptIA.objects.all()[:8], chave_ok=ia_atendimento.disponivel(),
                    usadas=usadas, editadas=editadas, descartadas=descartadas, auto=auto, falhas=cont.get(S.FALHOU, 0),
                    pct_aprovada=round(100 * (usadas + editadas) / decididas) if decididas else None,
                    n_melhorias=MelhoriaIA.objects.filter(status="pendente").count(),
                    passou=Lead.objects.filter(ia_passou_em__gte=desde).count(),
-                   recentes=SugestaoIA.objects.select_related("lead")[:15])
+                   recentes=recentes)
         return ctx
 
     def post(self, request, *a, **kw):
         p, cfg = request.POST, ConfigIA.obter()
-        if p.get("modo") in dict(ConfigIA.Modo.choices):
-            cfg.modo = p["modo"]
+        escolha = MODOS.get(p.get("modo", ""))
+        if escolha:
+            cfg.modo = escolha[0]
+            if escolha[1] is not None:
+                cfg.auto_sempre = escolha[1]
+        if p.get("acao") == "modo":                      # botões de cima: só trocam o modo, valem na hora
+            cfg.save()
+            avisos = {"desligado": "IA desligada.", "sugerir": "IA só sugerindo: o atendente aprova cada resposta.",
+                      "sempre": "IA ligada: responde sozinha a qualquer dia e hora.", "horario": f"IA ligada: responde sozinha {cfg.horario_txt()}."}
+            messages.success(request, avisos.get(p.get("modo"), "IA atualizada."))
+            return redirect("captacao:ia")
         for campo, padrao in (("auto_das", 18), ("auto_ate", 6), ("visita_de", 8), ("visita_ate", 18), ("visita_ate_sabado", 17)):
             setattr(cfg, campo, _hora(p.get(campo), padrao))
         cfg.auto_domingo, cfg.visita_domingo = "auto_domingo" in p, "visita_domingo" in p
-        cfg.vagas_por_horario = max(1, _hora(p.get("vagas_por_horario"), 2))
-        cfg.antecedencia_h = _hora(p.get("antecedencia_h"), 2)
-        cfg.max_trocas = max(2, _hora(p.get("max_trocas"), 10))
+        cfg.vagas_por_horario = _num(p.get("vagas_por_horario"), 2, 1, 20)
+        cfg.antecedencia_h = _num(p.get("antecedencia_h"), 2, 0, 48)
+        cfg.max_trocas = _num(p.get("max_trocas"), 10, 2, 40)
         cfg.save()
         texto = (p.get("prompt") or "").strip()
         atual = ia_atendimento.prompt_ativo()
@@ -74,7 +124,9 @@ class IAMelhoriasView(SoGestor, TemplateView):
         if p.get("acao") == "analisar":
             try:
                 n = ia_atendimento.analisar()
-                messages.success(request, f"{n} sugestão(ões) nova(s)." if n else "Ainda há poucas conversas corrigidas para sugerir algo (mínimo 3).")
+                messages.success(request, f"{n} sugestão(ões) nova(s) para você decidir." if n else
+                                 "Nada novo para sugerir agora (é preciso ter 3 respostas da IA comparadas ou 10 respostas da equipe, "
+                                 "e as ideias repetidas ficam de fora).")
             except ia_atendimento.ErroIA as e:
                 messages.error(request, str(e))
             return redirect("captacao:ia_melhorias")

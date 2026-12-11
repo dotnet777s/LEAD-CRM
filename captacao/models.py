@@ -849,13 +849,14 @@ class ConfigIA(models.Model):
 
     class Modo(models.TextChoices):
         DESLIGADO = "desligado", "Desligada"
-        SUGERIR = "sugerir", "Só sugere (o atendente aprova)"
-        AUTOMATICO = "automatico", "Responde sozinha nos horários abaixo"
+        SUGERIR = "sugerir", "Só sugere"
+        AUTOMATICO = "automatico", "Responde sozinha"
 
     modo = models.CharField(max_length=10, choices=Modo.choices, default=Modo.DESLIGADO)
     auto_das = models.PositiveSmallIntegerField("Responde sozinha a partir das (h)", default=18)
     auto_ate = models.PositiveSmallIntegerField("até as (h)", default=6)
     auto_domingo = models.BooleanField("Domingo o dia todo", default=True)
+    auto_sempre = models.BooleanField("Responde sozinha a qualquer hora (sem depender do horário)", default=False, db_default=False)
     visita_de = models.PositiveSmallIntegerField("Visitas a partir das (h)", default=8)
     visita_ate = models.PositiveSmallIntegerField("Última visita termina às (h), seg a sex", default=18)
     visita_ate_sabado = models.PositiveSmallIntegerField("Sábado até (h)", default=17)
@@ -868,7 +869,18 @@ class ConfigIA(models.Model):
     def obter(cls):
         return cls.objects.get_or_create(pk=1)[0]
 
+    def horario_txt(self):
+        return f"das {self.auto_das}h às {self.auto_ate}h" + (" e domingo o dia todo" if self.auto_domingo else "")
+
+    def resumo(self):
+        """Em palavras, como a IA está configurada (usado no cartão de Configurações)."""
+        if self.modo == self.Modo.AUTOMATICO:
+            return "Responde sozinha, a qualquer hora" if self.auto_sempre else "Responde sozinha, só no horário"
+        return self.get_modo_display()
+
     def na_janela_automatica(self, agora=None):
+        if self.auto_sempre:
+            return True
         local = timezone.localtime(agora or timezone.now())
         if local.weekday() == 6 and self.auto_domingo:
             return True

@@ -1,0 +1,43 @@
+<meta name="modelo" content='{"id": "preco_contador", "nome": "Preço com contador", "papel": "preco", "descricao": "O preço sobe contando até o valor, um brilho passa por dentro dos números e as condições entram em seguida.", "legenda": "baixo", "fundo": "leve", "exemplo": {"rotulo": "Esse é o preço", "valor": "R$ 104.900", "numero": 104900, "condicoes": ["Financiamento em até 60x", "Carro ou moto na troca"]}}'>
+<style>
+.pc { position: absolute; left: 50px; right: 50px; bottom: 600px; text-align: center; }
+.pc-rot { display: flex; align-items: center; justify-content: center; gap: 22px; font: 700 54px/1 var(--fonte); text-transform: uppercase; letter-spacing: 4px; color: #fff; text-shadow: 0 4px 18px rgba(0, 0, 0, .6); }
+.pc-rot i { display: block; width: 80px; height: 5px; background: var(--cor); }
+.pc-valor { position: relative; margin-top: 8px; font: 700 214px/1 var(--fonte); white-space: nowrap; letter-spacing: -2px; }
+.pc-num { color: var(--cor); -webkit-text-stroke: 4px var(--escuro); paint-order: stroke fill; text-shadow: 0 14px 40px rgba(0, 0, 0, .55); }
+.pc-brilho { position: absolute; inset: 0; color: transparent; -webkit-text-stroke: 0; pointer-events: none;
+             background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .95) 50%, transparent 62%) no-repeat; background-size: 60% 100%;
+             -webkit-background-clip: text; background-clip: text; }
+.pc-conds { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 22px; }
+.pc-cond { padding: 12px 24px 14px; border-radius: 40px; background: rgba(12, 13, 14, .85); border: 3px solid var(--cor); font: 600 44px/1 var(--fonte); white-space: nowrap; }
+</style>
+<script>
+Motor.modelo("preco_contador", function (raiz, p, M) {
+  var rot = M.h("div", { class: "pc-rot" }, M.h("i", { "data-livre": true }), p.rotulo || "Por apenas", M.h("i", { "data-livre": true }));
+  var num = M.h("span", { class: "pc-num" }, p.valor || "");
+  var brilho = M.h("span", { class: "pc-brilho", "data-livre": true }, p.valor || "");
+  var valor = M.h("div", { class: "pc-valor" }, num, brilho);
+  var caixa = M.h("div", { class: "pc" }, rot, valor);
+  var conds = (p.condicoes || []).slice(0, 3).map(function (c) { return M.h("div", { class: "pc-cond" }, c); });
+  if (conds.length) caixa.appendChild(M.h("div", { class: "pc-conds" }, conds));
+  raiz.appendChild(caixa);
+  M.caber(valor, 220, 120);
+  var numero = +p.numero || +String(p.valor || "").replace(/\D/g, "") || 0;
+  var prefixo = /r\$/i.test(p.valor || "") || !p.valor ? "R$ " : "";
+  if (numero >= 1000) {
+    M.contar(num, numero, 0.18, 0.9, prefixo);
+    M.quadro(function (t) { brilho.textContent = num.textContent; return ""; });
+  }
+  M.de(rot, { y: 30, opacidade: 0 }, 0, 0.4, "saida");
+  M.de(valor, { escala: 0.7, opacidade: 0 }, 0.08, 0.5, "volta");
+  M.para(valor, { escala: 1.06 }, 1.08, 0.14, "saida");
+  M.para(valor, { escala: 1 }, 1.22, 0.3, "suave");
+  M.quadro(function (t) {
+    var q = Math.max(0, Math.min(1, (t - 1.15) / 0.65));
+    brilho.style.backgroundPosition = (-70 + 240 * q).toFixed(1) + "% 0";
+    brilho.style.opacity = q > 0 && q < 1 ? "1" : "0";
+    return q > 0 && q < 1 ? q.toFixed(3) : "b" + (q >= 1 ? 1 : 0);
+  });
+  if (conds.length) M.de(conds, { escala: 0.3, opacidade: 0 }, 1.25, 0.45, "volta", 0.16);
+});
+</script>

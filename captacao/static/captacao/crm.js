@@ -283,6 +283,10 @@
     var t = e.detail.target; if (t && t.id === 'c-msgs' && naFila(leadAberto()).length) e.detail.shouldSwap = false;
   });
 
+  // ---- tela da IA: a barra de salvar acompanha a rolagem depois da primeira alteração ----
+  d.addEventListener('input', function (e) { var f = e.target.closest && e.target.closest('.ia-form'); if (f) f.classList.add('sujo'); });
+  d.addEventListener('change', function (e) { var f = e.target.closest && e.target.closest('.ia-form'); if (f) f.classList.add('sujo'); });
+
   // ---- respostas rápidas digitando "/" ----
   function semAcento(t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
   function visiveis(det) { return [].filter.call(det.querySelectorAll('[data-rapida]'), function (b) { return !b.hidden; }); }

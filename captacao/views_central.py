@@ -350,6 +350,6 @@ class ConfiguracoesView(Base, TemplateView):
         ctx.update(
             wa_ok=whatsapp.conectado(), n_modelos=ModeloWhatsApp.objects.filter(status="APPROVED").count(), n_etapas=EtapaFunil.objects.count(),
             n_etiquetas=Etiqueta.objects.count(), fu_ativo=cfg.ativo, fu_etapas=len(cfg.etapas_gatilho), n_equipe=get_user_model().objects.filter(is_active=True).count(),
-            ia_modo=ia_cfg.modo, ia_modo_txt=ia_cfg.get_modo_display(),
+            ia_modo=ia_cfg.modo, ia_modo_txt=ia_cfg.resumo(),
             imap_ok=bool(settings.PORTAIS_IMAP_HOST and settings.PORTAIS_IMAP_USER), estoque_ok=fonte.configurada(), gestor=eh_gestor(self.request.user))
         return ctx
